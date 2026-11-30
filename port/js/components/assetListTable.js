@@ -404,19 +404,33 @@ function renderDataTable(viewType, dataList) {
             btnOpenModal.classList.add('inline-flex');
         }
 
-        thead.innerHTML = `
-            <tr class="bg-slate-100 text-slate-700 text-[11px] font-bold border-b border-slate-200 select-none whitespace-nowrap">
-              <th class="py-2 px-3 text-left">거래일자</th>
-              <th class="py-2 px-2.5 text-left">계좌</th>
-              <th class="py-2 px-2 text-center">구분</th>
-              <th class="py-2 px-3 text-left">종목</th>
-              <th class="py-2 px-2.5 text-right">수량</th>
-              <th class="py-2 px-2.5 text-right">단가</th>
-              <th class="py-2 px-3 text-right">정산금액</th>
-              <th class="py-2 px-2.5 text-right">세금</th>
-              <th class="py-2 px-3 text-left">메모</th>
-            </tr>
-        `;
+        if (viewType === 'DIVIDEND') {
+            thead.innerHTML = `
+                <tr class="bg-slate-100 text-slate-700 text-[11px] font-bold border-b border-slate-200 select-none whitespace-nowrap">
+                  <th class="py-2 px-3 text-left w-[100px]">거래일자</th>
+                  <th class="py-2 px-2.5 text-left w-[110px]">계좌</th>
+                  <th class="py-2 px-2 text-center w-[72px]">구분</th>
+                  <th class="py-2 px-3 text-left min-w-[180px]">종목</th>
+                  <th class="py-2 px-3 text-right w-[110px]">정산금액</th>
+                  <th class="py-2 px-3 text-right w-[84px]">세금</th>
+                  <th class="py-2 px-3 text-left min-w-[200px]">메모</th>
+                </tr>
+            `;
+        } else {
+            thead.innerHTML = `
+                <tr class="bg-slate-100 text-slate-700 text-[11px] font-bold border-b border-slate-200 select-none whitespace-nowrap">
+                  <th class="py-2 px-3 text-left">거래일자</th>
+                  <th class="py-2 px-2.5 text-left">계좌</th>
+                  <th class="py-2 px-2 text-center">구분</th>
+                  <th class="py-2 px-3 text-left">종목</th>
+                  <th class="py-2 px-2.5 text-right">수량</th>
+                  <th class="py-2 px-2.5 text-right">단가</th>
+                  <th class="py-2 px-3 text-right">정산금액</th>
+                  <th class="py-2 px-2.5 text-right">세금</th>
+                  <th class="py-2 px-3 text-left">메모</th>
+                </tr>
+            `;
+        }
     }
 
     renderPaginatedRows();
@@ -868,6 +882,26 @@ function renderPaginatedRows() {
 
             const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
 
+            const isDividendView = (currentViewType === 'DIVIDEND');
+
+            if (isDividendView) {
+                return `
+                    <tr class="transition border-b border-slate-100 text-[11px] leading-tight cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
+                      <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">${item.trade_date}</td>
+                      <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${item.account_name || item.account_id}</td>
+                      <td class="py-2 px-2 text-center whitespace-nowrap">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${item.trade_type}</span>
+                      </td>
+                      <td class="py-2 px-3">
+                        <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
+                      </td>
+                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">₩${Number(item.settle_amount || 0).toLocaleString()}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>
+                      <td class="py-2 px-3 text-slate-500 max-w-[260px] lg:max-w-[380px] truncate whitespace-nowrap" title="${(item.memo || '').replace(/"/g, '&quot;')}">${item.memo || '-'}</td>
+                    </tr>
+                `;
+            }
+
             return `
                 <tr class="transition border-b border-slate-100 text-[11px] leading-tight cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
                   <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">${item.trade_date}</td>
@@ -902,7 +936,9 @@ function renderPaginatedRows() {
 
             const isTransfer = (item.trade_type === '출금' || item.trade_type === '입금');
             const taxVal = (item.fee !== undefined && item.fee !== null) ? item.fee : (item.tax || 0);
-            const mobileTaxText = (!isTransfer && taxVal) ? '세금 ₩' + Number(taxVal).toLocaleString() : '';
+            const mobileTaxText = currentViewType === 'DIVIDEND'
+                ? '세금 ₩' + Number(taxVal || 0).toLocaleString()
+                : ((!isTransfer && taxVal) ? '세금 ₩' + Number(taxVal).toLocaleString() : '');
             const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
 
             return `
@@ -914,13 +950,13 @@ function renderPaginatedRows() {
                         </div>
                         <div class="font-mono text-slate-400 text-[10px]">${item.trade_date}</div>
                     </div>
-                    <div class="flex justify-between items-center font-medium">
-                        <span class="font-bold text-slate-900">${itemDisplayName}</span>
-                        <span class="font-mono font-bold text-slate-900">₩${Number(item.settle_amount || 0).toLocaleString()}</span>
+                    <div class="flex justify-between items-center gap-2 font-medium">
+                        <span class="font-bold text-slate-900 truncate">${itemDisplayName}</span>
+                        <span class="font-mono font-bold text-slate-900 shrink-0">₩${Number(item.settle_amount || 0).toLocaleString()}</span>
                     </div>
-                    <div class="text-[10px] text-slate-400 flex justify-between pt-1 border-t border-slate-50 mt-1">
-                        <span>${item.memo || '-'}</span>
-                        <span>${mobileTaxText}</span>
+                    <div class="text-[10px] text-slate-400 flex justify-between items-center gap-2 pt-1 border-t border-slate-50 mt-1">
+                        <span class="truncate">${item.memo || '-'}</span>
+                        <span class="shrink-0 font-mono">${mobileTaxText}</span>
                     </div>
                 </div>
             `;

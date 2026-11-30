@@ -1,9 +1,65 @@
 // port/js/components/dividendChart.js
 
 let dividendTrendChartInstance = null;
-// 기본 기간: '6M'(6개월) | '3M'(3개월) | '1Y'(1년) | 'ALL'(전체)
-let currentDividendPeriod = '6M';
+let selectedDividendYear = null;
+let isDividendChartCollapsed = false;
+let dividendYearWarningTimer = null;
 let cachedDividendLogs = [];
+
+function getKstCurrentYear() {
+    const now = new Date();
+    const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+    return kst.getUTCFullYear();
+}
+
+function getAvailableDividendYears(logs) {
+    const yearSet = new Set();
+    (logs || []).forEach((item) => {
+        const dateStr = (item.trade_date || '').trim();
+        if (dateStr.length >= 4) {
+            const y = Number(dateStr.slice(0, 4));
+            if (!isNaN(y) && y > 1900) {
+                yearSet.add(y);
+            }
+        }
+    });
+    return Array.from(yearSet).sort((a, b) => a - b);
+}
+
+function aggregateYearMonthlyDividends(logs, targetYear) {
+    const monthlySeries = new Array(12).fill(0);
+    const categories = Array.from({ length: 12 }, (_, idx) => `${idx + 1}월`);
+    const prefix = `${targetYear}-`;
+
+    let activeMonths = 0;
+    const monthHasData = new Array(12).fill(false);
+
+    (logs || []).forEach((item) => {
+        const dateStr = (item.trade_date || '').trim();
+        if (!dateStr.startsWith(prefix) || dateStr.length < 7) return;
+
+        const monthNum = Number(dateStr.slice(5, 7));
+        if (monthNum >= 1 && monthNum <= 12) {
+            const amount = Number(item.settle_amount || 0);
+            monthlySeries[monthNum - 1] += amount;
+            monthHasData[monthNum - 1] = true;
+        }
+    });
+
+    for (let i = 0; i < 12; i++) {
+        monthlySeries[i] = Math.round(monthlySeries[i]);
+        if (monthHasData[i]) activeMonths++;
+    }
+
+    const totalAmount = monthlySeries.reduce((acc, v) => acc + v, 0);
+    const currentKstYear = getKstCurrentYear();
+    const nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    const elapsedMonths = targetYear === currentKstYear ? (nowKst.getUTCMonth() + 1) : 12;
+    const divisor = activeMonths > 0 ? Math.max(elapsedMonths, activeMonths) : 12;
+    const avgMonthlyAmount = Math.round(totalAmount / divisor);
+
+    return { categories, monthlySeries, totalAmount, avgMonthlyAmount };
+}
 
 function renderDividendTrendCard(logs) {
     const container = document.getElementById('dividendTrendSection');
@@ -13,15 +69,52 @@ function renderDividendTrendCard(logs) {
         (item) => item.trade_type === '분배금' || item.trade_type === '배당금'
     );
 
-    const { categories, monthlySeries, totalAmount, avgMonthlyAmount, monthCount } =
-        aggregateMonthlyDividends(cachedDividendLogs, currentDividendPeriod);
+    const availableYears = getAvailableDividendYears(cachedDividendLogs);
+    const currentKstYear = getKstCurrentYear();
 
-    const periodLabelMap = {
-        '3M': '최근 3개월',
-        '6M': '최근 6개월',
-        '1Y': '최근 1년',
-        'ALL': '전체 기간'
-    };
+    if (availableYears.length > 0) {
+        if (!selectedDividendYear || !availableYears.includes(selectedDividendYear)) {
+            selectedDividendYear = availableYears[availableYears.length - 1];
+        }
+    } else {
+        selectedDividendYear = currentKstYear;
+    }
+
+    const hasPrevYear = availableYears.includes(selectedDividendYear - 1);
+    const hasNextYear = availableYears.includes(selectedDividendYear + 1);
+
+    const { categories, monthlySeries, totalAmount, avgMonthlyAmount } =
+        aggregateYearMonthlyDividends(cachedDividendLogs, selectedDividendYear);
+
+    if (isDividendChartCollapsed) {
+        if (dividendTrendChartInstance) {
+            dividendTrendChartInstance.destroy();
+            dividendTrendChartInstance = null;
+        }
+
+        container.innerHTML = `
+            <div class="bg-white px-5 py-3.5 rounded-xl shadow-sm border border-slate-100">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-slate-800 text-sm sm:text-base">분배금 추이</span>
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">${selectedDividendYear}년</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
+                            <span>연간 누적 <strong class="text-slate-900 font-extrabold">₩${totalAmount.toLocaleString()}</strong></span>
+                            <span>월 평균 <strong class="text-emerald-600 font-bold">₩${avgMonthlyAmount.toLocaleString()}</strong></span>
+                        </div>
+                    </div>
+                    <button id="btnToggleDividendChart" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition">
+                        <i class="fa-solid fa-chevron-down text-[10px]"></i> 펼치기
+                    </button>
+                </div>
+            </div>
+        `;
+
+        setupDividendCollapseToggle();
+        return;
+    }
 
     container.innerHTML = `
         <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-100">
@@ -32,104 +125,95 @@ function renderDividendTrendCard(logs) {
                         <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">월별 합계</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-500">
-                        <span>${periodLabelMap[currentDividendPeriod] || '선택 기간'} 누적 <strong class="text-slate-900 font-extrabold text-sm">₩${totalAmount.toLocaleString()}</strong></span>
-                        <span>월 평균 <strong class="text-emerald-600 font-bold">₩${avgMonthlyAmount.toLocaleString()}</strong> <span class="text-[11px] text-slate-400">(${monthCount}개월)</span></span>
+                        <span>${selectedDividendYear}년 누적 <strong class="text-slate-900 font-extrabold text-sm">₩${totalAmount.toLocaleString()}</strong></span>
+                        <span>월 평균 <strong class="text-emerald-600 font-bold">₩${avgMonthlyAmount.toLocaleString()}</strong></span>
                     </div>
                 </div>
-                <div id="dividendPeriodTabs" class="flex gap-1 text-[11px] bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
-                    <button data-period="3M" class="div-trend-btn ${currentDividendPeriod === '3M' ? 'bg-white font-bold text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'} px-2.5 py-1 rounded transition">3개월</button>
-                    <button data-period="6M" class="div-trend-btn ${currentDividendPeriod === '6M' ? 'bg-white font-bold text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'} px-2.5 py-1 rounded transition">6개월</button>
-                    <button data-period="1Y" class="div-trend-btn ${currentDividendPeriod === '1Y' ? 'bg-white font-bold text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'} px-2.5 py-1 rounded transition">1년</button>
-                    <button data-period="ALL" class="div-trend-btn ${currentDividendPeriod === 'ALL' ? 'bg-white font-bold text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'} px-2.5 py-1 rounded transition">전체</button>
+                <div class="flex items-center gap-2 self-start sm:self-auto">
+                    <div class="inline-flex items-center bg-slate-100 p-1 rounded-lg text-xs font-bold text-slate-700 select-none">
+                        <button id="btnPrevDividendYear" type="button" title="이전 연도" class="px-2 py-1 rounded transition ${hasPrevYear ? 'hover:bg-white hover:text-slate-900 text-slate-600' : 'text-slate-300 cursor-not-allowed'}">
+                            <i class="fa-solid fa-chevron-left text-[10px]"></i>
+                        </button>
+                        <span class="px-2.5 py-0.5 font-mono text-slate-800">${selectedDividendYear}</span>
+                        <button id="btnNextDividendYear" type="button" title="다음 연도" class="px-2 py-1 rounded transition ${hasNextYear ? 'hover:bg-white hover:text-slate-900 text-slate-600' : 'text-slate-300 cursor-not-allowed'}">
+                            <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                        </button>
+                    </div>
+                    <button id="btnToggleDividendChart" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition">
+                        <i class="fa-solid fa-chevron-up text-[10px]"></i> 축소
+                    </button>
                 </div>
+            </div>
+            <div id="dividendYearAlert" class="hidden mb-2.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
+                <i class="fa-solid fa-circle-exclamation text-amber-500"></i>
+                <span id="dividendYearAlertText"></span>
             </div>
             <div id="dividendTrendChart" class="w-full h-[190px]"></div>
         </div>
     `;
 
-    renderDividendApexChart(categories, monthlySeries);
-    setupDividendPeriodTabs();
+    renderDividendApexChart(categories, monthlySeries, availableYears.length > 0);
+    setupDividendYearNavigation(availableYears);
+    setupDividendCollapseToggle();
 }
 
-function getKstCurrentYearMonth() {
-    const now = new Date();
-    const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-    const y = kst.getUTCFullYear();
-    const m = String(kst.getUTCMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`;
-}
+function showDividendYearWarning(message) {
+    const alertBox = document.getElementById('dividendYearAlert');
+    const alertText = document.getElementById('dividendYearAlertText');
+    if (!alertBox || !alertText) return;
 
-function shiftYearMonth(ym, deltaMonths) {
-    const [yStr, mStr] = ym.split('-');
-    const date = new Date(Date.UTC(Number(yStr), Number(mStr) - 1 + deltaMonths, 1));
-    const y = date.getUTCFullYear();
-    const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`;
-}
+    alertText.textContent = message;
+    alertBox.classList.remove('hidden');
 
-function buildMonthRange(startYm, endYm) {
-    const months = [];
-    let cur = startYm;
-    let guard = 0;
-    while (cur <= endYm && guard < 120) {
-        months.push(cur);
-        cur = shiftYearMonth(cur, 1);
-        guard++;
+    if (dividendYearWarningTimer) {
+        clearTimeout(dividendYearWarningTimer);
     }
-    return months;
+    dividendYearWarningTimer = setTimeout(() => {
+        const box = document.getElementById('dividendYearAlert');
+        if (box) box.classList.add('hidden');
+    }, 2600);
 }
 
-function aggregateMonthlyDividends(logs, period) {
-    if (!logs || logs.length === 0) {
-        return { categories: [], monthlySeries: [], totalAmount: 0, avgMonthlyAmount: 0, monthCount: 0 };
+function setupDividendYearNavigation(availableYears) {
+    const btnPrev = document.getElementById('btnPrevDividendYear');
+    const btnNext = document.getElementById('btnNextDividendYear');
+
+    if (btnPrev) {
+        btnPrev.addEventListener('click', () => {
+            const targetYear = selectedDividendYear - 1;
+            if (!availableYears.includes(targetYear)) {
+                showDividendYearWarning(`${targetYear}년에는 분배금 데이터가 없어 이동할 수 없습니다.`);
+                return;
+            }
+            selectedDividendYear = targetYear;
+            renderDividendTrendCard(cachedDividendLogs);
+        });
     }
 
-    const monthMap = new Map();
-    let minYm = null;
-    let maxYm = null;
+    if (btnNext) {
+        btnNext.addEventListener('click', () => {
+            const targetYear = selectedDividendYear + 1;
+            if (!availableYears.includes(targetYear)) {
+                showDividendYearWarning(`${targetYear}년에는 분배금 데이터가 없어 이동할 수 없습니다.`);
+                return;
+            }
+            selectedDividendYear = targetYear;
+            renderDividendTrendCard(cachedDividendLogs);
+        });
+    }
+}
 
-    logs.forEach((item) => {
-        const dateStr = (item.trade_date || '').trim();
-        if (dateStr.length < 7) return;
-        const ym = dateStr.slice(0, 7); // YYYY-MM
-        const amount = Number(item.settle_amount || 0);
+function setupDividendCollapseToggle() {
+    const btnToggle = document.getElementById('btnToggleDividendChart');
+    if (!btnToggle) return;
 
-        monthMap.set(ym, (monthMap.get(ym) || 0) + amount);
-        if (!minYm || ym < minYm) minYm = ym;
-        if (!maxYm || ym > maxYm) maxYm = ym;
+    btnToggle.addEventListener('click', () => {
+        isDividendChartCollapsed = !isDividendChartCollapsed;
+        renderDividendTrendCard(cachedDividendLogs);
     });
-
-    if (!minYm || !maxYm) {
-        return { categories: [], monthlySeries: [], totalAmount: 0, avgMonthlyAmount: 0, monthCount: 0 };
-    }
-
-    const currentKstYm = getKstCurrentYearMonth();
-    const endYm = maxYm > currentKstYm ? maxYm : currentKstYm;
-    let startYm = minYm;
-
-    if (period === '3M') {
-        startYm = shiftYearMonth(endYm, -2);
-    } else if (period === '6M') {
-        startYm = shiftYearMonth(endYm, -5);
-    } else if (period === '1Y') {
-        startYm = shiftYearMonth(endYm, -11);
-    }
-
-    const monthKeys = buildMonthRange(startYm, endYm);
-    const categories = monthKeys.map((ym) => {
-        const [y, m] = ym.split('-');
-        return `${y.slice(2)}.${m}`;
-    });
-    const monthlySeries = monthKeys.map((ym) => Math.round(monthMap.get(ym) || 0));
-
-    const totalAmount = monthlySeries.reduce((acc, v) => acc + v, 0);
-    const monthCount = monthKeys.length || 1;
-    const avgMonthlyAmount = Math.round(totalAmount / monthCount);
-
-    return { categories, monthlySeries, totalAmount, avgMonthlyAmount, monthCount };
 }
 
-function renderDividendApexChart(categories, monthlySeries) {
+function renderDividendApexChart(categories, monthlySeries, hasAnyData) {
     const chartEl = document.getElementById('dividendTrendChart');
     if (!chartEl || typeof ApexCharts === 'undefined') return;
 
@@ -138,7 +222,7 @@ function renderDividendApexChart(categories, monthlySeries) {
         dividendTrendChartInstance = null;
     }
 
-    if (!categories || categories.length === 0) {
+    if (!hasAnyData) {
         chartEl.innerHTML = `<div class="h-[190px] flex items-center justify-center text-slate-400 text-xs bg-slate-50 rounded-lg border border-dashed border-slate-200">기록된 분배/배당금 내역이 없습니다.</div>`;
         return;
     }
@@ -154,7 +238,7 @@ function renderDividendApexChart(categories, monthlySeries) {
 
     const options = {
         series: [
-            { name: '월별 수령액', data: monthlySeries }
+            { name: `${selectedDividendYear}년 월별 수령액`, data: monthlySeries }
         ],
         chart: {
             type: 'bar',
@@ -167,7 +251,7 @@ function renderDividendApexChart(categories, monthlySeries) {
         plotOptions: {
             bar: {
                 borderRadius: 6,
-                columnWidth: categories.length <= 4 ? '32%' : '48%'
+                columnWidth: '48%'
             }
         },
         dataLabels: {
@@ -206,14 +290,4 @@ function renderDividendApexChart(categories, monthlySeries) {
     chartEl.innerHTML = '';
     dividendTrendChartInstance = new ApexCharts(chartEl, options);
     dividendTrendChartInstance.render();
-}
-
-function setupDividendPeriodTabs() {
-    const buttons = document.querySelectorAll('.div-trend-btn');
-    buttons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-            currentDividendPeriod = btn.getAttribute('data-period') || '6M';
-            renderDividendTrendCard(cachedDividendLogs);
-        });
-    });
 }

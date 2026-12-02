@@ -1,13 +1,5 @@
 // functions/api/admin-users.js
-
-// 비밀번호 SHA-256 암호화 함수
-async function hashPassword(password) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(password);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 
 // 로그인 세션 검증 공통 함수 (ADMIN / 일반 USER 공용)
 function verifySession(request) {
@@ -274,7 +266,7 @@ export async function onRequestPut(context) {
         }
 
         if (password && String(password).trim().length > 0) {
-            const trimmedPw = String(password).trim();
+            const trimmedPw = convertKorToEngKey(String(password).trim());
             if (trimmedPw.length < 4) {
                 return new Response(JSON.stringify({ success: false, error: '비밀번호는 4자 이상이어야 합니다.' }), {
                     status: 400,

@@ -1,11 +1,5 @@
 // functions/api/register.js
-async function hashPassword(password) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(password);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 
 function getKstDateTimeString() {
     const now = new Date();
@@ -36,7 +30,8 @@ export async function onRequestPost(context) {
             }), { status: 400, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        if (!password || password.length < 4) {
+        const normalizedPassword = convertKorToEngKey(password);
+        if (!normalizedPassword || normalizedPassword.length < 4) {
             return new Response(JSON.stringify({ 
                 success: false, 
                 error: '비밀번호는 최소 4자리 이상 입력해 주세요.' 
@@ -93,8 +88,8 @@ export async function onRequestPost(context) {
             }), { status: 400, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        // 4. 비밀번호 SHA-256 암호화 해싱 (기존 로그인 방식과 100% 동일 규격)
-        const hashedPassword = await hashPassword(password);
+        // 4. 비밀번호 SHA-256 암호화 해싱 (한글 입력 시 표준 영문 키로 일관 변환 후 해싱)
+        const hashedPassword = await hashPassword(normalizedPassword);
 
         // 5. 기존 D1 users 테이블에 신규 일반 회원(USER)으로 등록
         await db.prepare(`

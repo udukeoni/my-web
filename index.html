@@ -144,7 +144,7 @@
 
         <div>
           <label class="block font-semibold text-slate-700 mb-1">비밀번호 <span class="text-[10px] text-emerald-600 font-normal">(한글 입력 시 영문 자동변환)</span></label>
-          <input type="password" id="reg-pw" required placeholder="비밀번호 입력"
+          <input type="password" id="reg-pw" required autocomplete="new-password" placeholder="비밀번호 입력"
                  class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
         </div>
 
@@ -212,11 +212,12 @@
     };
 
     function convertKorToEngKey(text) {
-      if (!text) return '';
+      if (text === null || text === undefined) return '';
+      const normalized = String(text).normalize('NFC');
       let result = '';
 
-      for (let i = 0; i < text.length; i++) {
-        const char = text[i];
+      for (let i = 0; i < normalized.length; i++) {
+        const char = normalized[i];
         const code = char.charCodeAt(0);
 
         // 1. 완성형 한글 (가 ~ 힣: 0xAC00 ~ 0xD7A3)
@@ -228,11 +229,21 @@
 
           result += CHOSUNG[cho] + JUNGSUNG[jung] + JONGSUNG[jong];
         } 
-        // 2. 단일 자음/모음 (ㄱ ~ ㅣ)
+        // 2. 호환 자모 (ㄱ ~ ㅣ)
         else if (SINGLE_JAMO_MAP[char]) {
           result += SINGLE_JAMO_MAP[char];
-        } 
-        // 3. 숫자, 영문, 특수문자 등은 그대로 유지
+        }
+        // 3. 조합되지 않은 NFD 자모 (U+1100 ~ U+11FF)
+        else if (code >= 0x1100 && code <= 0x1112) {
+          result += CHOSUNG[code - 0x1100] || char;
+        }
+        else if (code >= 0x1161 && code <= 0x1175) {
+          result += JUNGSUNG[code - 0x1161] || char;
+        }
+        else if (code >= 0x11A8 && code <= 0x11C2) {
+          result += JONGSUNG[code - 0x11A8 + 1] || char;
+        }
+        // 4. 숫자, 영문, 특수문자 등은 그대로 유지
         else {
           result += char;
         }
@@ -240,23 +251,52 @@
       return result;
     }
 
+    function syncConvertedPasswordInput(input) {
+      if (!input) return '';
+      const original = input.value;
+      const converted = convertKorToEngKey(original);
+      if (original !== converted) {
+        const selStart = typeof input.selectionStart === 'number' ? input.selectionStart : original.length;
+        const selEnd = typeof input.selectionEnd === 'number' ? input.selectionEnd : selStart;
+        const convertedStart = convertKorToEngKey(original.slice(0, selStart)).length;
+        const convertedEnd = convertKorToEngKey(original.slice(0, selEnd)).length;
+
+        input.value = converted;
+        if (typeof input.setSelectionRange === 'function') {
+          try {
+            input.setSelectionRange(convertedStart, convertedEnd);
+          } catch (_) {}
+        }
+      }
+      return input.value;
+    }
+
     function setupPasswordAutoConverter() {
       const pwInputs = [document.getElementById('login-pw'), document.getElementById('reg-pw')];
       pwInputs.forEach(input => {
         if (!input) return;
 
-        // input 이벤트 시 실시간 한글 검출 및 영문 변환
-        input.addEventListener('input', () => {
-          const original = input.value;
-          const converted = convertKorToEngKey(original);
-          if (original !== converted) {
-            input.value = converted;
-          }
+        let isComposing = false;
+
+        input.addEventListener('compositionstart', () => {
+          isComposing = true;
         });
 
-        // 한글 IME 조합 완료(compositionend) 시 즉시 변환
+        // IME 조합 중에는 input.value를 덮어쓰지 않아 글자 중복/누락/커서 꼬임 방지
+        input.addEventListener('input', (e) => {
+          if (e.isComposing || isComposing) return;
+          syncConvertedPasswordInput(input);
+        });
+
+        // 한글 IME 조합 완료(compositionend) 시 즉시 영문 키로 변환
         input.addEventListener('compositionend', () => {
-          input.value = convertKorToEngKey(input.value);
+          isComposing = false;
+          syncConvertedPasswordInput(input);
+        });
+
+        input.addEventListener('blur', () => {
+          isComposing = false;
+          syncConvertedPasswordInput(input);
         });
       });
     }
@@ -505,7 +545,7 @@
       const btnSubmit = document.getElementById('btn-login-submit');
 
       const user_id = idInput.value.trim();
-      const password = convertKorToEngKey(pwInput.value);
+      const password = syncConvertedPasswordInput(pwInput);
 
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
@@ -698,7 +738,7 @@
       const btnSubmit = document.getElementById('btn-register-submit');
 
       const user_id = idInput.value.trim();
-      const password = convertKorToEngKey(pwInput.value);
+      const password = syncConvertedPasswordInput(pwInput);
       const nickname = nickInput.value.trim();
       const email = (emailInput?.value || '').trim().toLowerCase();
 

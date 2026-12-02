@@ -1,14 +1,6 @@
 // functions/api/auth.js
 // 단방향 해시 검증, 접속 IP/브라우저 감사 로깅(KST 명시), 1시간(3600초) 보안 세션 쿠키
-
-// Web Crypto API를 사용한 안전한 SHA-256 단방향 해싱 함수
-async function hashPassword(password) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(password);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 
 // 💡 한국 표준시(KST) 날짜 및 시각 문자열 생성 함수 (YYYY-MM-DD HH:mm:ss)
 function getKstDateTimeString() {
@@ -38,15 +30,16 @@ export async function onRequestPost(context) {
             }), { status: 400, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        if (!password) {
+        const normalizedPassword = convertKorToEngKey(password);
+        if (!normalizedPassword) {
             return new Response(JSON.stringify({ 
                 success: false, 
                 error: '비밀번호를 입력해 주세요.' 
             }), { status: 400, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        // 2) 비밀번호 SHA-256 해시 계산
-        const hashedInputPw = await hashPassword(password);
+        // 2) 비밀번호 SHA-256 해시 계산 (한글 입력 시 표준 영문 키로 일관 변환 후 검증)
+        const hashedInputPw = await hashPassword(normalizedPassword);
 
         // 3) DB에서 계정 정보 조회
         const user = await db.prepare("SELECT * FROM users WHERE user_id = ?").bind(user_id).first();

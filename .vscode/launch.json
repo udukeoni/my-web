@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Debug sleepingant (Local)",
+      "url": "http://127.0.0.1:8788",
+      "webRoot": "${workspaceFolder}"
+    }
+  ]
+}

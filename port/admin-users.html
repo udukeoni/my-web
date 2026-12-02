@@ -23,7 +23,7 @@
         <h1 class="font-bold text-sm sm:text-xl text-slate-900 tracking-tight">
           사용자 관리
         </h1>
-        <span class="text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">
+        <span id="headerRoleBadge" class="text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">
           관리자
         </span>
       </div>
@@ -64,7 +64,7 @@
       <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
         <div class="flex items-center gap-2">
           <i class="fa-solid fa-users text-blue-600 text-sm"></i>
-          <h2 class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
+          <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
           <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
         </div>
         <button type="button" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
@@ -107,7 +107,7 @@
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <i class="fa-solid fa-shield-halved text-emerald-600 text-sm"></i>
-          <h2 class="font-bold text-slate-800 text-sm sm:text-base">최근 로그인 감사 로그</h2>
+          <h2 id="logSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">최근 로그인 감사 로그</h2>
           <span id="logCountBadge" class="bg-emerald-50 text-emerald-700 text-xs font-semibold px-2 py-0.5 rounded-full">0건</span>
         </div>
 
@@ -188,7 +188,7 @@
           <div class="w-6 h-6 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 text-xs">
             <i class="fa-solid fa-user-gear"></i>
           </div>
-          <h3 class="font-bold text-slate-800 text-sm">회원 정보 관리</h3>
+          <h3 id="modalTitle" class="font-bold text-slate-800 text-sm">회원 정보 관리</h3>
         </div>
         <button type="button" onclick="closeEditUserModal()" class="text-slate-400 hover:text-slate-600 text-sm p-1 transition">
           <i class="fa-solid fa-xmark"></i>
@@ -215,7 +215,7 @@
           <span class="text-[10px] text-slate-400 mt-0.5 block">* 빈칸으로 두면 기존 비밀번호가 그대로 유지됩니다.</span>
         </div>
 
-        <div>
+        <div id="modalStatusGroup">
           <label class="block font-semibold text-slate-700 mb-1">계정 상태 (로그인 제어)</label>
           <select id="modalStatus" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <option value="ACTIVE">정상 (로그인 가능)</option>
@@ -252,7 +252,38 @@
     let cachedAllLogs = [];
     let filteredLogs = [];
     let currentLogPage = 1;
+    let isCurrentUserAdmin = false;
     const logPageSize = 10;
+
+    function applyRoleUI(isAdmin) {
+      const headerBadge = document.getElementById('headerRoleBadge');
+      const userSectionTitle = document.getElementById('userSectionTitle');
+      const logSectionTitle = document.getElementById('logSectionTitle');
+      const modalTitle = document.getElementById('modalTitle');
+      const userCountBadge = document.getElementById('userCountBadge');
+
+      if (isAdmin) {
+        document.title = '사용자 관리 - sleepingant 관리자';
+        if (headerBadge) {
+          headerBadge.textContent = '관리자';
+          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200';
+        }
+        if (userSectionTitle) userSectionTitle.textContent = '등록 회원 목록';
+        if (logSectionTitle) logSectionTitle.textContent = '최근 로그인 감사 로그';
+        if (modalTitle) modalTitle.textContent = '회원 정보 관리';
+        if (userCountBadge) userCountBadge.classList.remove('hidden');
+      } else {
+        document.title = '내 계정 정보 - sleepingant';
+        if (headerBadge) {
+          headerBadge.textContent = '일반 회원';
+          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        }
+        if (userSectionTitle) userSectionTitle.textContent = '내 계정 정보';
+        if (logSectionTitle) logSectionTitle.textContent = '내 로그인 기록';
+        if (modalTitle) modalTitle.textContent = '내 계정 정보 수정';
+        if (userCountBadge) userCountBadge.classList.add('hidden');
+      }
+    }
 
     async function loadAdminData() {
       const refreshIcon = document.getElementById('refreshIcon');
@@ -260,14 +291,23 @@
 
       try {
         const res = await fetch('/api/admin-users');
-        if (res.status === 403 || res.status === 401) {
-          alert('관리자 권한이 없거나 로그인이 필요합니다.');
+        if (res.status === 401) {
+          alert('로그인이 필요합니다.');
+          window.location.href = '../login.html';
+          return;
+        }
+        if (res.status === 403) {
+          const errData = await res.json().catch(() => ({}));
+          alert(errData.error || '접근 권한이 없습니다.');
           window.location.href = 'portfolio.html';
           return;
         }
 
         const data = await res.json();
         if (!data.success) throw new Error(data.error);
+
+        isCurrentUserAdmin = Boolean(data.isAdmin);
+        applyRoleUI(isCurrentUserAdmin);
 
         cachedUsersList = data.users || [];
         cachedAllLogs = data.loginLogs || [];
@@ -475,6 +515,7 @@
       const inputNick = document.getElementById('modalNickname');
       const inputPw = document.getElementById('modalPassword');
       const selectStatus = document.getElementById('modalStatus');
+      const statusGroup = document.getElementById('modalStatusGroup');
       const errBox = document.getElementById('modalError');
       const succBox = document.getElementById('modalSuccess');
       const btnDelete = document.getElementById('btnDeleteUser');
@@ -487,12 +528,18 @@
       if (inputPw) inputPw.value = '';
       if (selectStatus) selectStatus.value = user.status || 'ACTIVE';
 
-      if (user.user_id === 'antmaster84') {
+      if (!isCurrentUserAdmin) {
+        if (statusGroup) statusGroup.classList.add('hidden');
         if (btnDelete) btnDelete.classList.add('hidden');
-        if (selectStatus) selectStatus.disabled = true;
       } else {
-        if (btnDelete) btnDelete.classList.remove('hidden');
-        if (selectStatus) selectStatus.disabled = false;
+        if (statusGroup) statusGroup.classList.remove('hidden');
+        if (user.user_id === 'antmaster84') {
+          if (btnDelete) btnDelete.classList.add('hidden');
+          if (selectStatus) selectStatus.disabled = true;
+        } else {
+          if (btnDelete) btnDelete.classList.remove('hidden');
+          if (selectStatus) selectStatus.disabled = false;
+        }
       }
 
       if (modal) modal.classList.remove('hidden');
@@ -522,7 +569,10 @@
         btnSubmit.textContent = '수정 처리 중...';
       }
 
-      const payload = { user_id: userId, nickname, status };
+      const payload = { user_id: userId, nickname };
+      if (isCurrentUserAdmin) {
+        payload.status = status;
+      }
       if (password && password.trim().length > 0) {
         if (password.trim().length < 4) {
           alert('비밀번호는 4자 이상이어야 합니다.');
@@ -572,6 +622,10 @@
     }
 
     async function handleDeleteUserClick() {
+      if (!isCurrentUserAdmin) {
+        alert('회원 삭제는 관리자 전용 기능입니다.');
+        return;
+      }
       const userId = document.getElementById('modalUserId').value;
       if (!userId) return;
 

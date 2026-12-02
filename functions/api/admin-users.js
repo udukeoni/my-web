@@ -9,8 +9,8 @@ async function hashPassword(password) {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// 관리자 세션 권한 검증 공통 함수
-function verifyAdminSession(request) {
+// 로그인 세션 검증 공통 함수 (ADMIN / 일반 USER 공용)
+function verifySession(request) {
     const cookieHeader = request.headers.get('Cookie') || '';
     const cookies = Object.fromEntries(
         cookieHeader.split(';').map(c => {
@@ -25,8 +25,8 @@ function verifyAdminSession(request) {
     try {
         const decoded = decodeURIComponent(escape(atob(token)));
         const session = JSON.parse(decoded);
-        if (!session || (session.role !== 'ADMIN' && session.user_id !== 'antmaster84')) {
-            return { valid: false, error: '접근 권한이 없습니다. 관리자 전용 기능입니다.', status: 403 };
+        if (!session || !session.user_id) {
+            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
         }
         return { valid: true, session };
     } catch (_) {
@@ -34,10 +34,28 @@ function verifyAdminSession(request) {
     }
 }
 
+// DB 기준 현재 사용자 권한/상태 확인
+async function resolveCurrentUser(db, session) {
+    const dbUser = await db.prepare(
+        "SELECT user_id, nickname, role, status FROM users WHERE user_id = ?"
+    ).bind(session.user_id).first();
+
+    if (!dbUser) {
+        return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
+    }
+
+    if (dbUser.status === 'BLOCKED') {
+        return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
+    }
+
+    const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
+    return { ok: true, user: dbUser, isAdmin };
+}
+
 // 1. 회원 목록 및 감사 로그 조회 (GET)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifyAdminSession(request);
+    const auth = verifySession(request);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,
@@ -47,19 +65,43 @@ export async function onRequestGet(context) {
 
     try {
         const db = env.DB;
+        const actor = await resolveCurrentUser(db, auth.session);
+        if (!actor.ok) {
+            return new Response(JSON.stringify({ success: false, error: actor.error }), {
+                status: actor.status,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
 
-        const usersResult = await db.prepare(`
-            SELECT user_no, user_id, nickname, role, status, created_at
-            FROM users
-            ORDER BY user_no ASC
-        `).all();
+        const isAdmin = actor.isAdmin;
+        const currentUserId = actor.user.user_id;
+
+        const usersResult = isAdmin
+            ? await db.prepare(`
+                SELECT user_no, user_id, nickname, role, status, created_at
+                FROM users
+                ORDER BY user_no ASC
+            `).all()
+            : await db.prepare(`
+                SELECT user_no, user_id, nickname, role, status, created_at
+                FROM users
+                WHERE user_id = ?
+            `).bind(currentUserId).all();
         const users = usersResult.results || [];
 
-        const accountsResult = await db.prepare(`
-            SELECT user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
-            FROM accounts
-            GROUP BY user_id
-        `).all();
+        const accountsResult = isAdmin
+            ? await db.prepare(`
+                SELECT user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
+                FROM accounts
+                GROUP BY user_id
+            `).all()
+            : await db.prepare(`
+                SELECT user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
+                FROM accounts
+                WHERE user_id = ?
+                GROUP BY user_id
+            `).bind(currentUserId).all();
+
         const accMap = {};
         (accountsResult.results || []).forEach(row => {
             if (row.user_id) accMap[row.user_id.toLowerCase()] = row;
@@ -74,15 +116,24 @@ export async function onRequestGet(context) {
             };
         });
 
-        const logsResult = await db.prepare(`
-            SELECT log_id, user_id, ip_address, user_agent, login_status, attempt_time
-            FROM login_logs
-            ORDER BY log_id DESC            
-        `).all();
+        const logsResult = isAdmin
+            ? await db.prepare(`
+                SELECT log_id, user_id, ip_address, user_agent, login_status, attempt_time
+                FROM login_logs
+                ORDER BY log_id DESC
+            `).all()
+            : await db.prepare(`
+                SELECT log_id, user_id, ip_address, user_agent, login_status, attempt_time
+                FROM login_logs
+                WHERE user_id = ?
+                ORDER BY log_id DESC
+            `).bind(currentUserId).all();
 
         return new Response(JSON.stringify({
             success: true,
-            currentUser: auth.session.user_id,
+            currentUser: currentUserId,
+            isAdmin,
+            role: isAdmin ? 'ADMIN' : 'USER',
             users: enrichedUsers,
             loginLogs: logsResult.results || []
         }), {
@@ -100,7 +151,7 @@ export async function onRequestGet(context) {
 // 2. 회원 정보 수정 및 상태 변경(정지/해제) (PUT)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifyAdminSession(request);
+    const auth = verifySession(request);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,
@@ -110,14 +161,39 @@ export async function onRequestPut(context) {
 
     try {
         const db = env.DB;
+        const actor = await resolveCurrentUser(db, auth.session);
+        if (!actor.ok) {
+            return new Response(JSON.stringify({ success: false, error: actor.error }), {
+                status: actor.status,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+
+        const isAdmin = actor.isAdmin;
         const body = await request.json();
-        const { user_id, nickname, password, status } = body;
+        const { user_id, nickname, password, status, role } = body;
 
         if (!user_id) {
             return new Response(JSON.stringify({ success: false, error: '수정할 사용자 ID가 누락되었습니다.' }), {
                 status: 400,
                 headers: { 'Content-Type': 'application/json; charset=UTF-8' }
             });
+        }
+
+        // 일반 USER 권한 검증: 본인 계정만, 닉네임/비밀번호만 수정 가능
+        if (!isAdmin) {
+            if (user_id !== actor.user.user_id) {
+                return new Response(JSON.stringify({ success: false, error: '본인의 계정 정보만 수정할 수 있습니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+            if (role !== undefined || status !== undefined) {
+                return new Response(JSON.stringify({ success: false, error: '권한 및 계정 상태 변경은 관리자 전용 기능입니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
         }
 
         // 대상 회원 존재 확인
@@ -139,19 +215,28 @@ export async function onRequestPut(context) {
 
         const updates = [];
         const params = [];
+        let updatedNickname = targetUser.nickname;
 
         if (nickname !== undefined && nickname !== null) {
+            updatedNickname = String(nickname).trim() || targetUser.user_id;
             updates.push("nickname = ?");
-            params.push(String(nickname).trim() || targetUser.user_id);
+            params.push(updatedNickname);
         }
 
-        if (status && (status === 'ACTIVE' || status === 'BLOCKED')) {
+        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED')) {
             updates.push("status = ?");
             params.push(status);
         }
 
         if (password && String(password).trim().length > 0) {
-            const hashed = await hashPassword(String(password).trim());
+            const trimmedPw = String(password).trim();
+            if (trimmedPw.length < 4) {
+                return new Response(JSON.stringify({ success: false, error: '비밀번호는 4자 이상이어야 합니다.' }), {
+                    status: 400,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+            const hashed = await hashPassword(trimmedPw);
             updates.push("password_hash = ?");
             params.push(hashed);
         }
@@ -167,11 +252,28 @@ export async function onRequestPut(context) {
         const updateQuery = `UPDATE users SET ${updates.join(', ')} WHERE user_id = ?`;
         await db.prepare(updateQuery).bind(...params).run();
 
+        const responseHeaders = {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': 'no-cache'
+        };
+
+        // 본인 계정 수정 시 세션 쿠키의 닉네임 동기화
+        if (user_id === actor.user.user_id) {
+            const refreshedPayload = JSON.stringify({
+                user_id: actor.user.user_id,
+                nickname: updatedNickname,
+                role: actor.user.role,
+                timestamp: Date.now()
+            });
+            const refreshedToken = btoa(unescape(encodeURIComponent(refreshedPayload)));
+            responseHeaders['Set-Cookie'] = `auth_token=${refreshedToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`;
+        }
+
         return new Response(JSON.stringify({
             success: true,
             message: `[${user_id}] 회원 정보가 성공적으로 수정되었습니다.`
         }), {
-            headers: { 'Content-Type': 'application/json; charset=UTF-8', 'Cache-Control': 'no-cache' }
+            headers: responseHeaders
         });
 
     } catch (err) {
@@ -185,7 +287,7 @@ export async function onRequestPut(context) {
 // 3. 회원 계정 및 연관 데이터 영구 삭제 (DELETE)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifyAdminSession(request);
+    const auth = verifySession(request);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,
@@ -195,6 +297,21 @@ export async function onRequestDelete(context) {
 
     try {
         const db = env.DB;
+        const actor = await resolveCurrentUser(db, auth.session);
+        if (!actor.ok) {
+            return new Response(JSON.stringify({ success: false, error: actor.error }), {
+                status: actor.status,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+
+        if (!actor.isAdmin) {
+            return new Response(JSON.stringify({ success: false, error: '회원 삭제는 관리자 전용 기능입니다.' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+
         const url = new URL(request.url);
         const targetUserId = url.searchParams.get('user_id');
 

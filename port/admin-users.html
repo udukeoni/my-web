@@ -280,11 +280,12 @@
           <input type="hidden" id="inboxTargetUserId">
           <div class="font-bold text-slate-700 flex items-center gap-1.5">
             <i class="fa-solid fa-unlock-keyhole text-emerald-600"></i>
-            <span>잠금 해제 및 임시 비밀번호 초기화</span>
+            <span>잠금 해제 및 5자리 임시 비밀번호 발송</span>
           </div>
-          <div class="flex items-center gap-2">
-            <input type="text" id="inboxTempPassword" required minlength="4" placeholder="임시 비밀번호 입력 (4자 이상)"
-                   class="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+          <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+            <p class="text-[11px] text-slate-600 leading-snug">
+              버튼 클릭 시 <span class="font-bold text-slate-800">5자리 숫자 임시 비밀번호</span>가 자동 생성되어 회원의 등록된 이메일로 발송됩니다.
+            </p>
             <button type="submit" id="btnUnlockSubmit"
                     class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow-sm active:scale-95 whitespace-nowrap">
               잠금해제 &amp; 비번초기화
@@ -298,6 +299,70 @@
   </div>
 
   <script>
+    const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
+    const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
+    const JONGSUNG = ['','r','R','rt','s','sw','sg','e','f','fr','fa','fq','ft','fx','fv','fg','a','q','qt','t','T','d','w','c','z','x','v','g'];
+    const SINGLE_JAMO_MAP = {
+      'ㄱ':'r','ㄲ':'R','ㄳ':'rt','ㄴ':'s','ㄵ':'sw','ㄶ':'sg','ㄷ':'e','ㄸ':'E','ㄹ':'f',
+      'ㄺ':'fr','ㄻ':'fa','ㄼ':'fq','ㄽ':'ft','ㄾ':'fx','ㄿ':'fv','ㅀ':'fg','ㅁ':'a','ㅂ':'q',
+      'ㅃ':'Q','ㅄ':'qt','ㅅ':'t','ㅆ':'T','ㅇ':'d','ㅈ':'w','ㅉ':'W','ㅊ':'c','ㅋ':'z',
+      'ㅌ':'x','ㅍ':'v','ㅎ':'g','ㅏ':'k','ㅐ':'o','ㅑ':'i','ㅒ':'O','ㅓ':'j','ㅔ':'p',
+      'ㅕ':'u','ㅖ':'P','ㅗ':'h','ㅘ':'hk','ㅙ':'ho','ㅚ':'hl','ㅛ':'y','ㅜ':'n','ㅝ':'nj',
+      'ㅞ':'np','ㅟ':'nl','ㅠ':'b','ㅡ':'m','ㅢ':'ml','ㅣ':'l'
+    };
+
+    function convertKorToEngKey(text) {
+      if (text === null || text === undefined) return '';
+      const normalized = String(text).normalize('NFC');
+      let result = '';
+      for (let i = 0; i < normalized.length; i++) {
+        const char = normalized[i];
+        const code = char.charCodeAt(0);
+        if (code >= 0xAC00 && code <= 0xD7A3) {
+          const syllableIndex = code - 0xAC00;
+          const cho = Math.floor(syllableIndex / 588);
+          const jung = Math.floor((syllableIndex % 588) / 28);
+          const jong = syllableIndex % 28;
+          result += CHOSUNG[cho] + JUNGSUNG[jung] + JONGSUNG[jong];
+        } else if (SINGLE_JAMO_MAP[char]) {
+          result += SINGLE_JAMO_MAP[char];
+        } else if (code >= 0x1100 && code <= 0x1112) {
+          result += CHOSUNG[code - 0x1100] || char;
+        } else if (code >= 0x1161 && code <= 0x1175) {
+          result += JUNGSUNG[code - 0x1161] || char;
+        } else if (code >= 0x11A8 && code <= 0x11C2) {
+          result += JONGSUNG[code - 0x11A8 + 1] || char;
+        } else {
+          result += char;
+        }
+      }
+      return result;
+    }
+
+    (function setupModalPasswordAutoConverter() {
+      const input = document.getElementById('modalPassword');
+      if (!input) return;
+      let isComposing = false;
+      const syncValue = () => {
+        const original = input.value;
+        const converted = convertKorToEngKey(original);
+        if (original !== converted) {
+          const selStart = typeof input.selectionStart === 'number' ? input.selectionStart : original.length;
+          const selEnd = typeof input.selectionEnd === 'number' ? input.selectionEnd : selStart;
+          const convertedStart = convertKorToEngKey(original.slice(0, selStart)).length;
+          const convertedEnd = convertKorToEngKey(original.slice(0, selEnd)).length;
+          input.value = converted;
+          if (typeof input.setSelectionRange === 'function') {
+            try { input.setSelectionRange(convertedStart, convertedEnd); } catch (_) {}
+          }
+        }
+      };
+      input.addEventListener('compositionstart', () => { isComposing = true; });
+      input.addEventListener('input', (e) => { if (!e.isComposing && !isComposing) syncValue(); });
+      input.addEventListener('compositionend', () => { isComposing = false; syncValue(); });
+      input.addEventListener('blur', () => { isComposing = false; syncValue(); });
+    })();
+
     let cachedUsersList = [];
     let cachedAllLogs = [];
     let filteredLogs = [];
@@ -665,7 +730,8 @@
         payload.status = status;
       }
       if (password && password.trim().length > 0) {
-        if (password.trim().length < 4) {
+        const convertedPw = convertKorToEngKey(password.trim());
+        if (convertedPw.length < 4) {
           alert('비밀번호는 4자 이상이어야 합니다.');
           if (btnSubmit) {
             btnSubmit.disabled = false;
@@ -673,7 +739,7 @@
           }
           return;
         }
-        payload.password = password.trim();
+        payload.password = convertedPw;
       }
 
       try {
@@ -771,13 +837,11 @@
       const modal = document.getElementById('messageInboxModal');
       const titleEl = document.getElementById('inboxModalTitle');
       const targetInput = document.getElementById('inboxTargetUserId');
-      const tempPwInput = document.getElementById('inboxTempPassword');
       const errBox = document.getElementById('inboxError');
       const succBox = document.getElementById('inboxSuccess');
 
       if (titleEl) titleEl.textContent = `[${userId}] 쪽지함`;
       if (targetInput) targetInput.value = userId;
-      if (tempPwInput) tempPwInput.value = '';
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
       if (modal) modal.classList.remove('hidden');
@@ -861,7 +925,6 @@
       if (!isCurrentUserAdmin) return;
 
       const userId = document.getElementById('inboxTargetUserId').value;
-      const tempPassword = document.getElementById('inboxTempPassword').value.trim();
       const errBox = document.getElementById('inboxError');
       const succBox = document.getElementById('inboxSuccess');
       const btnSubmit = document.getElementById('btnUnlockSubmit');
@@ -871,14 +934,14 @@
 
       if (btnSubmit) {
         btnSubmit.disabled = true;
-        btnSubmit.textContent = '처리 중...';
+        btnSubmit.textContent = '발송 및 해제 중...';
       }
 
       try {
         const res = await fetch('/api/admin-messages', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: userId, temp_password: tempPassword })
+          body: JSON.stringify({ user_id: userId })
         });
         const result = await res.json();
         if (result.success) {
@@ -886,7 +949,6 @@
             succBox.textContent = result.message;
             succBox.classList.remove('hidden');
           }
-          document.getElementById('inboxTempPassword').value = '';
           await loadUserMessages(userId);
           await loadAdminData();
         } else {

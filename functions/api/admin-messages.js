@@ -1,5 +1,6 @@
 // functions/api/admin-messages.js
 // 잠금해제 신청 쪽지 등록(비로그인 허용) 및 관리자 쪽지함 조회/읽음/잠금해제 처리(ADMIN 전용)
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 
 function getKstDateTimeString() {
     const now = new Date();
@@ -8,12 +9,90 @@ function getKstDateTimeString() {
     return `${kst.getUTCFullYear()}-${pad(kst.getUTCMonth() + 1)}-${pad(kst.getUTCDate())} ${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())}:${pad(kst.getUTCSeconds())}`;
 }
 
-async function hashPassword(password) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(password);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+function isValidEmail(email) {
+    return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email);
+}
+
+function generateFiveDigitTempPassword() {
+    const array = new Uint32Array(1);
+    crypto.getRandomValues(array);
+    return String(10000 + (array[0] % 90000));
+}
+
+async function sendTempPasswordEmail(env, email, userId, tempPassword) {
+    const subject = '[sleepingant] 계정 잠금 해제 및 5자리 임시 비밀번호 안내';
+    const text = `[${userId}] 계정의 잠금이 해제되었습니다. 임시 비밀번호는 [${tempPassword}] 입니다. 로그인 후 사용자 관리 화면에서 원하는 비밀번호로 변경해 주세요.`;
+    const html = `
+        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <h2 style="margin: 0 0 12px; color: #0f172a; font-size: 18px;">sleepingant 계정 잠금 해제 안내</h2>
+            <p style="margin: 0 0 16px; color: #475569; font-size: 14px;">
+                <strong>${userId}</strong> 계정의 잠금이 해제되었습니다.<br>
+                아래 5자리 임시 비밀번호로 로그인한 뒤, 사용자 관리 화면에서 비밀번호를 변경해 주세요.
+            </p>
+            <div style="background: #f1f5f9; padding: 16px; text-align: center; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #059669;">
+                ${tempPassword}
+            </div>
+            <p style="margin: 16px 0 0; color: #94a3b8; font-size: 12px;">보안을 위해 로그인 후 반드시 새 비밀번호로 변경하시기 바랍니다.</p>
+        </div>
+    `;
+
+    // 1) 기존 구축된 MAIL_WEBHOOK_URL (Google Apps Script Gmail 웹훅) 우선 사용
+    if (env.MAIL_WEBHOOK_URL) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (env.MAIL_WEBHOOK_TOKEN) {
+            headers['Authorization'] = `Bearer ${env.MAIL_WEBHOOK_TOKEN}`;
+        }
+        const res = await fetch(env.MAIL_WEBHOOK_URL, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ to: email, subject, text, html, code: tempPassword })
+        });
+        if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`메일 Webhook 발송 오류 (${res.status}): ${errText}`);
+        }
+        const rawText = await res.text().catch(() => '');
+        if (rawText) {
+            try {
+                const parsed = JSON.parse(rawText);
+                if (parsed && parsed.success === false) {
+                    throw new Error(parsed.error || '메일 Webhook 응답에서 실패를 반환했습니다.');
+                }
+            } catch (parseErr) {
+                if (parseErr instanceof SyntaxError) {
+                    // JSON이 아닌 200 OK 응답은 정상 처리로 간주
+                } else {
+                    throw parseErr;
+                }
+            }
+        }
+        return { delivered: true, provider: 'webhook' };
+    }
+
+    // 2) Resend API 예비 연동 (환경변수 RESEND_API_KEY 사용)
+    if (env.RESEND_API_KEY) {
+        const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                from: env.MAIL_FROM || 'sleepingant <onboarding@resend.dev>',
+                to: [email],
+                subject,
+                html,
+                text
+            })
+        });
+        if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`메일 발송 서비스 오류 (${res.status}): ${errText}`);
+        }
+        return { delivered: true, provider: 'resend' };
+    }
+
+    throw new Error('메일 발송 환경변수(MAIL_WEBHOOK_URL)가 설정되지 않았습니다. 관리자에게 문의하세요.');
 }
 
 function verifySession(request) {
@@ -246,7 +325,6 @@ export async function onRequestPut(context) {
 
         const body = await request.json();
         const userId = String(body.user_id || '').trim();
-        const tempPassword = String(body.temp_password || '').trim();
 
         if (!userId) {
             return new Response(JSON.stringify({ success: false, error: '대상 사용자 ID가 누락되었습니다.' }), {
@@ -255,14 +333,7 @@ export async function onRequestPut(context) {
             });
         }
 
-        if (!tempPassword || tempPassword.length < 4) {
-            return new Response(JSON.stringify({ success: false, error: '임시 비밀번호는 4자 이상 입력해 주세요.' }), {
-                status: 400,
-                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-            });
-        }
-
-        const targetUser = await db.prepare("SELECT user_id FROM users WHERE user_id = ?").bind(userId).first();
+        const targetUser = await db.prepare("SELECT user_id, email FROM users WHERE user_id = ?").bind(userId).first();
         if (!targetUser) {
             return new Response(JSON.stringify({ success: false, error: '존재하지 않는 회원입니다.' }), {
                 status: 404,
@@ -270,7 +341,33 @@ export async function onRequestPut(context) {
             });
         }
 
-        const hashedTempPw = await hashPassword(tempPassword);
+        const targetEmail = String(targetUser.email || '').trim().toLowerCase();
+        if (!targetEmail || !isValidEmail(targetEmail)) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: `[${userId}] 회원에게 등록된 유효한 이메일 주소가 없어 임시 비밀번호를 발송할 수 없습니다.`
+            }), {
+                status: 400,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+
+        const tempPassword = generateFiveDigitTempPassword();
+        const normalizedTempPw = convertKorToEngKey(tempPassword);
+        const hashedTempPw = await hashPassword(normalizedTempPw);
+
+        // 메일 발송 성공 시에만 비밀번호 초기화 및 잠금 해제 확정
+        try {
+            await sendTempPasswordEmail(env, targetEmail, userId, tempPassword);
+        } catch (mailErr) {
+            return new Response(JSON.stringify({
+                success: false,
+                error: `임시 비밀번호 메일 발송 실패: ${mailErr.message}`
+            }), {
+                status: 502,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
 
         await db.batch([
             db.prepare("UPDATE users SET password_hash = ?, status = 'ACTIVE', failed_attempts = 0 WHERE user_id = ?")
@@ -281,7 +378,8 @@ export async function onRequestPut(context) {
 
         return new Response(JSON.stringify({
             success: true,
-            message: `[${userId}] 계정의 잠금이 해제되고 임시 비밀번호가 설정되었습니다.`
+            email: targetEmail,
+            message: `[${userId}] 계정의 잠금이 해제되고 ${targetEmail}로 5자리 임시 비밀번호가 발송되었습니다.`
         }), {
             headers: { 'Content-Type': 'application/json; charset=UTF-8' }
         });

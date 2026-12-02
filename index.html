@@ -94,7 +94,7 @@
 
   <!-- 3. 로그인 / 회원가입 통합 모달 -->
   <div id="login-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm overflow-hidden">
+    <div id="login-modal-card" class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm overflow-hidden">
       
       <!-- 모달 상단 탭 (로그인 vs 회원가입) -->
       <div class="px-5 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
@@ -510,8 +510,11 @@
       }
     }
 
+    let loginModalMouseDownOnBackdrop = false;
+
     function openLoginModal() {
       const modal = document.getElementById('login-modal');
+      loginModalMouseDownOnBackdrop = false;
       if (modal) {
         setLoginLockedMode(false);
         modal.classList.remove('hidden');
@@ -521,14 +524,21 @@
 
     function closeLoginModal() {
       const modal = document.getElementById('login-modal');
+      loginModalMouseDownOnBackdrop = false;
       if (modal) modal.classList.add('hidden');
     }
 
+    document.addEventListener('mousedown', (e) => {
+      const modal = document.getElementById('login-modal');
+      loginModalMouseDownOnBackdrop = Boolean(modal && !modal.classList.contains('hidden') && e.target === modal);
+    });
+
     document.addEventListener('click', (e) => {
       const modal = document.getElementById('login-modal');
-      if (modal && !modal.classList.contains('hidden') && e.target === modal) {
+      if (modal && !modal.classList.contains('hidden') && loginModalMouseDownOnBackdrop && e.target === modal) {
         closeLoginModal();
       }
+      loginModalMouseDownOnBackdrop = false;
 
       const syncContainer = document.getElementById('sync-container');
       if (syncContainer && !syncContainer.contains(e.target)) {

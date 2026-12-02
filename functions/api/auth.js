@@ -51,8 +51,8 @@ export async function onRequestPost(context) {
         // 3) DB에서 계정 정보 조회
         const user = await db.prepare("SELECT * FROM users WHERE user_id = ?").bind(user_id).first();
 
-        // 💡 계정이 없거나 비밀번호가 틀린 경우 -> FAIL 로깅 (attempt_time 직접 바인딩)
-        if (!user || user.password_hash !== hashedInputPw) {
+        // 💡 계정이 없거나 비밀번호가 틀린 경우 -> FAIL 로깅
+        if (!user) {
             try {
                 await db.prepare(`
                     INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
@@ -64,11 +64,12 @@ export async function onRequestPost(context) {
 
             return new Response(JSON.stringify({ 
                 success: false, 
+                locked: false,
                 error: '아이디 또는 비밀번호가 일치하지 않습니다.' 
             }), { status: 401, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        // 💡 계정이 정지(BLOCKED) 상태인 경우 -> FAIL 로깅 후 403 차단
+        // 💡 계정이 관리자 정지(BLOCKED) 상태인 경우 -> FAIL 로깅 후 403 차단
         if (user.status === 'BLOCKED') {
             try {
                 await db.prepare(`
@@ -81,12 +82,75 @@ export async function onRequestPost(context) {
 
             return new Response(JSON.stringify({ 
                 success: false, 
+                locked: false,
                 error: '관리자에 의해 이용이 정지(차단)된 계정입니다. 관리자에게 문의하세요.' 
             }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        // 💡 4) 로그인 성공 감사 로그 기록 (attempt_time 직접 바인딩)
+        // 💡 이미 4회 실패로 잠긴(LOCKED) 상태인 경우 -> FAIL 로깅 후 403 + 잠금해제 신청 안내
+        if (user.status === 'LOCKED') {
+            try {
+                await db.prepare(`
+                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+                    VALUES (?, ?, ?, 'FAIL', ?)
+                `).bind(user_id, clientIP, userAgent, kstTime).run();
+            } catch (logErr) {
+                console.error("잠금 계정 로그 기록 예외:", logErr);
+            }
+
+            return new Response(JSON.stringify({ 
+                success: false, 
+                locked: true,
+                error: '계정이 잠겼으니 관리자에게 문의하세요.' 
+            }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+        }
+
+        // 💡 비밀번호 불일치 시 실패 횟수 누적 (3회 실패 후 4번째 실패 시 잠금 처리)
+        if (user.password_hash !== hashedInputPw) {
+            const nextFailCount = Number(user.failed_attempts || 0) + 1;
+            const shouldLock = nextFailCount >= 4;
+
+            try {
+                await db.prepare(`
+                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+                    VALUES (?, ?, ?, 'FAIL', ?)
+                `).bind(user_id, clientIP, userAgent, kstTime).run();
+
+                if (shouldLock) {
+                    await db.prepare(
+                        "UPDATE users SET failed_attempts = ?, status = 'LOCKED' WHERE user_id = ?"
+                    ).bind(nextFailCount, user_id).run();
+                } else {
+                    await db.prepare(
+                        "UPDATE users SET failed_attempts = ? WHERE user_id = ?"
+                    ).bind(nextFailCount, user_id).run();
+                }
+            } catch (logErr) {
+                console.error("로그인 실패 처리 예외:", logErr);
+            }
+
+            if (shouldLock) {
+                return new Response(JSON.stringify({ 
+                    success: false, 
+                    locked: true,
+                    failedAttempts: nextFailCount,
+                    error: '계정이 잠겼으니 관리자에게 문의하세요.' 
+                }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+            }
+
+            return new Response(JSON.stringify({ 
+                success: false, 
+                locked: false,
+                failedAttempts: nextFailCount,
+                error: `아이디 또는 비밀번호가 일치하지 않습니다. (${nextFailCount}/3회 실패, 4회 실패 시 잠금)` 
+            }), { status: 401, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+        }
+
+        // 💡 4) 로그인 성공 시 실패 횟수 초기화 + 감사 로그 기록
         try {
+            if (Number(user.failed_attempts || 0) > 0) {
+                await db.prepare("UPDATE users SET failed_attempts = 0 WHERE user_id = ?").bind(user_id).run();
+            }
             await db.prepare(`
                 INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
                 VALUES (?, ?, ?, 'SUCCESS', ?)
@@ -154,9 +218,10 @@ export async function onRequestGet(context) {
         if (session && session.user_id) {
             const db = env.DB;
             const currentUser = await db.prepare("SELECT status FROM users WHERE user_id = ?").bind(session.user_id).first();
-            if (currentUser && currentUser.status === 'BLOCKED') {
+            if (currentUser && (currentUser.status === 'BLOCKED' || currentUser.status === 'LOCKED')) {
                 const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
-                return new Response(JSON.stringify({ loggedIn: false, error: '계정이 정지되었습니다.' }), {
+                const errMsg = currentUser.status === 'LOCKED' ? '계정이 잠겼습니다.' : '계정이 정지되었습니다.';
+                return new Response(JSON.stringify({ loggedIn: false, error: errMsg }), {
                     headers: {
                         'Content-Type': 'application/json; charset=UTF-8',
                         'Set-Cookie': expireCookie

@@ -126,10 +126,11 @@
         </div>
 
         <div id="login-error" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
+        <div id="login-success" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
 
         <button type="submit" id="btn-login-submit"
                 class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold rounded-lg transition shadow-sm mt-1 text-xs">
-          인증 및 대시보드 입장
+          로그인
         </button>
       </form>
 
@@ -153,11 +154,36 @@
                  class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
         </div>
 
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">이메일 <span class="text-slate-400 font-normal">(필수 · 5자리 인증)</span></label>
+          <div class="flex gap-1.5">
+            <input type="email" id="reg-email" required placeholder="example@domain.com"
+                   class="flex-1 min-w-0 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+            <button type="button" id="btn-send-email-code" onclick="handleSendEmailCode()"
+                    class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg transition whitespace-nowrap active:scale-95">
+              이메일 인증
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">인증번호 5자리</label>
+          <div class="flex gap-1.5">
+            <input type="text" id="reg-email-code" maxlength="5" inputmode="numeric" placeholder="5자리 숫자 입력"
+                   class="flex-1 min-w-0 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            <button type="button" id="btn-verify-email-code" onclick="handleVerifyEmailCode()"
+                    class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition whitespace-nowrap active:scale-95">
+              인증 확인
+            </button>
+          </div>
+          <p id="email-verify-status" class="hidden text-[11px] mt-1 font-medium"></p>
+        </div>
+
         <div id="register-error" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
         <div id="register-success" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
 
-        <button type="submit" id="btn-register-submit"
-                class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold rounded-lg transition shadow-sm mt-1 text-xs">
+        <button type="submit" id="btn-register-submit" disabled
+                class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 text-white font-bold rounded-lg transition shadow-sm mt-1 text-xs">
           회원가입 완료
         </button>
       </form>
@@ -370,16 +396,61 @@
       }
     }
 
+    let isAccountLockedMode = false;
+    let isEmailVerified = false;
+    let verifiedEmailValue = '';
+
+    function setLoginLockedMode(locked) {
+      isAccountLockedMode = Boolean(locked);
+      const btnSubmit = document.getElementById('btn-login-submit');
+      if (!btnSubmit) return;
+
+      if (isAccountLockedMode) {
+        btnSubmit.className = 'w-full py-2.5 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold rounded-lg transition shadow-sm mt-1 text-xs';
+        btnSubmit.textContent = '관리자에게 잠금해제신청하기';
+      } else {
+        btnSubmit.className = 'w-full py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold rounded-lg transition shadow-sm mt-1 text-xs';
+        btnSubmit.textContent = '로그인';
+      }
+    }
+
+    function updateRegisterSubmitState() {
+      const btnSubmit = document.getElementById('btn-register-submit');
+      const emailInput = document.getElementById('reg-email');
+      if (!btnSubmit || !emailInput) return;
+
+      const currentEmail = emailInput.value.trim().toLowerCase();
+      const canRegister = isEmailVerified && currentEmail.length > 0 && currentEmail === verifiedEmailValue;
+      btnSubmit.disabled = !canRegister;
+    }
+
+    function setEmailVerifyStatus(text, isSuccess) {
+      const statusEl = document.getElementById('email-verify-status');
+      if (!statusEl) return;
+      if (!text) {
+        statusEl.classList.add('hidden');
+        statusEl.textContent = '';
+        return;
+      }
+      statusEl.textContent = text;
+      statusEl.className = isSuccess
+        ? 'text-[11px] mt-1 font-medium text-emerald-600'
+        : 'text-[11px] mt-1 font-medium text-red-500';
+      statusEl.classList.remove('hidden');
+    }
+
     function switchAuthTab(mode) {
       const tabLogin = document.getElementById('tab-btn-login');
       const tabReg = document.getElementById('tab-btn-register');
       const formLogin = document.getElementById('login-form');
       const formReg = document.getElementById('register-form');
       const errLogin = document.getElementById('login-error');
+      const succLogin = document.getElementById('login-success');
       const errReg = document.getElementById('register-error');
       const succReg = document.getElementById('register-success');
 
       if (errLogin) errLogin.classList.add('hidden');
+      if (succLogin) succLogin.classList.add('hidden');
       if (errReg) errReg.classList.add('hidden');
       if (succReg) succReg.classList.add('hidden');
 
@@ -394,6 +465,7 @@
         tabLogin.className = 'px-3 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition';
         formReg.classList.remove('hidden');
         formLogin.classList.add('hidden');
+        updateRegisterSubmitState();
         setTimeout(() => document.getElementById('reg-id')?.focus(), 50);
       }
     }
@@ -401,6 +473,7 @@
     function openLoginModal() {
       const modal = document.getElementById('login-modal');
       if (modal) {
+        setLoginLockedMode(false);
         modal.classList.remove('hidden');
         switchAuthTab('LOGIN');
       }
@@ -428,13 +501,54 @@
       const idInput = document.getElementById('login-id');
       const pwInput = document.getElementById('login-pw');
       const errBox = document.getElementById('login-error');
+      const succBox = document.getElementById('login-success');
       const btnSubmit = document.getElementById('btn-login-submit');
 
       const user_id = idInput.value.trim();
-      // 전송 전에도 영문 변환 안전 처리
       const password = convertKorToEngKey(pwInput.value);
 
       if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+
+      // 잠금 상태에서 빨간 버튼('관리자에게 잠금해제신청하기') 클릭 시 쪽지 발송
+      if (isAccountLockedMode) {
+        if (btnSubmit) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = '잠금해제 신청 중...';
+        }
+        try {
+          const res = await fetch('/api/admin-messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id })
+          });
+          const result = await res.json();
+          if (result.success) {
+            if (succBox) {
+              succBox.textContent = result.message;
+              succBox.classList.remove('hidden');
+            }
+            alert(result.message);
+          } else {
+            if (errBox) {
+              errBox.textContent = result.error || '잠금해제 신청 실패';
+              errBox.classList.remove('hidden');
+            }
+          }
+        } catch (err) {
+          if (errBox) {
+            errBox.textContent = '서버 통신 오류: ' + err.message;
+            errBox.classList.remove('hidden');
+          }
+        } finally {
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            setLoginLockedMode(true);
+          }
+        }
+        return;
+      }
+
       if (btnSubmit) {
         btnSubmit.disabled = true;
         btnSubmit.textContent = '인증 확인 중...';
@@ -449,8 +563,17 @@
         const result = await res.json();
 
         if (result.success) {
+          setLoginLockedMode(false);
           window.location.href = 'port/portfolio.html';
+        } else if (result.locked) {
+          setLoginLockedMode(true);
+          if (errBox) {
+            errBox.textContent = result.error || '계정이 잠겼으니 관리자에게 문의하세요.';
+            errBox.classList.remove('hidden');
+          }
+          alert('계정이 잠겼으니 관리자에게 문의하세요.');
         } else {
+          setLoginLockedMode(false);
           if (errBox) {
             errBox.textContent = result.error || '로그인에 실패했습니다.';
             errBox.classList.remove('hidden');
@@ -464,7 +587,102 @@
       } finally {
         if (btnSubmit) {
           btnSubmit.disabled = false;
-          btnSubmit.textContent = '인증 및 대시보드 입장';
+          if (!isAccountLockedMode) {
+            btnSubmit.textContent = '로그인';
+          }
+        }
+      }
+    }
+
+    async function handleSendEmailCode() {
+      const emailInput = document.getElementById('reg-email');
+      const btnSend = document.getElementById('btn-send-email-code');
+      const email = (emailInput?.value || '').trim().toLowerCase();
+
+      if (!email) {
+        setEmailVerifyStatus('이메일 주소를 먼저 입력해 주세요.', false);
+        emailInput?.focus();
+        return;
+      }
+
+      isEmailVerified = false;
+      verifiedEmailValue = '';
+      updateRegisterSubmitState();
+
+      if (btnSend) {
+        btnSend.disabled = true;
+        btnSend.textContent = '발송 중...';
+      }
+
+      try {
+        const res = await fetch('/api/email-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'send', email })
+        });
+        const result = await res.json();
+        if (result.success) {
+          setEmailVerifyStatus(result.message, true);
+          document.getElementById('reg-email-code')?.focus();
+        } else {
+          setEmailVerifyStatus(result.error || '인증번호 발송에 실패했습니다.', false);
+        }
+      } catch (err) {
+        setEmailVerifyStatus('서버 통신 오류: ' + err.message, false);
+      } finally {
+        if (btnSend) {
+          btnSend.disabled = false;
+          btnSend.textContent = '이메일 인증';
+        }
+      }
+    }
+
+    async function handleVerifyEmailCode() {
+      const emailInput = document.getElementById('reg-email');
+      const codeInput = document.getElementById('reg-email-code');
+      const btnVerify = document.getElementById('btn-verify-email-code');
+      const email = (emailInput?.value || '').trim().toLowerCase();
+      const code = (codeInput?.value || '').trim();
+
+      if (!email) {
+        setEmailVerifyStatus('이메일 주소를 입력해 주세요.', false);
+        return;
+      }
+      if (!/^\d{5}$/.test(code)) {
+        setEmailVerifyStatus('5자리 숫자 인증번호를 입력해 주세요.', false);
+        codeInput?.focus();
+        return;
+      }
+
+      if (btnVerify) {
+        btnVerify.disabled = true;
+        btnVerify.textContent = '확인 중...';
+      }
+
+      try {
+        const res = await fetch('/api/email-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify', email, code })
+        });
+        const result = await res.json();
+        if (result.success) {
+          isEmailVerified = true;
+          verifiedEmailValue = email;
+          setEmailVerifyStatus(result.message || '이메일 인증이 완료되었습니다.', true);
+          updateRegisterSubmitState();
+        } else {
+          isEmailVerified = false;
+          verifiedEmailValue = '';
+          setEmailVerifyStatus(result.error || '인증번호가 일치하지 않습니다.', false);
+          updateRegisterSubmitState();
+        }
+      } catch (err) {
+        setEmailVerifyStatus('서버 통신 오류: ' + err.message, false);
+      } finally {
+        if (btnVerify) {
+          btnVerify.disabled = false;
+          btnVerify.textContent = '인증 확인';
         }
       }
     }
@@ -474,17 +692,27 @@
       const idInput = document.getElementById('reg-id');
       const pwInput = document.getElementById('reg-pw');
       const nickInput = document.getElementById('reg-nickname');
+      const emailInput = document.getElementById('reg-email');
       const errBox = document.getElementById('register-error');
       const succBox = document.getElementById('register-success');
       const btnSubmit = document.getElementById('btn-register-submit');
 
       const user_id = idInput.value.trim();
-      // 전송 전에도 영문 변환 안전 처리
       const password = convertKorToEngKey(pwInput.value);
       const nickname = nickInput.value.trim();
+      const email = (emailInput?.value || '').trim().toLowerCase();
 
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
+
+      if (!isEmailVerified || email !== verifiedEmailValue) {
+        if (errBox) {
+          errBox.textContent = '이메일 5자리 인증을 완료해 주세요.';
+          errBox.classList.remove('hidden');
+        }
+        updateRegisterSubmitState();
+        return;
+      }
 
       if (btnSubmit) {
         btnSubmit.disabled = true;
@@ -495,7 +723,7 @@
         const res = await fetch('/api/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id, password, nickname })
+          body: JSON.stringify({ user_id, password, nickname, email })
         });
         const result = await res.json();
 
@@ -504,6 +732,9 @@
             succBox.textContent = result.message || '가입 완료! 로그인 탭으로 이동합니다.';
             succBox.classList.remove('hidden');
           }
+          isEmailVerified = false;
+          verifiedEmailValue = '';
+          setEmailVerifyStatus('', true);
           setTimeout(() => {
             switchAuthTab('LOGIN');
             const loginId = document.getElementById('login-id');
@@ -522,11 +753,30 @@
         }
       } finally {
         if (btnSubmit) {
-          btnSubmit.disabled = false;
           btnSubmit.textContent = '회원가입 완료';
+          updateRegisterSubmitState();
         }
       }
     }
+
+    document.getElementById('login-id')?.addEventListener('input', () => {
+      if (isAccountLockedMode) {
+        setLoginLockedMode(false);
+        document.getElementById('login-error')?.classList.add('hidden');
+        document.getElementById('login-success')?.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('reg-email')?.addEventListener('input', () => {
+      if (isEmailVerified || verifiedEmailValue) {
+        isEmailVerified = false;
+        verifiedEmailValue = '';
+        setEmailVerifyStatus('이메일이 변경되어 다시 인증이 필요합니다.', false);
+      } else {
+        setEmailVerifyStatus('', false);
+      }
+      updateRegisterSubmitState();
+    });
 
     const syncContainer = document.getElementById('sync-container');
     if (syncContainer && isHoverablePC) {

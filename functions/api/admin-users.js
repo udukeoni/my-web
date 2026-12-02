@@ -78,12 +78,12 @@ export async function onRequestGet(context) {
 
         const usersResult = isAdmin
             ? await db.prepare(`
-                SELECT user_no, user_id, nickname, role, status, created_at
+                SELECT user_no, user_id, nickname, email, role, status, failed_attempts, created_at
                 FROM users
                 ORDER BY user_no ASC
             `).all()
             : await db.prepare(`
-                SELECT user_no, user_id, nickname, role, status, created_at
+                SELECT user_no, user_id, nickname, email, role, status, failed_attempts, created_at
                 FROM users
                 WHERE user_id = ?
             `).bind(currentUserId).all();
@@ -107,12 +107,28 @@ export async function onRequestGet(context) {
             if (row.user_id) accMap[row.user_id.toLowerCase()] = row;
         });
 
+        const msgMap = {};
+        if (isAdmin) {
+            const msgResult = await db.prepare(`
+                SELECT user_id,
+                       COUNT(msg_id) as total_count,
+                       SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread_count
+                FROM admin_messages
+                GROUP BY user_id
+            `).all();
+            (msgResult.results || []).forEach(row => {
+                if (row.user_id) msgMap[row.user_id.toLowerCase()] = row;
+            });
+        }
+
         const enrichedUsers = users.map(u => {
             const lowId = (u.user_id || '').toLowerCase();
             return {
                 ...u,
                 account_count: accMap[lowId] ? accMap[lowId].acc_count : 0,
-                cash_total: accMap[lowId] ? (accMap[lowId].total_cash || 0) : 0
+                cash_total: accMap[lowId] ? (accMap[lowId].total_cash || 0) : 0,
+                unread_msg_count: msgMap[lowId] ? Number(msgMap[lowId].unread_count || 0) : 0,
+                total_msg_count: msgMap[lowId] ? Number(msgMap[lowId].total_count || 0) : 0
             };
         });
 
@@ -171,7 +187,7 @@ export async function onRequestPut(context) {
 
         const isAdmin = actor.isAdmin;
         const body = await request.json();
-        const { user_id, nickname, password, status, role } = body;
+        const { user_id, nickname, email, password, status, role } = body;
 
         if (!user_id) {
             return new Response(JSON.stringify({ success: false, error: '수정할 사용자 ID가 누락되었습니다.' }), {
@@ -223,9 +239,38 @@ export async function onRequestPut(context) {
             params.push(updatedNickname);
         }
 
-        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED')) {
+        if (email !== undefined && email !== null) {
+            const trimmedEmail = String(email).trim().toLowerCase();
+            if (trimmedEmail.length > 0) {
+                if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmedEmail)) {
+                    return new Response(JSON.stringify({ success: false, error: '올바른 이메일 형식이 아닙니다.' }), {
+                        status: 400,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
+                const dupEmail = await db.prepare(
+                    "SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ?"
+                ).bind(trimmedEmail, user_id).first();
+                if (dupEmail) {
+                    return new Response(JSON.stringify({ success: false, error: '이미 다른 회원이 사용 중인 이메일입니다.' }), {
+                        status: 409,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
+                updates.push("email = ?");
+                params.push(trimmedEmail);
+            } else {
+                updates.push("email = ?");
+                params.push(null);
+            }
+        }
+
+        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED' || status === 'LOCKED')) {
             updates.push("status = ?");
             params.push(status);
+            if (status === 'ACTIVE') {
+                updates.push("failed_attempts = 0");
+            }
         }
 
         if (password && String(password).trim().length > 0) {

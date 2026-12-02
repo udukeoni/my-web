@@ -67,7 +67,7 @@
           <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
           <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
         </div>
-        <button type="button" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
+        <button type="button" id="btnRefreshUsers" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
           <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-[11px]"></i>
           <span>새로고침</span>
         </button>
@@ -80,7 +80,9 @@
             <tr>
               <th class="py-3 px-4 text-center w-14">번호</th>
               <th class="py-3 px-4">사용자 ID (클릭 시 수정)</th>
+              <th id="thMessageCol" class="py-3 px-3 text-center w-20">쪽지</th>
               <th class="py-3 px-4">닉네임</th>
+              <th class="py-3 px-4">이메일</th>
               <th class="py-3 px-3 text-center">권한</th>
               <th class="py-3 px-3 text-center">계정 상태</th>
               <th class="py-3 px-3 text-center">개설 계좌 수</th>
@@ -90,7 +92,7 @@
           </thead>
           <tbody id="userTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+              <td colspan="10" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
             </tr>
           </tbody>
         </table>
@@ -209,6 +211,12 @@
         </div>
 
         <div>
+          <label class="block font-semibold text-slate-700 mb-1">이메일</label>
+          <input type="email" id="modalEmail" placeholder="example@domain.com"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+        </div>
+
+        <div>
           <label class="block font-semibold text-slate-700 mb-1">새 비밀번호 변경 <span class="text-slate-400 font-normal">(변경 시에만 입력)</span></label>
           <input type="password" id="modalPassword" placeholder="변경할 경우에만 4자 이상 입력"
                  class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
@@ -219,6 +227,7 @@
           <label class="block font-semibold text-slate-700 mb-1">계정 상태 (로그인 제어)</label>
           <select id="modalStatus" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <option value="ACTIVE">정상 (로그인 가능)</option>
+            <option value="LOCKED">잠금 (4회 실패 잠금)</option>
             <option value="BLOCKED">정지 / 차단 (로그인 불가)</option>
           </select>
         </div>
@@ -247,6 +256,47 @@
     </div>
   </div>
 
+  <!-- 4. 관리자 쪽지함 및 잠금 해제 모달창 -->
+  <div id="messageInboxModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-150">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded-lg bg-amber-50 flex items-center justify-center text-amber-500 text-xs border border-amber-200">
+            <i class="fa-solid fa-envelope"></i>
+          </div>
+          <h3 id="inboxModalTitle" class="font-bold text-slate-800 text-sm">회원 쪽지함</h3>
+        </div>
+        <button type="button" onclick="closeMessageModal()" class="text-slate-400 hover:text-slate-600 text-sm p-1 transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        <div id="messageListContainer" class="max-h-64 overflow-y-auto space-y-2.5 pr-1">
+          <div class="py-8 text-center text-slate-400">쪽지를 불러오는 중입니다...</div>
+        </div>
+
+        <form id="unlockAccountForm" onsubmit="handleUnlockWithTempPassword(event)" class="pt-3 border-t border-slate-100 space-y-2.5">
+          <input type="hidden" id="inboxTargetUserId">
+          <div class="font-bold text-slate-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-unlock-keyhole text-emerald-600"></i>
+            <span>잠금 해제 및 임시 비밀번호 초기화</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="text" id="inboxTempPassword" required minlength="4" placeholder="임시 비밀번호 입력 (4자 이상)"
+                   class="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            <button type="submit" id="btnUnlockSubmit"
+                    class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow-sm active:scale-95 whitespace-nowrap">
+              잠금해제 &amp; 비번초기화
+            </button>
+          </div>
+          <div id="inboxError" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
+          <div id="inboxSuccess" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script>
     let cachedUsersList = [];
     let cachedAllLogs = [];
@@ -261,6 +311,8 @@
       const logSectionTitle = document.getElementById('logSectionTitle');
       const modalTitle = document.getElementById('modalTitle');
       const userCountBadge = document.getElementById('userCountBadge');
+      const btnRefreshUsers = document.getElementById('btnRefreshUsers');
+      const thMessageCol = document.getElementById('thMessageCol');
 
       if (isAdmin) {
         document.title = '사용자 관리 - sleepingant 관리자';
@@ -272,6 +324,8 @@
         if (logSectionTitle) logSectionTitle.textContent = '최근 로그인 감사 로그';
         if (modalTitle) modalTitle.textContent = '회원 정보 관리';
         if (userCountBadge) userCountBadge.classList.remove('hidden');
+        if (btnRefreshUsers) btnRefreshUsers.classList.remove('hidden');
+        if (thMessageCol) thMessageCol.classList.remove('hidden');
       } else {
         document.title = '내 계정 정보 - sleepingant';
         if (headerBadge) {
@@ -282,6 +336,8 @@
         if (logSectionTitle) logSectionTitle.textContent = '내 로그인 기록';
         if (modalTitle) modalTitle.textContent = '내 계정 정보 수정';
         if (userCountBadge) userCountBadge.classList.add('hidden');
+        if (btnRefreshUsers) btnRefreshUsers.classList.add('hidden');
+        if (thMessageCol) thMessageCol.classList.add('hidden');
       }
     }
 
@@ -329,10 +385,38 @@
       if (badge) badge.textContent = `${users.length}명`;
 
       if (users.length === 0) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">등록된 회원이 없습니다.</td></tr>';
+        const colCount = isCurrentUserAdmin ? 10 : 9;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="${colCount}" class="py-8 text-center text-slate-400">등록된 회원이 없습니다.</td></tr>`;
         if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">등록된 회원이 없습니다.</div>';
         return;
       }
+
+      const getStatusBadge = (status, mobile = false) => {
+        const pad = mobile ? 'px-1.5' : 'px-2';
+        if (status === 'ACTIVE') return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">정상</span>`;
+        if (status === 'LOCKED') return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">잠금</span>`;
+        return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">정지</span>`;
+      };
+
+      const getMessageIconHtml = (u) => {
+        const unread = Number(u.unread_msg_count || 0);
+        const total = Number(u.total_msg_count || 0);
+        if (unread > 0) {
+          return `
+            <button type="button" onclick="openMessageModal('${u.user_id}')" title="미확인 쪽지 ${unread}건"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-600 border border-amber-300 transition active:scale-95">
+              <i class="fa-solid fa-envelope text-xs"></i>
+              <span class="text-[10px] font-bold">${unread}</span>
+            </button>
+          `;
+        }
+        return `
+          <button type="button" onclick="openMessageModal('${u.user_id}')" title="${total > 0 ? '모두 읽음 (' + total + '건)' : '쪽지 없음'}"
+                  class="inline-flex items-center justify-center px-2 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-400 border border-slate-200 transition active:scale-95">
+            <i class="fa-regular fa-envelope text-xs"></i>
+          </button>
+        `;
+      };
 
       if (tbody) {
         tbody.innerHTML = users.map(u => {
@@ -341,9 +425,8 @@
             ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
             : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
-          const statusBadge = u.status === 'ACTIVE'
-            ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">정상</span>'
-            : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">정지</span>';
+          const statusBadge = getStatusBadge(u.status, false);
+          const msgCell = isCurrentUserAdmin ? `<td class="py-3 px-3 text-center">${getMessageIconHtml(u)}</td>` : '';
 
           return `
             <tr class="hover:bg-blue-50/40 transition border-b border-slate-100">
@@ -351,7 +434,9 @@
               <td class="py-3 px-4 font-bold text-blue-600 hover:text-blue-800 underline underline-offset-4 cursor-pointer" onclick="openEditUserModal('${u.user_id}')">
                 <i class="fa-solid fa-user-pen text-[10px] mr-1 opacity-70"></i>${u.user_id}
               </td>
+              ${msgCell}
               <td class="py-3 px-4 text-slate-700">${u.nickname || '-'}</td>
+              <td class="py-3 px-4 text-slate-500 text-[11px]">${u.email || '-'}</td>
               <td class="py-3 px-3 text-center">${roleBadge}</td>
               <td class="py-3 px-3 text-center">${statusBadge}</td>
               <td class="py-3 px-3 text-center font-mono font-bold text-blue-600">${u.account_count || 0}개</td>
@@ -369,23 +454,26 @@
             ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
             : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
-          const statusBadge = u.status === 'ACTIVE'
-            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">정상</span>'
-            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">정지</span>';
+          const statusBadge = getStatusBadge(u.status, true);
+          const msgBtn = isCurrentUserAdmin ? getMessageIconHtml(u) : '';
 
           return `
             <div class="p-3 bg-white border-b border-slate-100 text-xs">
               <div class="flex justify-between items-center mb-1">
-                <button type="button" onclick="openEditUserModal('${u.user_id}')" class="flex items-center gap-1.5 font-bold text-blue-600 hover:underline">
-                  <i class="fa-solid fa-user-pen text-[10px]"></i>
-                  <span>${u.user_id}</span>
-                  <span class="text-slate-500 font-normal">(${u.nickname || '닉네임 없음'})</span>
-                </button>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="openEditUserModal('${u.user_id}')" class="flex items-center gap-1.5 font-bold text-blue-600 hover:underline">
+                    <i class="fa-solid fa-user-pen text-[10px]"></i>
+                    <span>${u.user_id}</span>
+                    <span class="text-slate-500 font-normal">(${u.nickname || '닉네임 없음'})</span>
+                  </button>
+                  ${msgBtn}
+                </div>
                 <div class="flex items-center gap-1">
                   ${roleBadge}
                   ${statusBadge}
                 </div>
               </div>
+              <div class="text-[11px] text-slate-500 mb-1">이메일: ${u.email || '-'}</div>
               <div class="flex justify-between items-center text-[11px] text-slate-500 my-1">
                 <span>보유 계좌: <b class="text-blue-600">${u.account_count || 0}개</b></span>
                 <span class="font-mono">예수금 ₩${Number(u.cash_total || 0).toLocaleString()}</span>
@@ -513,6 +601,7 @@
       const modal = document.getElementById('editUserModal');
       const inputId = document.getElementById('modalUserId');
       const inputNick = document.getElementById('modalNickname');
+      const inputEmail = document.getElementById('modalEmail');
       const inputPw = document.getElementById('modalPassword');
       const selectStatus = document.getElementById('modalStatus');
       const statusGroup = document.getElementById('modalStatusGroup');
@@ -525,6 +614,7 @@
 
       if (inputId) inputId.value = user.user_id;
       if (inputNick) inputNick.value = user.nickname || '';
+      if (inputEmail) inputEmail.value = user.email || '';
       if (inputPw) inputPw.value = '';
       if (selectStatus) selectStatus.value = user.status || 'ACTIVE';
 
@@ -554,6 +644,7 @@
       e.preventDefault();
       const userId = document.getElementById('modalUserId').value;
       const nickname = document.getElementById('modalNickname').value.trim();
+      const email = document.getElementById('modalEmail').value.trim();
       const password = document.getElementById('modalPassword').value;
       const status = document.getElementById('modalStatus').value;
 
@@ -569,7 +660,7 @@
         btnSubmit.textContent = '수정 처리 중...';
       }
 
-      const payload = { user_id: userId, nickname };
+      const payload = { user_id: userId, nickname, email };
       if (isCurrentUserAdmin) {
         payload.status = status;
       }
@@ -675,10 +766,156 @@
       window.location.replace('../index.html?logout=' + Date.now());
     }
 
+    async function openMessageModal(userId) {
+      if (!isCurrentUserAdmin) return;
+      const modal = document.getElementById('messageInboxModal');
+      const titleEl = document.getElementById('inboxModalTitle');
+      const targetInput = document.getElementById('inboxTargetUserId');
+      const tempPwInput = document.getElementById('inboxTempPassword');
+      const errBox = document.getElementById('inboxError');
+      const succBox = document.getElementById('inboxSuccess');
+
+      if (titleEl) titleEl.textContent = `[${userId}] 쪽지함`;
+      if (targetInput) targetInput.value = userId;
+      if (tempPwInput) tempPwInput.value = '';
+      if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+      if (modal) modal.classList.remove('hidden');
+
+      await loadUserMessages(userId);
+    }
+
+    function closeMessageModal() {
+      const modal = document.getElementById('messageInboxModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    async function loadUserMessages(userId) {
+      const container = document.getElementById('messageListContainer');
+      if (!container) return;
+      container.innerHTML = '<div class="py-8 text-center text-slate-400">쪽지를 불러오는 중입니다...</div>';
+
+      try {
+        const res = await fetch(`/api/admin-messages?user_id=${encodeURIComponent(userId)}`);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || '쪽지 조회 실패');
+
+        const messages = data.messages || [];
+        if (messages.length === 0) {
+          container.innerHTML = '<div class="py-8 text-center text-slate-400">수신된 쪽지가 없습니다.</div>';
+          return;
+        }
+
+        container.innerHTML = messages.map(m => {
+          const isUnread = Number(m.is_read) === 0;
+          const isResolved = Number(m.is_resolved) === 1;
+          const cardClass = isUnread
+            ? 'p-3 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5'
+            : 'p-3 rounded-xl border border-slate-200 bg-white space-y-1.5';
+          const readBadge = isUnread
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">미확인</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500">읽음</span>';
+          const resolveBadge = isResolved
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">처리완료</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600">대기</span>';
+          const readBtn = isUnread
+            ? `<button type="button" onclick="markMessageRead(${m.msg_id}, '${userId}')" class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 text-[10px] font-bold transition">읽음 처리</button>`
+            : '';
+
+          return `
+            <div class="${cardClass}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-bold text-slate-800">${m.title}</div>
+                <div class="flex items-center gap-1">${readBadge}${resolveBadge}</div>
+              </div>
+              <p class="text-slate-600 leading-relaxed">${m.content}</p>
+              <div class="flex items-center justify-between pt-1 text-[10px] text-slate-400">
+                <span class="font-mono">${m.created_at}</span>
+                ${readBtn}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        container.innerHTML = `<div class="py-6 text-center text-red-500">${err.message}</div>`;
+      }
+    }
+
+    async function markMessageRead(msgId, userId) {
+      try {
+        const res = await fetch('/api/admin-messages', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ msg_id: msgId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          await loadUserMessages(userId);
+          await loadAdminData();
+        }
+      } catch (_) {}
+    }
+
+    async function handleUnlockWithTempPassword(e) {
+      e.preventDefault();
+      if (!isCurrentUserAdmin) return;
+
+      const userId = document.getElementById('inboxTargetUserId').value;
+      const tempPassword = document.getElementById('inboxTempPassword').value.trim();
+      const errBox = document.getElementById('inboxError');
+      const succBox = document.getElementById('inboxSuccess');
+      const btnSubmit = document.getElementById('btnUnlockSubmit');
+
+      if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = '처리 중...';
+      }
+
+      try {
+        const res = await fetch('/api/admin-messages', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, temp_password: tempPassword })
+        });
+        const result = await res.json();
+        if (result.success) {
+          if (succBox) {
+            succBox.textContent = result.message;
+            succBox.classList.remove('hidden');
+          }
+          document.getElementById('inboxTempPassword').value = '';
+          await loadUserMessages(userId);
+          await loadAdminData();
+        } else {
+          if (errBox) {
+            errBox.textContent = result.error || '잠금 해제 처리 실패';
+            errBox.classList.remove('hidden');
+          }
+        }
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = '서버 통신 오류: ' + err.message;
+          errBox.classList.remove('hidden');
+        }
+      } finally {
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = '잠금해제 & 비번초기화';
+        }
+      }
+    }
+
     document.addEventListener('click', (e) => {
       const modal = document.getElementById('editUserModal');
       if (modal && !modal.classList.contains('hidden') && e.target === modal) {
         closeEditUserModal();
+      }
+      const inboxModal = document.getElementById('messageInboxModal');
+      if (inboxModal && !inboxModal.classList.contains('hidden') && e.target === inboxModal) {
+        closeMessageModal();
       }
     });
 

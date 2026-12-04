@@ -76,16 +76,11 @@ function buildSummaryMetricsHtml(data) {
     const isDailyPos = dailyProfit >= 0;
     const dailySign = isDailyPos ? '+' : '';
     const dailyColor = dailyProfit === 0 ? 'text-slate-400' : (isDailyPos ? 'text-red-500' : 'text-blue-500');
-    const dailySub = hasDaily ? formatSubConvertedMoney(dailyProfit, cur, { showSign: true }) : '';
     const dailyHtml = hasDaily
-        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${formatMoney(dailyProfit, cur, { showSign: true })} (${dailySign}${dailyRate}%)${dailySub ? ` <span class="text-slate-400 font-normal">(${dailySub})</span>` : ''}</div>`
+        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${formatMoney(dailyProfit, cur, { showSign: true })} (${dailySign}${dailyRate}%)</div>`
         : '';
 
     const netWorthSub = formatSubConvertedMoney(data.netWorth || 0, cur);
-    const profitSub = formatSubConvertedMoney(profitAmount, cur, { showSign: true });
-    const stockEvalSub = formatSubConvertedMoney(data.totalStockEval || 0, cur);
-    const investedSub = formatSubConvertedMoney(data.invested || 0, cur);
-    const cashSub = formatSubConvertedMoney(data.cashBalance || 0, cur);
 
     return `
                 <!-- 상단: 총순자산(좌측) + 시인성을 대폭 높인 손익 블록(우측) -->
@@ -103,7 +98,6 @@ function buildSummaryMetricsHtml(data) {
                         <div class="text-sm sm:text-base font-extrabold ${profitColorClass} tracking-tight leading-tight">
                             ${formatMoney(profitAmount, cur, { showSign: true })}
                         </div>
-                        ${profitSub ? `<div class="text-[10px] text-slate-400 font-medium">${profitSub}</div>` : ''}
                         <div class="mt-1">
                             <span class="inline-block text-xs font-bold px-2 py-0.5 rounded-md ${isPositive ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}">
                                 ${sign}${netProfitRate}%
@@ -118,21 +112,18 @@ function buildSummaryMetricsHtml(data) {
                     <div>
                         <span class="text-slate-400 block text-[10px]">주식 평가금</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.totalStockEval || 0, cur)}</span>
-                        ${stockEvalSub ? `<span class="text-[10px] text-slate-400 block">${stockEvalSub}</span>` : ''}
                         <span class="text-[10px] font-semibold ${profitColorClass}">${sign}${stockProfitRate}%</span>
                     </div>
                     <!-- 2. 총 매입원가 -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">총 매입원가</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.invested || 0, cur)}</span>
-                        ${investedSub ? `<span class="text-[10px] text-slate-400 block">${investedSub}</span>` : ''}
                         <span class="text-[10px] text-slate-400">주식 원가</span>
                     </div>
                     <!-- 3. 예수금 (현금) -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">예수금 (현금)</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.cashBalance || 0, cur)}</span>
-                        ${cashSub ? `<span class="text-[10px] text-slate-400 block">${cashSub}</span>` : ''}
                         <span class="text-[10px] text-slate-400">비중 ${data.cashWeight || 0}%</span>
                     </div>
                 </div>

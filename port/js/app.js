@@ -116,7 +116,6 @@ function applyFxRateData(fxData) {
 
 function updateFxStatusUI() {
     const controlGroup = document.getElementById('fxAccountControlGroup');
-    const accountRateText = document.getElementById('fxAccountRateText');
     const liveSyncBadge = document.getElementById('fxLiveSyncBadge');
     const liveSyncText = document.getElementById('fxLiveSyncText');
 
@@ -135,26 +134,15 @@ function updateFxStatusUI() {
         ? rate.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : null;
 
-    if (accountRateText) {
-        if (rateFormatted) {
-            const modeLabel = usdDisplayMode === 'KRW' ? '원화환산' : '달러기준';
-            accountRateText.textContent = `1$ = ${rateFormatted}원 · ${modeLabel}`;
-        } else {
-            accountRateText.textContent = '환율 조회 중...';
-        }
-    }
-
     if (liveSyncText) {
         if (rateFormatted) {
             const sign = liveFxRate.changeRate > 0 ? '+' : '';
             const rateDiff = Number.isFinite(liveFxRate.changeRate) && liveFxRate.changeRate !== 0
                 ? ` (${sign}${liveFxRate.changeRate}%)`
                 : '';
-            const timeShort = liveFxRate.updatedAtKst ? String(liveFxRate.updatedAtKst).slice(11, 19) : '';
-            const suffix = liveFxRate.fallback ? ' · 폴백' : (timeShort ? ` · ${timeShort}` : ' · 추적 중');
-            liveSyncText.textContent = `환율 ${rateFormatted}원${rateDiff}${suffix}`;
+            liveSyncText.textContent = `환율 ${rateFormatted}원${rateDiff}`;
         } else {
-            liveSyncText.textContent = 'USD/KRW 추적 중...';
+            liveSyncText.textContent = '환율 확인 중';
         }
     }
 

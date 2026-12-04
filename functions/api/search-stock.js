@@ -55,7 +55,7 @@ export async function onRequestGet(context) {
                 } else if (typeof row === 'object' && row !== null) {
                     name = row.name || row.stockName || '';
                     code = row.code || row.ticker || row.itemCode || '';
-                    market = row.market || row.marketName || '국내';
+                    market = row.market || row.marketName || row.typeCode || row.nationName || '국내';
                 }
 
                 const cleanTicker = String(code).trim().toUpperCase();

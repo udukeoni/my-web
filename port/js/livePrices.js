@@ -33,6 +33,8 @@ const LivePrice = (() => {
     let lastUpdatedKst = null;
     let errorCount = 0;
     let holidayDateKst = null;
+    let serverPollSec = null;
+    let serverMarketLabel = null;
 
     // ---------- KST 시간 계산 (UTC+9 고정) ----------
     const kstNow = (now = Date.now()) => new Date(now + 9 * 3600 * 1000);
@@ -77,9 +79,9 @@ const LivePrice = (() => {
         const el = document.getElementById('liveStatusBadge');
         if (!el) return;
         const session = currentSession();
-        const poll = POLL_SEC[session];
+        const poll = (serverPollSec !== null && serverPollSec !== undefined) ? serverPollSec : POLL_SEC[session];
         let dot = 'bg-slate-300';
-        let text = LABEL[session];
+        let text = serverMarketLabel || LABEL[session];
         let textColor = 'text-slate-400';
 
         if (document.hidden) {
@@ -88,9 +90,9 @@ const LivePrice = (() => {
             dot = 'bg-rose-500';
             text = '재연결 중';
             textColor = 'text-rose-500';
-        } else if (session === 'OPEN') {
+        } else if (session === 'OPEN' || (poll > 0 && serverMarketLabel === '해외 장중')) {
             dot = 'bg-emerald-500 animate-pulse';
-            text = `실시간 · ${poll}초`;
+            text = `${serverMarketLabel === '해외 장중' ? '해외 실시간' : '실시간'} · ${poll}초`;
             textColor = 'text-emerald-600';
         } else if (poll > 0) {
             dot = 'bg-amber-400';
@@ -119,7 +121,7 @@ const LivePrice = (() => {
         if (!started || document.hidden) { updateBadge(); return; }
 
         const session = currentSession();
-        const pollSec = POLL_SEC[session];
+        const pollSec = (serverPollSec !== null && serverPollSec !== undefined) ? serverPollSec : POLL_SEC[session];
 
         if (pollSec > 0) {
             let delay = pollSec * 1000;
@@ -170,6 +172,10 @@ const LivePrice = (() => {
                 lastFetchAt = Date.now();
                 if (data.updatedAtKst) lastUpdatedKst = data.updatedAtKst;
                 if (data.market && data.market.session === 'HOLIDAY') holidayDateKst = kstDateStr();
+                if (data.market && data.market.pollIntervalSec !== undefined) {
+                    serverPollSec = Number(data.market.pollIntervalSec);
+                    serverMarketLabel = data.market.label || null;
+                }
 
                 try { onQuotes(data, reason); } catch (cbErr) { console.error('시세 반영 오류:', cbErr); }
                 return data;

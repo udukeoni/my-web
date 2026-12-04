@@ -258,6 +258,11 @@ function renderTreemapChart(holdings) {
         const dailySign = item.dailyRate >= 0 ? '+' : '';
         const dailyColor = item.dailyRate >= 0 ? 'text-rose-400' : 'text-sky-400';
 
+        const cur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
+        const fmt = (val, showSign = false) => (typeof formatMoney === 'function')
+            ? formatMoney(val, cur, { showSign })
+            : ((showSign && val >= 0 ? '+' : '') + '₩' + Number(val || 0).toLocaleString());
+
         if (item.isEtc) {
             const subListHtml = item.subItems.map(sub => `
                 <div class="flex justify-between items-center py-1 text-[11px] border-b border-slate-800/80 last:border-b-0 hover:bg-slate-800/40 px-1 rounded transition">
@@ -272,8 +277,8 @@ function renderTreemapChart(holdings) {
                     <button id="btnTooltipClose" class="text-slate-400 hover:text-white px-1 text-sm leading-none">✕</button>
                 </div>
                 <div class="space-y-1 text-[11px] mb-2 bg-slate-800/70 p-2 rounded-lg">
-                    <div class="flex justify-between"><span class="text-slate-400">총 평가금액</span><span class="font-bold text-white">₩${Number(item.evalAmount).toLocaleString()}</span></div>
-                    <div class="flex justify-between"><span class="text-slate-400">누적 수익률</span><span class="font-bold ${cumColor}">${cumSign}${item.cumRate}% (${cumSign}₩${Number(item.profitAmount).toLocaleString()})</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">총 평가금액</span><span class="font-bold text-white">${fmt(item.evalAmount)}</span></div>
+                    <div class="flex justify-between"><span class="text-slate-400">누적 수익률</span><span class="font-bold ${cumColor}">${cumSign}${item.cumRate}% (${fmt(item.profitAmount, true)})</span></div>
                     <div class="flex justify-between"><span class="text-slate-400">일간 등락률</span><span class="font-bold ${dailyColor}">${dailySign}${Number(item.dailyRate).toFixed(2)}%</span></div>
                 </div>
                 <div class="flex justify-between text-[11px] text-slate-400 font-semibold mb-1 px-1 border-b border-slate-700/60 pb-0.5">
@@ -304,9 +309,9 @@ function renderTreemapChart(holdings) {
             tooltip.innerHTML = `
                 <div class="font-bold text-white text-xs mb-1.5 border-b border-slate-700 pb-1">${item.name} <span class="text-slate-400 font-normal">(${item.ticker})</span></div>
                 <div class="space-y-1 text-[11px]">
-                    <div class="flex justify-between gap-5"><span class="text-slate-400">평가금액</span><span class="font-bold text-white">₩${Number(item.evalAmount).toLocaleString()}</span></div>
+                    <div class="flex justify-between gap-5"><span class="text-slate-400">평가금액</span><span class="font-bold text-white">${fmt(item.evalAmount)}</span></div>
                     <div class="flex justify-between gap-5"><span class="text-slate-400">주식 내 비중</span><span class="font-semibold text-white">${item.weight}%</span></div>
-                    <div class="flex justify-between gap-5"><span class="text-slate-400">누적 수익률</span><span class="font-bold ${cumColor}">${cumSign}${item.cumRate}% (${cumSign}₩${Number(item.profitAmount).toLocaleString()})</span></div>
+                    <div class="flex justify-between gap-5"><span class="text-slate-400">누적 수익률</span><span class="font-bold ${cumColor}">${cumSign}${item.cumRate}% (${fmt(item.profitAmount, true)})</span></div>
                     <div class="flex justify-between gap-5"><span class="text-slate-400">일간 등락률</span><span class="font-bold ${dailyColor}">${dailySign}${Number(item.dailyRate).toFixed(2)}%</span></div>
                 </div>
             `;

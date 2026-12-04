@@ -1,11 +1,34 @@
 // port/js/components/summaryCard.js
 
+function getAccountCurrency(accountId) {
+    const targetAcc = accountId || (typeof currentAccount !== 'undefined' ? currentAccount : 'ALL');
+    if (!targetAcc || targetAcc === 'ALL') return 'KRW';
+    const list = (typeof cachedAccounts !== 'undefined' && Array.isArray(cachedAccounts)) ? cachedAccounts : [];
+    const found = list.find(a => a.account_id === targetAcc);
+    if (!found) return 'KRW';
+    if (found.currency) return found.currency;
+    const t = String(found.account_type || '').trim();
+    return (t === '해외주식' || t === '해외주식계좌') ? 'USD' : 'KRW';
+}
+
+function formatMoney(amount, currency, { showSign = false } = {}) {
+    const cur = currency || getAccountCurrency();
+    const num = Number(amount || 0);
+    const abs = Math.abs(num);
+    const prefix = showSign ? (num >= 0 ? '+' : '-') : (num < 0 ? '-' : '');
+    if (cur === 'USD') {
+        return `${prefix}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    return `${prefix}₩${Math.round(abs).toLocaleString('ko-KR')}`;
+}
+
 let assetTrendChartInstance = null;
 // 기본 탭을 '1주(주간)'로 설정: '1W'(1주) | '1M'(1개월) | '3M'(3개월) | 'ALL'(전체)
 let currentTrendPeriod = '1W';
 let cachedChartData = null;
 
 function buildSummaryMetricsHtml(data) {
+    const cur = data.currency || getAccountCurrency();
     const profitAmount = data.profitAmount || 0;
     const netProfitRate = data.netProfitRate || 0;     // 총자산 손익률
     const stockProfitRate = data.stockProfitRate || 0; // 주식 손익률
@@ -21,7 +44,7 @@ function buildSummaryMetricsHtml(data) {
     const dailySign = isDailyPos ? '+' : '';
     const dailyColor = dailyProfit === 0 ? 'text-slate-400' : (isDailyPos ? 'text-red-500' : 'text-blue-500');
     const dailyHtml = hasDaily
-        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${dailySign}₩${dailyProfit.toLocaleString()} (${dailySign}${dailyRate}%)</div>`
+        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${formatMoney(dailyProfit, cur, { showSign: true })} (${dailySign}${dailyRate}%)</div>`
         : '';
 
     return `
@@ -30,14 +53,14 @@ function buildSummaryMetricsHtml(data) {
                     <div>
                         <span class="text-xs text-slate-500 font-medium block mb-1">총 순자산 (Net Worth)</span>
                         <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
-                            ₩${Number(data.netWorth || 0).toLocaleString()}
+                            ${formatMoney(data.netWorth || 0, cur)}
                         </div>
                         ${dailyHtml}
                     </div>
                     <!-- 우측: 큼직한 손익금액 + 둥근 손익률 뱃지 -->
                     <div class="text-right flex flex-col items-end">
                         <div class="text-sm sm:text-base font-extrabold ${profitColorClass} tracking-tight leading-tight">
-                            ${sign}₩${Number(profitAmount).toLocaleString()}
+                            ${formatMoney(profitAmount, cur, { showSign: true })}
                         </div>
                         <div class="mt-1">
                             <span class="inline-block text-xs font-bold px-2 py-0.5 rounded-md ${isPositive ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}">
@@ -52,19 +75,19 @@ function buildSummaryMetricsHtml(data) {
                     <!-- 1. 주식 평가금 -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">주식 평가금</span>
-                        <span class="font-bold text-slate-800 text-xs block">₩${Number(data.totalStockEval || 0).toLocaleString()}</span>
+                        <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.totalStockEval || 0, cur)}</span>
                         <span class="text-[10px] font-semibold ${profitColorClass}">${sign}${stockProfitRate}%</span>
                     </div>
                     <!-- 2. 총 매입원가 -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">총 매입원가</span>
-                        <span class="font-bold text-slate-800 text-xs block">₩${Number(data.invested || 0).toLocaleString()}</span>
+                        <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.invested || 0, cur)}</span>
                         <span class="text-[10px] text-slate-400">주식 원가</span>
                     </div>
                     <!-- 3. 예수금 (현금) -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">예수금 (현금)</span>
-                        <span class="font-bold text-slate-800 text-xs block">₩${Number(data.cashBalance || 0).toLocaleString()}</span>
+                        <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.cashBalance || 0, cur)}</span>
                         <span class="text-[10px] text-slate-400">비중 ${data.cashWeight || 0}%</span>
                     </div>
                 </div>
@@ -164,8 +187,15 @@ function renderAssetTrendChart() {
     netWorthSeries = filtered.map(d => d.net_worth);
     costSeries = filtered.map(d => d.invested);
 
-    // Y축 단위 표기 (1억 이상은 '억', 1억 미만은 '만' 단위로 자동 전환)
+    const cur = getAccountCurrency();
+
+    // Y축 단위 표기 (USD: $, K, M / KRW: 억, 만)
     const yAxisFormatter = (val) => {
+        if (cur === 'USD') {
+            if (val >= 1000000) return '$' + (val / 1000000).toFixed(1) + 'M';
+            if (val >= 1000) return '$' + (val / 1000).toFixed(1) + 'K';
+            return '$' + Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 });
+        }
         if (val >= 100000000) {
             return (val / 100000000).toFixed(1) + '억';
         } else if (val >= 10000) {
@@ -218,7 +248,7 @@ function renderAssetTrendChart() {
             shared: true,
             theme: 'dark',
             y: {
-                formatter: (val) => '₩' + Number(val).toLocaleString()
+                formatter: (val) => formatMoney(val, cur)
             }
         }
     };

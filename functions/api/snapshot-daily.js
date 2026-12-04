@@ -13,7 +13,7 @@ export async function onRequestPost(context) {
         const kstDateTimeStr = `${kstTime.getFullYear()}-${pad(kstTime.getMonth() + 1)}-${pad(kstTime.getDate())} ${pad(kstTime.getHours())}:${pad(kstTime.getMinutes())}:${pad(kstTime.getSeconds())}`;
 
         // 1. 등록된 모든 계좌 목록 및 소유주(user_id) 조회
-        const accountsResult = await db.prepare("SELECT account_id, cash_balance, user_id FROM accounts").all();
+        const accountsResult = await db.prepare("SELECT account_id, account_type, cash_balance, user_id FROM accounts").all();
         const accounts = accountsResult.results || [];
 
         // 2. 전체 계좌별 보유 주식의 매입원가 및 현재 평가금 집계
@@ -23,11 +23,22 @@ export async function onRequestPost(context) {
                 SUM(
                     CASE 
                         WHEN h.total_buy_amount > 0 THEN h.total_buy_amount 
-                        ELSE ROUND(h.quantity * h.avg_buy_price) 
+                        ELSE (
+                            CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                                THEN ROUND(h.quantity * h.avg_buy_price, 2)
+                                ELSE ROUND(h.quantity * h.avg_buy_price)
+                            END
+                        )
                     END
                 ) as invested,
-                SUM(ROUND(h.quantity * a.current_price)) as stock_eval
+                SUM(
+                    CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                        THEN ROUND(h.quantity * a.current_price, 2)
+                        ELSE ROUND(h.quantity * a.current_price)
+                    END
+                ) as stock_eval
             FROM holdings h
+            JOIN accounts ac ON h.account_id = ac.account_id
             JOIN assets a ON h.ticker = a.ticker
             GROUP BY h.account_id
         `).all();
@@ -35,8 +46,8 @@ export async function onRequestPost(context) {
         const holdingsMap = {};
         (accHoldings.results || []).forEach(h => {
             holdingsMap[h.account_id] = {
-                invested: Math.round(h.invested || 0),
-                stock_eval: Math.round(h.stock_eval || 0)
+                invested: Number(h.invested || 0),
+                stock_eval: Number(h.stock_eval || 0)
             };
         });
 
@@ -46,11 +57,15 @@ export async function onRequestPost(context) {
 
         for (const acc of accounts) {
             const userId = acc.user_id || 'antmaster84';
+            const accType = String(acc.account_type || '').trim();
+            const isUsd = accType === '해외주식' || accType === '해외주식계좌';
+            const roundVal = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+
             const h = holdingsMap[acc.account_id] || { invested: 0, stock_eval: 0 };
             const cash = acc.cash_balance || 0;
 
-            const accNetWorth = Math.round(h.stock_eval + cash);
-            const accTotalInvested = Math.round(h.invested + cash);
+            const accNetWorth = roundVal(h.stock_eval + cash);
+            const accTotalInvested = roundVal(h.invested + cash);
 
             // (A) 개별 계좌 고유 스냅샷 기록
             statements.push(

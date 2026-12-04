@@ -102,19 +102,30 @@
           return;
         }
 
+        const fmtMoney = (val, cur, showSign = false) => {
+          const num = Number(val || 0);
+          const abs = Math.abs(num);
+          const prefix = showSign ? (num >= 0 ? '+' : '-') : (num < 0 ? '-' : '');
+          if (cur === 'USD') {
+            return `${prefix}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
+          return `${prefix}₩${Math.round(abs).toLocaleString('ko-KR')}`;
+        };
+
         // 데스크톱 테이블
         tbody.innerHTML = list.map(item => {
           const isPos = item.profit_amount >= 0;
           const sign = isPos ? '+' : '';
           const colorClass = isPos ? 'text-red-500 font-bold' : 'text-blue-500 font-bold';
+          const cur = item.currency || result.currency || 'KRW';
 
           return `
             <tr class="hover:bg-slate-50 transition border-b border-slate-100">
               <td class="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">${item.time_label}</td>
               <td class="py-3.5 px-4 text-xs font-semibold text-slate-800">${item.account_name}</td>
-              <td class="py-3.5 px-4 text-right font-medium">₩${Number(item.invested || 0).toLocaleString()}</td>
-              <td class="py-3.5 px-4 text-right font-extrabold text-slate-900">₩${Number(item.net_worth || 0).toLocaleString()}</td>
-              <td class="py-3.5 px-4 text-right ${colorClass}">${sign}₩${Number(item.profit_amount || 0).toLocaleString()}</td>
+              <td class="py-3.5 px-4 text-right font-medium">${fmtMoney(item.invested, cur)}</td>
+              <td class="py-3.5 px-4 text-right font-extrabold text-slate-900">${fmtMoney(item.net_worth, cur)}</td>
+              <td class="py-3.5 px-4 text-right ${colorClass}">${fmtMoney(item.profit_amount, cur, true)}</td>
               <td class="py-3.5 px-4 text-right ${colorClass}">${sign}${item.profit_rate}%</td>
             </tr>
           `;
@@ -125,6 +136,7 @@
           const isPos = item.profit_amount >= 0;
           const sign = isPos ? '+' : '';
           const colorClass = isPos ? 'text-red-500' : 'text-blue-500';
+          const cur = item.currency || result.currency || 'KRW';
 
           return `
             <div class="p-3.5 bg-white rounded-xl border border-slate-100 shadow-sm mb-2 text-xs">
@@ -134,11 +146,11 @@
               </div>
               <div class="flex justify-between items-center my-1">
                 <span class="text-slate-400">평가금(순자산)</span>
-                <span class="text-sm font-extrabold text-slate-900">₩${Number(item.net_worth || 0).toLocaleString()}</span>
+                <span class="text-sm font-extrabold text-slate-900">${fmtMoney(item.net_worth, cur)}</span>
               </div>
               <div class="flex justify-between items-center text-[11px] pt-1.5 border-t border-slate-50">
-                <span class="text-slate-400">원금 ₩${Number(item.invested || 0).toLocaleString()}</span>
-                <span class="font-bold ${colorClass}">${sign}${item.profit_rate}% (${sign}₩${Number(item.profit_amount || 0).toLocaleString()})</span>
+                <span class="text-slate-400">원금 ${fmtMoney(item.invested, cur)}</span>
+                <span class="font-bold ${colorClass}">${sign}${item.profit_rate}% (${fmtMoney(item.profit_amount, cur, true)})</span>
               </div>
             </div>
           `;

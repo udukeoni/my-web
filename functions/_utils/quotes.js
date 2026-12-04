@@ -12,10 +12,14 @@
 // ------------------------------------------------------------------
 
 const NAVER_BASIC_URL = (ticker) => `https://m.stock.naver.com/api/stock/${ticker}/basic`;
+const NAVER_AC_URL = (query) => `https://ac.stock.naver.com/ac?q=${encodeURIComponent(query)}&target=stock,index,ipo&q_enc=utf-8&r_enc=utf-8&st=111`;
 const EDGE_CACHE_ORIGIN = 'https://price-cache.internal/quote/';
-const TICKER_RE = /^[0-9A-Z]{6}$/;
+const TICKER_RE = /^[0-9A-Z.\-]{1,12}$/;
+const KRX_TICKER_RE = /^[0-9]{5}[0-9A-Z]$/;
 const FETCH_TIMEOUT_MS = 4500;
 const MAX_CONCURRENCY = 8;
+
+const overseasEndpointCache = new Map(); // ticker -> resolved Naver basic URL
 
 // 강제 새로고침 시 연타 방지를 위한 최소 보호 시간(초) — 2초 이후 클릭은 즉시 외부 시세 재조회
 export const FORCE_MIN_AGE_SEC = 2;
@@ -69,7 +73,7 @@ export function normalizeTickers(input) {
         const t = String(raw || '').trim().toUpperCase();
         if (!t || seen.has(t)) continue;
         seen.add(t);
-        if (TICKER_RE.test(t)) valid.push(t);
+        if (t !== 'CASH' && t !== 'INTEREST' && TICKER_RE.test(t)) valid.push(t);
         else invalid.push(t);
     }
     return { valid, invalid };
@@ -145,14 +149,14 @@ export function parseNaverBasic(ticker, data) {
         changeRate = Math.abs(changeRate);
     }
 
-    const prevClose = price - change;
+    const prevClose = Number((price - change).toFixed(4));
 
     return {
         ticker,
         name: data.stockName || null,
         price,
         prevClose: prevClose > 0 ? prevClose : null,
-        change,
+        change: Number(change.toFixed(4)),
         changeRate: Number(changeRate.toFixed(2)),
         marketStatus: data.marketStatus || null,
         tradedAt: data.localTradedAt || null,
@@ -160,25 +164,100 @@ export function parseNaverBasic(ticker, data) {
     };
 }
 
-async function fetchNaverQuote(ticker) {
+async function fetchJsonWithTimeout(url) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-        const res = await fetch(NAVER_BASIC_URL(ticker), {
+        const res = await fetch(url, {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                 'Accept': 'application/json'
             },
             signal: controller.signal
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) return { ok: false, status: res.status, data: null };
         const data = await res.json();
-        const quote = parseNaverBasic(ticker, data);
-        if (!quote) throw new Error('가격 파싱 실패');
-        return quote;
+        return { ok: true, status: res.status, data };
     } finally {
         clearTimeout(timer);
     }
+}
+
+async function resolveOverseasUrls(ticker) {
+    const cached = overseasEndpointCache.get(ticker);
+    if (cached) return [cached];
+
+    const candidates = [];
+    try {
+        const acRes = await fetchJsonWithTimeout(NAVER_AC_URL(ticker));
+        if (acRes.ok && acRes.data && Array.isArray(acRes.data.items)) {
+            const rawList = Array.isArray(acRes.data.items[0]) ? acRes.data.items[0] : acRes.data.items;
+            const exact = rawList.find(item => {
+                if (!item || typeof item !== 'object') return false;
+                const code = String(item.code || '').trim().toUpperCase();
+                const reuters = String(item.reutersCode || '').trim().toUpperCase();
+                return code === ticker || reuters === ticker || reuters.split('.')[0] === ticker;
+            });
+            if (exact) {
+                const reutersCode = String(exact.reutersCode || exact.code || ticker).trim();
+                const itemUrl = String(exact.url || '');
+                if (itemUrl.includes('/worldstock/etf/')) {
+                    candidates.push(`https://api.stock.naver.com/etf/${encodeURIComponent(reutersCode)}/basic`);
+                } else if (itemUrl.includes('/worldstock/stock/')) {
+                    candidates.push(`https://api.stock.naver.com/stock/${encodeURIComponent(reutersCode)}/basic`);
+                } else if (itemUrl.includes('/domestic/')) {
+                    candidates.push(NAVER_BASIC_URL(ticker));
+                } else if (reutersCode) {
+                    candidates.push(`https://api.stock.naver.com/stock/${encodeURIComponent(reutersCode)}/basic`);
+                    candidates.push(`https://api.stock.naver.com/etf/${encodeURIComponent(reutersCode)}/basic`);
+                }
+            }
+        }
+    } catch (_) {}
+
+    // 자동완성 미매칭 시 주요 미국 거래소 접미사 폴백
+    const fallbacks = [
+        `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.O/basic`,
+        `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.N/basic`,
+        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}/basic`,
+        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}.K/basic`,
+        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}.O/basic`,
+        `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}/basic`
+    ];
+    for (const u of fallbacks) {
+        if (!candidates.includes(u)) candidates.push(u);
+    }
+    return candidates;
+}
+
+async function fetchNaverQuote(ticker) {
+    if (KRX_TICKER_RE.test(ticker)) {
+        const res = await fetchJsonWithTimeout(NAVER_BASIC_URL(ticker));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const quote = parseNaverBasic(ticker, res.data);
+        if (!quote) throw new Error('가격 파싱 실패');
+        return quote;
+    }
+
+    const urls = await resolveOverseasUrls(ticker);
+    let lastErr = '해외 시세 조회 실패';
+    for (const url of urls) {
+        try {
+            const res = await fetchJsonWithTimeout(url);
+            if (!res.ok) {
+                lastErr = `HTTP ${res.status}`;
+                continue;
+            }
+            const quote = parseNaverBasic(ticker, res.data);
+            if (quote) {
+                overseasEndpointCache.set(ticker, url);
+                return quote;
+            }
+        } catch (err) {
+            lastErr = err.message;
+        }
+    }
+    throw new Error(lastErr);
 }
 
 // ---------------------------------------------------------------

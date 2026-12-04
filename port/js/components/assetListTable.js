@@ -75,12 +75,13 @@ if (typeof window !== 'undefined' && !window.__mobileTooltipBound) {
     });
 }
 
-const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP'];
+const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP', '해외주식'];
 
 function normalizeAccountType(accountType) {
     const raw = String(accountType || '').trim();
     if (raw === '일반위탁') return '일반계좌';
     if (raw === 'ISA(절세)') return 'ISA';
+    if (raw === '해외주식계좌') return '해외주식';
     return raw;
 }
 
@@ -193,6 +194,9 @@ function calculateSmartRebalance(items) {
 
     const buyCandidates = [];
 
+    const activeCur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
+    const roundDiff = (v) => activeCur === 'USD' ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+
     items.forEach(item => {
         const hasTarget = (item.target_weight !== null && item.target_weight !== undefined && !isNaN(item.target_weight) && Number(item.target_weight) > 0);
         const targetW = hasTarget ? Number(item.target_weight) : null;
@@ -228,7 +232,7 @@ function calculateSmartRebalance(items) {
         // 💡 밴드하한 복귀 최소매수필요액 및 최소매수주수
         if (initialStatus === '매수' && dynamicBandMin !== null) {
             const minRequiredEval = totalNetWorth * (dynamicBandMin / 100.0);
-            const rescueCost = Math.max(0, Math.round(minRequiredEval - curEval));
+            const rescueCost = Math.max(0, roundDiff(minRequiredEval - curEval));
             item._rescueCost = rescueCost;
 
             if (!item.isCash && item.current_price > 0) {
@@ -242,7 +246,7 @@ function calculateSmartRebalance(items) {
         // 💡 밴드상한 복귀 최소매도액 및 최소매도주수
         if (initialStatus === '매도' && dynamicBandMax !== null) {
             const maxAllowedEval = totalNetWorth * (dynamicBandMax / 100.0);
-            const excessCost = Math.max(0, Math.round(curEval - maxAllowedEval));
+            const excessCost = Math.max(0, roundDiff(curEval - maxAllowedEval));
             item._sellExcessCost = excessCost;
 
             if (!item.isCash && item.current_price > 0) {
@@ -538,8 +542,11 @@ async function saveTargetWeightsAndRecalculate() {
                 const newBandMax = Number((newTarget * 1.2).toFixed(2));
                 const currentEval = Number(item.eval_amount) || 0;
 
+                const activeCur = (typeof getAccountCurrency === 'function') ? getAccountCurrency(activeAccount) : 'KRW';
                 const targetEval = totalNetWorth * (newTarget / 100);
-                const diffAmount = Math.round(targetEval - currentEval);
+                const diffAmount = activeCur === 'USD'
+                    ? Number((targetEval - currentEval).toFixed(2))
+                    : Math.round(targetEval - currentEval);
                 let adjustShares = 0;
                 if (!item.isCash && item.current_price > 0) {
                     adjustShares = Math.round(diffAmount / item.current_price);
@@ -587,6 +594,11 @@ function renderPaginatedRows() {
 
             // PC 테이블 행 렌더링
             tbody.innerHTML = pageItems.map(item => {
+                const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
+                    ? formatMoney(v, itemCur, { showSign })
+                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
+
                 const isPositive = Number(item.profit_amount || 0) >= 0;
                 const profitColor = isPositive ? 'text-red-600' : 'text-blue-600';
                 const sign = isPositive ? '+' : '';
@@ -606,21 +618,20 @@ function renderPaginatedRows() {
                 } else if (calculatedStatus === '매수') {
                     const priorityText = buyPriority ? `🔵 매수 ${buyPriority}` : '🔵 매수';
                     const buySharesText = (!item.isCash && item._rescueShares > 0) ? ` (최소 ${item._rescueShares.toLocaleString()}주)` : '';
-                    const rescueTip = item._rescueCost ? ` title="밴드하한 복귀 최소필요액: ₩${item._rescueCost.toLocaleString()}${buySharesText}"` : '';
+                    const rescueTip = item._rescueCost ? ` title="밴드하한 복귀 최소필요액: ${fmt(item._rescueCost)}${buySharesText}"` : '';
                     statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 animate-pulse cursor-help"${rescueTip}>${priorityText}</span>`;
                 } else if (calculatedStatus === '매도') {
                     const sellSharesText = (!item.isCash && item._sellExcessShares > 0) ? ` (최소 ${item._sellExcessShares.toLocaleString()}주)` : '';
-                    const sellTip = item._sellExcessCost ? ` title="밴드상한 복귀 최소매도액: ₩${item._sellExcessCost.toLocaleString()}${sellSharesText}"` : '';
+                    const sellTip = item._sellExcessCost ? ` title="밴드상한 복귀 최소매도액: ${fmt(item._sellExcessCost)}${sellSharesText}"` : '';
                     statusBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 animate-pulse cursor-help"${sellTip}>🔴 매도</span>`;
                 }
 
-                let diffText = '₩0';
+                let diffText = fmt(0);
                 let adjText = '-';
 
                 if (hasTarget) {
                     const diffAmt = Number(item.diff_amount || 0);
-                    if (diffAmt > 0) diffText = `+₩${diffAmt.toLocaleString()}`;
-                    else if (diffAmt < 0) diffText = `-₩${Math.abs(diffAmt).toLocaleString()}`;
+                    diffText = diffAmt !== 0 ? fmt(diffAmt, true) : fmt(0);
 
                     const adjShares = Number(item.adjust_shares || 0);
                     if (!item.isCash && item.current_price > 0) {
@@ -654,12 +665,12 @@ function renderPaginatedRows() {
                     <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/50">₩${Number(item.buy_amount || 0).toLocaleString()}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">₩${Math.round(Number(item.avg_buy_price || 0)).toLocaleString()}</td>
+                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/50">${fmt(item.buy_amount || 0)}</td>
+                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
                       <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : Number(item.quantity).toLocaleString()}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">₩${Number(item.current_price).toLocaleString()}</td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/70">₩${Number(item.eval_amount).toLocaleString()}</td>
-                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? '₩0' : `${sign}₩${Number(item.profit_amount).toLocaleString()}`}</td>
+                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
+                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/70">${fmt(item.eval_amount)}</td>
+                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-800 bg-slate-50/40 border-l border-slate-200/60">${item.weight}%</td>
                       <td class="py-2 px-2 text-right font-mono font-bold text-emerald-700 bg-emerald-50/30">${targetWeightDisplay}</td>
@@ -691,6 +702,11 @@ function renderPaginatedRows() {
             }
 
             const mobileCardsHtml = pageItems.map(item => {
+                const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
+                    ? formatMoney(v, itemCur, { showSign })
+                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
+
                 const hasTarget = (item.target_weight !== null && item.target_weight !== undefined && !isNaN(item.target_weight) && Number(item.target_weight) > 0);
                 const targetW = hasTarget ? Number(item.target_weight) : null;
                 const dynamicBandMin = targetW !== null ? Number((targetW * 0.8).toFixed(1)) : 0;
@@ -706,20 +722,19 @@ function renderPaginatedRows() {
                 } else if (calculatedStatus === '매수') {
                     const priorityText = buyPriority ? `🔵 매수 ${buyPriority}` : '🔵 매수';
                     const buySharesText = (!item.isCash && item._rescueShares > 0) ? ` (최소 ${item._rescueShares.toLocaleString()}주)` : '';
-                    const rescueMsg = item._rescueCost ? `밴드하한 복귀 최소필요액: ₩${item._rescueCost.toLocaleString()}${buySharesText}` : '';
+                    const rescueMsg = item._rescueCost ? `밴드하한 복귀 최소필요액: ${fmt(item._rescueCost)}${buySharesText}` : '';
                     statusBadge = `<button type="button" class="mobile-rebalance-status-badge px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 active:scale-95 transition cursor-pointer" data-tooltip="${rescueMsg}">${priorityText}</button>`;
                 } else if (calculatedStatus === '매도') {
                     const sellSharesText = (!item.isCash && item._sellExcessShares > 0) ? ` (최소 ${item._sellExcessShares.toLocaleString()}주)` : '';
-                    const sellMsg = item._sellExcessCost ? `밴드상한 복귀 최소매도액: ₩${item._sellExcessCost.toLocaleString()}${sellSharesText}` : '';
+                    const sellMsg = item._sellExcessCost ? `밴드상한 복귀 최소매도액: ${fmt(item._sellExcessCost)}${sellSharesText}` : '';
                     statusBadge = `<button type="button" class="mobile-rebalance-status-badge px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 active:scale-95 transition cursor-pointer" data-tooltip="${sellMsg}">🔴 매도</button>`;
                 }
 
-                let diffText = '₩0';
+                let diffText = fmt(0);
                 let adjText = '';
                 if (hasTarget) {
                     const diffAmt = Number(item.diff_amount || 0);
-                    if (diffAmt > 0) diffText = `+₩${diffAmt.toLocaleString()}`;
-                    else if (diffAmt < 0) diffText = `-₩${Math.abs(diffAmt).toLocaleString()}`;
+                    diffText = diffAmt !== 0 ? fmt(diffAmt, true) : fmt(0);
 
                     const adjShares = Number(item.adjust_shares || 0);
                     if (!item.isCash && item.current_price > 0) {
@@ -765,7 +780,7 @@ function renderPaginatedRows() {
                             </div>
                         </div>
                         <div class="flex justify-between items-center text-[11px] mb-1">
-                            <span class="text-slate-500">평가 ₩${Number(item.eval_amount).toLocaleString()}</span>
+                            <span class="text-slate-500">평가 ${fmt(item.eval_amount)}</span>
                             ${mobileTargetArea}
                         </div>
                         <div class="flex justify-between items-center text-[11px] pt-1 border-t border-slate-50">
@@ -807,6 +822,11 @@ function renderPaginatedRows() {
 
         } else {
             tbody.innerHTML = pageItems.map(item => {
+                const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
+                    ? formatMoney(v, itemCur, { showSign })
+                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
+
                 const isPositive = Number(item.profit_amount || 0) >= 0;
                 const profitColor = isPositive ? 'text-red-600' : 'text-blue-600';
                 const sign = isPositive ? '+' : '';
@@ -815,12 +835,12 @@ function renderPaginatedRows() {
                     <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/40">₩${Number(item.buy_amount || 0).toLocaleString()}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">₩${Math.round(Number(item.avg_buy_price || 0)).toLocaleString()}</td>
+                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
+                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
                       <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : Number(item.quantity).toLocaleString()}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">₩${Number(item.current_price).toLocaleString()}</td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/60">₩${Number(item.eval_amount).toLocaleString()}</td>
-                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? '₩0' : `${sign}₩${Number(item.profit_amount).toLocaleString()}`}</td>
+                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
+                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
+                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-800">${item.weight}%</td>
                     </tr>
@@ -828,6 +848,11 @@ function renderPaginatedRows() {
             }).join('');
 
             mobileList.innerHTML = pageItems.map(item => {
+                const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
+                    ? formatMoney(v, itemCur, { showSign })
+                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
+
                 const isPositive = Number(item.profit_amount || 0) >= 0;
                 const profitColor = isPositive ? 'text-red-500' : 'text-blue-500';
                 const sign = isPositive ? '+' : '';
@@ -835,12 +860,12 @@ function renderPaginatedRows() {
                 const isPriceToggled = mobilePriceViewToggle.get(item.ticker) === true;
                 let priceHtml = '';
                 if (!isPriceToggled) {
-                    priceHtml = `<span>매입 ₩${Number(item.buy_amount || 0).toLocaleString()} · 평가 ₩${Number(item.eval_amount).toLocaleString()}</span>`;
+                    priceHtml = `<span>매입 ${fmt(item.buy_amount || 0)} · 평가 ${fmt(item.eval_amount)}</span>`;
                 } else {
-                    const avgPriceStr = Math.round(Number(item.avg_buy_price || 0)).toLocaleString();
-                    const curPriceStr = Number(item.current_price).toLocaleString();
+                    const avgPriceStr = fmt(item.avg_buy_price || 0);
+                    const curPriceStr = fmt(item.current_price);
                     const qtyStr = item.isCash ? '1주' : `${Number(item.quantity).toLocaleString()}주`;
-                    priceHtml = `<span>평균단가: ₩${avgPriceStr} · 현재가: ₩${curPriceStr} (${qtyStr})</span>`;
+                    priceHtml = `<span>평균단가: ${avgPriceStr} · 현재가: ${curPriceStr} (${qtyStr})</span>`;
                 }
 
                 const isProfitToggled = mobileProfitViewToggle.get(item.ticker) === true;
@@ -850,7 +875,7 @@ function renderPaginatedRows() {
                 } else if (!isProfitToggled) {
                     profitHtml = `<span class="font-bold ${profitColor}">${sign}${item.profit_rate}%</span>`;
                 } else {
-                    profitHtml = `<span class="font-bold ${profitColor}">${sign}₩${Number(item.profit_amount).toLocaleString()}</span>`;
+                    profitHtml = `<span class="font-bold ${profitColor}">${fmt(item.profit_amount, true)}</span>`;
                 }
 
                 return `
@@ -896,6 +921,11 @@ function renderPaginatedRows() {
 
     } else {
         tbody.innerHTML = pageItems.map(item => {
+            const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+            const fmt = (v) => (typeof formatMoney === 'function')
+                ? formatMoney(v, itemCur)
+                : ('₩' + Number(v || 0).toLocaleString());
+
             let badgeStyle = "bg-slate-100 text-slate-700";
             if (item.trade_type === '매수') badgeStyle = "bg-red-50 text-red-600";
             if (item.trade_type === '매도') badgeStyle = "bg-blue-50 text-blue-600";
@@ -905,12 +935,12 @@ function renderPaginatedRows() {
             if (item.trade_type === '출금') badgeStyle = "bg-gray-100 text-gray-600";
 
             let itemDisplayName = item.display_asset_name || item.ticker;
-            if (item.ticker === 'CASH') itemDisplayName = '원화 현금';
+            if (item.ticker === 'CASH') itemDisplayName = itemCur === 'USD' ? '달러 현금' : '원화 현금';
             else if (item.trade_type === '이자') itemDisplayName = `${item.account_name || item.account_id} 이자`;
 
             const isTransfer = (item.trade_type === '출금' || item.trade_type === '입금');
             const taxVal = (item.fee !== undefined && item.fee !== null) ? item.fee : (item.tax || 0);
-            const taxText = isTransfer ? '₩0' : (taxVal ? '₩' + Number(taxVal).toLocaleString() : '₩0');
+            const taxText = isTransfer ? fmt(0) : (taxVal ? fmt(taxVal) : fmt(0));
 
             const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
 
@@ -927,7 +957,7 @@ function renderPaginatedRows() {
                       <td class="py-2 px-3">
                         <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
                       </td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">₩${Number(item.settle_amount || 0).toLocaleString()}</td>
+                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
                       <td class="py-2 px-3 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>
                       <td class="py-2 px-3 text-slate-500 max-w-[260px] lg:max-w-[380px] truncate whitespace-nowrap" title="${(item.memo || '').replace(/"/g, '&quot;')}">${item.memo || '-'}</td>
                     </tr>
@@ -945,8 +975,8 @@ function renderPaginatedRows() {
                     <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
                   </td>
                   <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.quantity ? Number(item.quantity).toLocaleString() : '-'}</td>
-                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.unit_price ? '₩' + Number(item.unit_price).toLocaleString() : '-'}</td>
-                  <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">₩${Number(item.settle_amount || 0).toLocaleString()}</td>
+                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.unit_price ? fmt(item.unit_price) : '-'}</td>
+                  <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
                   <td class="py-2 px-2.5 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>
                   <td class="py-2 px-3 text-slate-400 truncate max-w-[140px] whitespace-nowrap">${item.memo || ''}</td>
                 </tr>
@@ -954,6 +984,11 @@ function renderPaginatedRows() {
         }).join('');
 
         mobileList.innerHTML = pageItems.map(item => {
+            const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
+            const fmt = (v) => (typeof formatMoney === 'function')
+                ? formatMoney(v, itemCur)
+                : ('₩' + Number(v || 0).toLocaleString());
+
             let badgeStyle = "bg-slate-100 text-slate-700";
             if (item.trade_type === '매수') badgeStyle = "bg-red-50 text-red-600";
             if (item.trade_type === '매도') badgeStyle = "bg-blue-50 text-blue-600";
@@ -963,14 +998,14 @@ function renderPaginatedRows() {
             if (item.trade_type === '출금') badgeStyle = "bg-gray-100 text-gray-600";
 
             let itemDisplayName = item.display_asset_name || item.ticker;
-            if (item.ticker === 'CASH') itemDisplayName = '원화 현금';
+            if (item.ticker === 'CASH') itemDisplayName = itemCur === 'USD' ? '달러 현금' : '원화 현금';
             else if (item.trade_type === '이자') itemDisplayName = `${item.account_name || item.account_id} 이자`;
 
             const isTransfer = (item.trade_type === '출금' || item.trade_type === '입금');
             const taxVal = (item.fee !== undefined && item.fee !== null) ? item.fee : (item.tax || 0);
             const mobileTaxText = currentViewType === 'DIVIDEND'
-                ? '세금 ₩' + Number(taxVal || 0).toLocaleString()
-                : ((!isTransfer && taxVal) ? '세금 ₩' + Number(taxVal).toLocaleString() : '');
+                ? '세금 ' + fmt(taxVal || 0)
+                : ((!isTransfer && taxVal) ? '세금 ' + fmt(taxVal) : '');
             const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
 
             return `
@@ -984,7 +1019,7 @@ function renderPaginatedRows() {
                     </div>
                     <div class="flex justify-between items-center gap-2 font-medium">
                         <span class="font-bold text-slate-900 truncate">${itemDisplayName}</span>
-                        <span class="font-mono font-bold text-slate-900 shrink-0">₩${Number(item.settle_amount || 0).toLocaleString()}</span>
+                        <span class="font-mono font-bold text-slate-900 shrink-0">${fmt(item.settle_amount || 0)}</span>
                     </div>
                     <div class="text-[10px] text-slate-400 flex justify-between items-center gap-2 pt-1 border-t border-slate-50 mt-1">
                         <span class="truncate">${item.memo || '-'}</span>

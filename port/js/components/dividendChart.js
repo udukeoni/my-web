@@ -46,17 +46,20 @@ function aggregateYearMonthlyDividends(logs, targetYear) {
         }
     });
 
+    const cur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
+    const roundVal = (v) => cur === 'USD' ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+
     for (let i = 0; i < 12; i++) {
-        monthlySeries[i] = Math.round(monthlySeries[i]);
+        monthlySeries[i] = roundVal(monthlySeries[i]);
         if (monthHasData[i]) activeMonths++;
     }
 
-    const totalAmount = monthlySeries.reduce((acc, v) => acc + v, 0);
+    const totalAmount = roundVal(monthlySeries.reduce((acc, v) => acc + v, 0));
     const currentKstYear = getKstCurrentYear();
     const nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
     const elapsedMonths = targetYear === currentKstYear ? (nowKst.getUTCMonth() + 1) : 12;
     const divisor = activeMonths > 0 ? Math.max(elapsedMonths, activeMonths) : 12;
-    const avgMonthlyAmount = Math.round(totalAmount / divisor);
+    const avgMonthlyAmount = roundVal(totalAmount / divisor);
 
     return { categories, monthlySeries, totalAmount, avgMonthlyAmount };
 }
@@ -86,6 +89,9 @@ function renderDividendTrendCard(logs) {
     const { categories, monthlySeries, totalAmount, avgMonthlyAmount } =
         aggregateYearMonthlyDividends(cachedDividendLogs, selectedDividendYear);
 
+    const cur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
+    const fmt = (v) => (typeof formatMoney === 'function') ? formatMoney(v, cur) : ('₩' + Number(v || 0).toLocaleString());
+
     if (isDividendChartCollapsed) {
         if (dividendTrendChartInstance) {
             dividendTrendChartInstance.destroy();
@@ -101,8 +107,8 @@ function renderDividendTrendCard(logs) {
                             <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">${selectedDividendYear}년</span>
                         </div>
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
-                            <span>연간 누적 <strong class="text-slate-900 font-extrabold">₩${totalAmount.toLocaleString()}</strong></span>
-                            <span>월 평균 <strong class="text-emerald-600 font-bold">₩${avgMonthlyAmount.toLocaleString()}</strong></span>
+                            <span>연간 누적 <strong class="text-slate-900 font-extrabold">${fmt(totalAmount)}</strong></span>
+                            <span>월 평균 <strong class="text-emerald-600 font-bold">${fmt(avgMonthlyAmount)}</strong></span>
                         </div>
                     </div>
                     <button id="btnToggleDividendChart" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition">
@@ -125,8 +131,8 @@ function renderDividendTrendCard(logs) {
                         <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">월별 합계</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-500">
-                        <span>${selectedDividendYear}년 누적 <strong class="text-slate-900 font-extrabold text-sm">₩${totalAmount.toLocaleString()}</strong></span>
-                        <span>월 평균 <strong class="text-emerald-600 font-bold">₩${avgMonthlyAmount.toLocaleString()}</strong></span>
+                        <span>${selectedDividendYear}년 누적 <strong class="text-slate-900 font-extrabold text-sm">${fmt(totalAmount)}</strong></span>
+                        <span>월 평균 <strong class="text-emerald-600 font-bold">${fmt(avgMonthlyAmount)}</strong></span>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 self-start sm:self-auto">
@@ -227,7 +233,13 @@ function renderDividendApexChart(categories, monthlySeries, hasAnyData) {
         return;
     }
 
+    const cur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
     const yAxisFormatter = (val) => {
+        if (cur === 'USD') {
+            if (val >= 1000000) return '$' + (val / 1000000).toFixed(1) + 'M';
+            if (val >= 1000) return '$' + (val / 1000).toFixed(1) + 'K';
+            return '$' + Number(val).toLocaleString('en-US', { maximumFractionDigits: 2 });
+        }
         if (val >= 100000000) {
             return (val / 100000000).toFixed(1) + '억';
         } else if (val >= 10000) {
@@ -282,7 +294,7 @@ function renderDividendApexChart(categories, monthlySeries, hasAnyData) {
         tooltip: {
             theme: 'dark',
             y: {
-                formatter: (val) => '₩' + Number(val || 0).toLocaleString()
+                formatter: (val) => (typeof formatMoney === 'function') ? formatMoney(val, cur) : ('₩' + Number(val || 0).toLocaleString())
             }
         }
     };

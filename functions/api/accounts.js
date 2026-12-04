@@ -2,17 +2,18 @@
 const ALLOWED_BROKERS = ['증권사', '은행', '저축은행'];
 
 const ACCOUNT_TYPES_BY_BROKER = {
-    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', 'CMA'],
+    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', '해외주식', 'CMA'],
     '은행': ['일반예금', '정기예금', '정기적금'],
     '저축은행': ['일반예금', '정기예금', '정기적금']
 };
 
-const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP'];
+const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP', '해외주식'];
 
 function normalizeAccountType(accountType) {
     const raw = String(accountType || '').trim();
     if (raw === '일반위탁') return '일반계좌';
     if (raw === 'ISA(절세)') return 'ISA';
+    if (raw === '해외주식계좌') return '해외주식';
     return raw;
 }
 
@@ -106,6 +107,7 @@ export async function onRequestPost(context) {
                 account_name: trimmedName,
                 broker: inputBroker,
                 account_type: inputType,
+                currency: inputType === '해외주식' ? 'USD' : 'KRW',
                 strategy,
                 rebalance_enabled: isRebalanceEligible,
                 cash_balance: 0

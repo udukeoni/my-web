@@ -40,17 +40,26 @@ export async function onRequestGet(context) {
             const raw = String(type || '').trim();
             if (raw === '일반위탁') return '일반계좌';
             if (raw === 'ISA(절세)') return 'ISA';
+            if (raw === '해외주식계좌') return '해외주식';
             return raw;
         };
-        const accounts = (accountsResult.results || []).map(acc => ({
-            ...acc,
-            account_type: normalizeAccountType(acc.account_type)
-        }));
+        const accounts = (accountsResult.results || []).map(acc => {
+            const normalizedType = normalizeAccountType(acc.account_type);
+            return {
+                ...acc,
+                account_type: normalizedType,
+                currency: normalizedType === '해외주식' ? 'USD' : 'KRW'
+            };
+        });
 
         const myAccountIds = accounts.map(a => a.account_id);
         const accountNameMap = {};
+        const accountCurrencyMap = {};
         accounts.forEach(a => {
-            if (a.account_id) accountNameMap[a.account_id] = a.account_name;
+            if (a.account_id) {
+                accountNameMap[a.account_id] = a.account_name;
+                accountCurrencyMap[a.account_id] = a.currency;
+            }
         });
 
         // 3. 종목 마스터 조회
@@ -80,13 +89,31 @@ export async function onRequestGet(context) {
                     0 AS daily_change_rate,
                     CASE 
                         WHEN h.total_buy_amount > 0 THEN h.total_buy_amount 
-                        ELSE ROUND(h.quantity * h.avg_buy_price) 
+                        ELSE (
+                            CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                                THEN ROUND(h.quantity * h.avg_buy_price, 2)
+                                ELSE ROUND(h.quantity * h.avg_buy_price)
+                            END
+                        )
                     END AS buy_amount,
-                    ROUND(h.quantity * a.current_price) AS eval_amount,
-                    ROUND(h.quantity * a.current_price) - (
+                    CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                        THEN ROUND(h.quantity * a.current_price, 2)
+                        ELSE ROUND(h.quantity * a.current_price)
+                    END AS eval_amount,
+                    (
+                        CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                            THEN ROUND(h.quantity * a.current_price, 2)
+                            ELSE ROUND(h.quantity * a.current_price)
+                        END
+                    ) - (
                         CASE 
                             WHEN h.total_buy_amount > 0 THEN h.total_buy_amount 
-                            ELSE ROUND(h.quantity * h.avg_buy_price) 
+                            ELSE (
+                                CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                                    THEN ROUND(h.quantity * h.avg_buy_price, 2)
+                                    ELSE ROUND(h.quantity * h.avg_buy_price)
+                                END
+                            )
                         END
                     ) AS profit_amount,
                     ROUND(
@@ -211,10 +238,11 @@ export async function onRequestGet(context) {
 
         const logs = rawLogs.map(item => {
             const accName = accountNameMap[item.account_id] || item.account_id || '계좌';
+            const accCurrency = accountCurrencyMap[item.account_id] || 'KRW';
             let displayAssetName = assetNameMap[item.ticker] || item.ticker || '-';
 
             if (item.ticker === 'CASH') {
-                displayAssetName = '원화 현금';
+                displayAssetName = accCurrency === 'USD' ? '달러 현금' : '원화 현금';
             } else if (item.trade_type === '이자') {
                 displayAssetName = `${accName} 이자`;
             }
@@ -222,11 +250,15 @@ export async function onRequestGet(context) {
             return {
                 ...item,
                 account_name: accName,
+                currency: accCurrency,
                 display_asset_name: displayAssetName
             };
         });
 
         // 6. 요약 금액 산출 (선택된 계좌 기준)
+        const isUsdView = accountFilter !== 'ALL' && accountCurrencyMap[accountFilter] === 'USD';
+        const roundMoney = (val) => isUsdView ? Number(Number(val || 0).toFixed(2)) : Math.round(Number(val || 0));
+
         let targetCash = 0;
         if (accountFilter === 'ALL') {
             targetCash = accounts.reduce((acc, cur) => acc + (cur.cash_balance || 0), 0);
@@ -234,11 +266,12 @@ export async function onRequestGet(context) {
             const foundAcc = accounts.find(a => a.account_id === accountFilter);
             targetCash = foundAcc ? (foundAcc.cash_balance || 0) : 0;
         }
+        targetCash = roundMoney(targetCash);
 
-        const totalStockEval = Math.round(holdings.reduce((acc, cur) => acc + (cur.eval_amount || 0), 0));
-        const totalInvested = Math.round(holdings.reduce((acc, cur) => acc + (cur.buy_amount || 0), 0));
-        const totalProfit = totalStockEval - totalInvested;
-        const netWorth = totalStockEval + targetCash;
+        const totalStockEval = roundMoney(holdings.reduce((acc, cur) => acc + (cur.eval_amount || 0), 0));
+        const totalInvested = roundMoney(holdings.reduce((acc, cur) => acc + (cur.buy_amount || 0), 0));
+        const totalProfit = roundMoney(totalStockEval - totalInvested);
+        const netWorth = roundMoney(totalStockEval + targetCash);
 
         const stockProfitRate = totalInvested > 0 ? Number(((totalProfit / totalInvested) * 100).toFixed(2)) : 0;
         const totalAssetInvested = totalInvested + targetCash;
@@ -309,7 +342,7 @@ export async function onRequestGet(context) {
                 }
 
                 const targetEval = netWorth * (targetWeight / 100);
-                diffAmount = Math.round(targetEval - currentEval);
+                diffAmount = roundMoney(targetEval - currentEval);
 
                 if (item.current_price > 0) {
                     adjustShares = Math.round(diffAmount / item.current_price);
@@ -318,6 +351,7 @@ export async function onRequestGet(context) {
 
             return {
                 ...item,
+                currency: accountCurrencyMap[item.account_id] || 'KRW',
                 weight: currentWeight,
                 target_weight: targetWeight,
                 band_min: bandMin,
@@ -372,6 +406,7 @@ export async function onRequestGet(context) {
             currentUser: currentUserId,
             lastSyncTime: serverSyncTime,
             summary: {
+                currency: isUsdView ? 'USD' : 'KRW',
                 netWorth,
                 totalStockEval,
                 cashBalance: targetCash,

@@ -28,11 +28,14 @@ export async function onRequestGet(context) {
         const db = env.DB;
 
         // 1. 전체 계좌 목록 및 한글명 맵핑
-        const accountsResult = await db.prepare("SELECT account_id, account_name FROM accounts WHERE user_id = ? ORDER BY account_id ASC").bind(sessionUser).all();
+        const accountsResult = await db.prepare("SELECT account_id, account_name, account_type FROM accounts WHERE user_id = ? ORDER BY account_id ASC").bind(sessionUser).all();
         const accounts = accountsResult.results || [];
         const accountNameMap = { 'ALL': '전체 계좌 종합' };
+        const accountCurrencyMap = { 'ALL': 'KRW' };
         accounts.forEach(a => {
             accountNameMap[a.account_id] = a.account_name;
+            const rawType = String(a.account_type || '').trim();
+            accountCurrencyMap[a.account_id] = (rawType === '해외주식' || rawType === '해외주식계좌') ? 'USD' : 'KRW';
         });
 
         // 2. 전체 계좌 종합 조회 시 {sessionUser}_ALL 단일 표준 키 적용
@@ -69,12 +72,14 @@ export async function onRequestGet(context) {
         const rows = res.results || [];
 
         // 3. 손익금 및 수익률 계산 매핑
+        const viewCurrency = accountCurrencyMap[accountFilter] || 'KRW';
         const formattedList = rows.map(item => {
             const profit = (item.net_worth || 0) - (item.invested || 0);
             const profitRate = item.invested > 0 ? Number(((profit / item.invested) * 100).toFixed(2)) : 0;
             return {
                 ...item,
                 account_name: accountNameMap[item.account_id] || item.account_id,
+                currency: accountCurrencyMap[item.account_id] || viewCurrency,
                 profit_amount: profit,
                 profit_rate: profitRate
             };
@@ -84,6 +89,7 @@ export async function onRequestGet(context) {
             success: true,
             period,
             accountFilter,
+            currency: viewCurrency,
             count: formattedList.length,
             data: formattedList
         }), {

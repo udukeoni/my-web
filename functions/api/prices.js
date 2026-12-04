@@ -53,18 +53,21 @@ async function handle(context, rawTickers, force) {
         ? await getQuotes({ db, tickers: valid, force, ttlSec: policy.ttl, ctx: context })
         : { quotes: {}, sources: {}, stats: {}, failed: [] };
 
-    // 평일 장중/마감정리 시간대인데 모든 종목의 체결일이 오늘이 아니고 장 상태가 CLOSE → 공휴일(휴장)로 판단
-    // (PRE 구간은 아직 당일 체결이 없으므로 판단에서 제외)
+    // 평일 장중/마감정리 시간대인데 국내 종목의 체결일이 오늘이 아니고 장 상태가 CLOSE → 공휴일(휴장)로 판단
+    // (PRE 구간 및 해외 종목은 판단에서 제외)
     const quoteList = Object.values(quotes);
-    if (['OPEN', 'POST'].includes(session) && quoteList.length > 0) {
+    const krxQuotes = quoteList.filter(q => /^[0-9]{5}[0-9A-Z]$/.test(q.ticker));
+    if (['OPEN', 'POST'].includes(session) && krxQuotes.length > 0) {
         const todayKst = kstDateTimeString(now).slice(0, 10);
-        const allClosed = quoteList.every(q =>
+        const allClosed = krxQuotes.every(q =>
             q.marketStatus && q.marketStatus !== 'OPEN' &&
             q.tradedAt && String(q.tradedAt).slice(0, 10) !== todayKst
         );
         if (allClosed) session = 'HOLIDAY';
     }
     const finalPolicy = SESSION_POLICY[session];
+    const hasOpenQuote = quoteList.some(q => q.marketStatus === 'OPEN');
+    const effectivePollSec = hasOpenQuote ? Math.min(finalPolicy.poll || 30, 30) : finalPolicy.poll;
 
     const latestFetchedAt = quoteList.reduce((max, q) => Math.max(max, q.fetchedAt || 0), 0);
 
@@ -74,11 +77,11 @@ async function handle(context, rawTickers, force) {
         updatedAt: latestFetchedAt ? new Date(latestFetchedAt).toISOString() : null,
         updatedAtKst: latestFetchedAt ? kstDateTimeString(new Date(latestFetchedAt)) : null,
         market: {
-            session,
-            label: finalPolicy.label,
-            isOpen: session === 'OPEN',
+            session: hasOpenQuote && session !== 'OPEN' ? 'OPEN' : session,
+            label: hasOpenQuote && session !== 'OPEN' ? '해외 장중' : finalPolicy.label,
+            isOpen: session === 'OPEN' || hasOpenQuote,
             cacheTtlSec: finalPolicy.ttl,
-            pollIntervalSec: finalPolicy.poll
+            pollIntervalSec: effectivePollSec
         },
         requested: valid.length,
         quotes,

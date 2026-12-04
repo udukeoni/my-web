@@ -7,7 +7,7 @@ let cachedLogs = [];
 let cachedSummary = null;
 
 const ACCOUNT_TYPE_OPTIONS_BY_BROKER = {
-    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', 'CMA'],
+    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', '해외주식', 'CMA'],
     '은행': ['일반예금', '정기예금', '정기적금'],
     '저축은행': ['일반예금', '정기예금', '정기적금']
 };
@@ -19,6 +19,7 @@ function normalizeLegacyAccountType(accountType) {
     const raw = String(accountType || '').trim();
     if (raw === '일반위탁') return '일반계좌';
     if (raw === 'ISA(절세)') return 'ISA';
+    if (raw === '해외주식계좌') return '해외주식';
     return raw;
 }
 
@@ -94,14 +95,20 @@ function computeLivePortfolio() {
     const baseSummary = data.summary || {};
     const storedRates = getStoredDailyRates();
 
+    const viewCur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : (baseSummary.currency || 'KRW');
+    const isUsdView = viewCur === 'USD';
+    const roundView = (v) => isUsdView ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+
     const holdings = baseHoldings.map(h => {
         const q = livePriceMap[h.ticker];
         const qty = Number(h.quantity) || 0;
         const price = (q && Number(q.price) > 0) ? Number(q.price) : (Number(h.current_price) || 0);
         const buyAmount = Number(h.buy_amount) || 0;
         const rawEval = qty * price;
-        const evalAmount = Math.round(rawEval);
-        const profitAmount = evalAmount - buyAmount;
+        const hCur = h.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(h.account_id) : viewCur);
+        const roundH = (v) => hCur === 'USD' ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+        const evalAmount = roundH(rawEval);
+        const profitAmount = roundH(evalAmount - buyAmount);
         const profitRate = buyAmount > 0 ? Number((((rawEval - buyAmount) * 100) / buyAmount).toFixed(2)) : 0;
 
         let prevClose = null;
@@ -113,10 +120,11 @@ function computeLivePortfolio() {
             prevClose = (h.prev_close !== null && h.prev_close !== undefined) ? Number(h.prev_close) : null;
             dailyRate = storedRates[h.ticker] !== undefined ? Number(storedRates[h.ticker]) : (Number(h.daily_change_rate) || 0);
         }
-        const dailyProfit = (prevClose && prevClose > 0) ? Math.round(qty * (price - prevClose)) : 0;
+        const dailyProfit = (prevClose && prevClose > 0) ? roundH(qty * (price - prevClose)) : 0;
 
         return {
             ...h,
+            currency: hCur,
             current_price: price,
             eval_amount: evalAmount,
             profit_amount: profitAmount,
@@ -127,17 +135,18 @@ function computeLivePortfolio() {
         };
     });
 
-    const cashBalance = Number(baseSummary.cashBalance) || 0;
-    const totalStockEval = Math.round(holdings.reduce((s, h) => s + (h.eval_amount || 0), 0));
-    const invested = Math.round(holdings.reduce((s, h) => s + (Number(h.buy_amount) || 0), 0));
-    const profitAmount = totalStockEval - invested;
-    const netWorth = totalStockEval + cashBalance;
-    const dailyProfit = holdings.reduce((s, h) => s + (h.daily_profit || 0), 0);
+    const cashBalance = roundView(baseSummary.cashBalance || 0);
+    const totalStockEval = roundView(holdings.reduce((s, h) => s + (h.eval_amount || 0), 0));
+    const invested = roundView(holdings.reduce((s, h) => s + (Number(h.buy_amount) || 0), 0));
+    const profitAmount = roundView(totalStockEval - invested);
+    const netWorth = roundView(totalStockEval + cashBalance);
+    const dailyProfit = roundView(holdings.reduce((s, h) => s + (h.daily_profit || 0), 0));
     const prevNetWorth = netWorth - dailyProfit;
     const hasDailyData = holdings.some(h => h.prev_close && h.prev_close > 0);
 
     const summary = {
         ...baseSummary,
+        currency: viewCur,
         netWorth,
         totalStockEval,
         cashBalance,
@@ -162,7 +171,7 @@ function computeLivePortfolio() {
         const bandMin = Number((targetWeight * 0.8).toFixed(2));
         const bandMax = Number((targetWeight * 1.2).toFixed(2));
         const status = weight < bandMin ? '매수' : (weight > bandMax ? '매도' : '유지');
-        const diffAmount = Math.round(netWorth * (targetWeight / 100) - currentEval);
+        const diffAmount = roundView(netWorth * (targetWeight / 100) - currentEval);
         const adjustShares = item.current_price > 0 ? Math.round(diffAmount / item.current_price) : 0;
         return {
             ...item,
@@ -193,6 +202,9 @@ function appendCashRow(holdings, summary) {
         if (found) accName = found.account_name;
     }
 
+    const cashCurrency = (typeof getAccountCurrency === 'function') ? getAccountCurrency(currentAccount) : (summary.currency || 'KRW');
+    const isUsdCash = cashCurrency === 'USD';
+
     // 💡 금융사/계좌유형 메타데이터 기반 리밸런싱 지원 계좌 판별 (기존 일반위탁/ISA(절세) 하위 호환 포함)
     const isRebalanceAccount = (typeof isRebalanceSupportedAccount === 'function')
         ? isRebalanceSupportedAccount(currentAccount)
@@ -213,7 +225,8 @@ function appendCashRow(holdings, summary) {
             if (cashWeight < cashBandMin) cashStatus = '매수';
             else if (cashWeight > cashBandMax) cashStatus = '매도';
             else cashStatus = '유지';
-            cashDiffAmount = Math.round(totalNetWorth * (cashTargetWeight / 100.0) - cashBalance);
+            const rawDiff = totalNetWorth * (cashTargetWeight / 100.0) - cashBalance;
+            cashDiffAmount = isUsdCash ? Number(rawDiff.toFixed(2)) : Math.round(rawDiff);
         }
     }
 
@@ -221,8 +234,9 @@ function appendCashRow(holdings, summary) {
         holding_id: 'CASH_VIRTUAL',
         account_id: currentAccount,
         account_name: accName,
+        currency: cashCurrency,
         ticker: 'CASH',
-        asset_name: '예수금 (원화)',
+        asset_name: isUsdCash ? '예수금 (달러)' : '예수금 (원화)',
         sector: '현금자산',
         quantity: 1,
         avg_buy_price: cashBalance,
@@ -435,20 +449,25 @@ function populateModalOptions(accounts, holdings) {
         });
     }
 
-    if (stockSelect && stockSelect.children.length <= 2) {
-        stockSelect.innerHTML = '';
+    if (stockSelect) {
+        const prevStock = stockSelect.value;
+        const existingValues = new Set(Array.from(stockSelect.options).map(o => o.value));
 
-        const defaultOptions = [
-            { ticker: 'CASH', name: '원화 현금' },
-            { ticker: 'INTEREST', name: '이자 (예수금 이용료)' }
-        ];
-
-        defaultOptions.forEach(item => {
-            const opt = document.createElement('option');
-            opt.value = item.ticker;
-            opt.textContent = item.name;
-            stockSelect.appendChild(opt);
-        });
+        if (stockSelect.children.length <= 2) {
+            stockSelect.innerHTML = '';
+            existingValues.clear();
+            const defaultOptions = [
+                { ticker: 'CASH', name: '원화 현금' },
+                { ticker: 'INTEREST', name: '이자 (예수금 이용료)' }
+            ];
+            defaultOptions.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item.ticker;
+                opt.textContent = item.name;
+                stockSelect.appendChild(opt);
+                existingValues.add(item.ticker);
+            });
+        }
 
         const uniqueStocks = new Map();
         holdings.forEach(h => {
@@ -458,12 +477,67 @@ function populateModalOptions(accounts, holdings) {
         });
 
         uniqueStocks.forEach((name, ticker) => {
-            const opt = document.createElement('option');
-            opt.value = ticker;
-            opt.textContent = `${name} (${ticker})`;
-            stockSelect.appendChild(opt);
+            if (!existingValues.has(ticker)) {
+                const opt = document.createElement('option');
+                opt.value = ticker;
+                opt.textContent = `${name} (${ticker})`;
+                stockSelect.appendChild(opt);
+                existingValues.add(ticker);
+            }
         });
+
+        if (prevStock && existingValues.has(prevStock)) {
+            stockSelect.value = prevStock;
+        }
     }
+}
+
+function updateTxModalCurrencyUI() {
+    const selectAcc = document.getElementById('txAccount');
+    const selectStock = document.getElementById('txStock');
+    const labelPrice = document.getElementById('labelTxPrice');
+    const labelAmount = document.getElementById('labelTxAmount');
+    const labelTax = document.getElementById('labelTxTax');
+    const inputPrice = document.getElementById('txPrice');
+    const inputAmount = document.getElementById('txAmount');
+    const inputTax = document.getElementById('txTax');
+    const inputKeyword = document.getElementById('inputStockKeyword');
+
+    const accId = selectAcc ? selectAcc.value : '';
+    const isUsd = (typeof getAccountCurrency === 'function')
+        ? getAccountCurrency(accId) === 'USD'
+        : false;
+
+    if (labelPrice) labelPrice.textContent = isUsd ? '단가 ($)' : '단가 (원)';
+    if (labelAmount) {
+        labelAmount.innerHTML = isUsd
+            ? '정산금액 ($ · 세전 분배금/총액) <span class="text-red-500">*</span>'
+            : '정산금액 (세전 분배금/총액) <span class="text-red-500">*</span>';
+    }
+    if (labelTax) labelTax.textContent = isUsd ? '세금/수수료 ($)' : '세금/수수료 (원)';
+
+    if (inputPrice) {
+        inputPrice.placeholder = isUsd ? '예: 123.45' : '예: 15000';
+        inputPrice.step = isUsd ? 'any' : '1';
+    }
+    if (inputAmount) {
+        inputAmount.placeholder = isUsd ? '예: 1234.50' : '예: 150000';
+        inputAmount.step = isUsd ? 'any' : '1';
+    }
+    if (inputTax) {
+        inputTax.placeholder = isUsd ? '예: 1.50' : '0';
+        inputTax.step = isUsd ? 'any' : '1';
+    }
+    if (selectStock) {
+        const cashOpt = Array.from(selectStock.options).find(o => o.value === 'CASH');
+        if (cashOpt) cashOpt.textContent = isUsd ? '달러 현금' : '원화 현금';
+    }
+    if (inputKeyword) {
+        inputKeyword.placeholder = isUsd
+            ? '종목명 또는 티커 입력 (예: AAPL, VOO)...'
+            : '종목명 2글자 이상 입력...';
+    }
+    return isUsd;
 }
 
 function toggleQtyAndPriceFields() {
@@ -672,10 +746,14 @@ function setupTxModal() {
             if (hiddenStockName) hiddenStockName.value = '';
             if (inputDate) inputDate.value = new Date().toISOString().split('T')[0];
             if (inputTax) inputTax.value = '0';
+            if (selectAcc && currentAccount && currentAccount !== 'ALL') {
+                selectAcc.value = currentAccount;
+            }
             if (modalTitle) modalTitle.textContent = '거래내역 직접 입력';
             if (submitBtn) submitBtn.textContent = '내역 저장';
             if (btnDelete) btnDelete.classList.add('hidden');
             if (btnModalOcr) btnModalOcr.classList.remove('hidden');
+            updateTxModalCurrencyUI();
             toggleQtyAndPriceFields();
             if (modal) modal.classList.remove('hidden');
         }
@@ -691,7 +769,15 @@ function setupTxModal() {
                 if (inputDate) inputDate.value = item.trade_date || '';
                 if (selectAcc) selectAcc.value = item.account_id || '';
                 if (selectType) selectType.value = item.trade_type || '매수';
-                if (selectStock) selectStock.value = item.ticker || 'CASH';
+                if (selectStock) {
+                    if (item.ticker && !Array.from(selectStock.options).some(o => o.value === item.ticker)) {
+                        const opt = document.createElement('option');
+                        opt.value = item.ticker;
+                        opt.textContent = `${item.display_asset_name || item.ticker} (${item.ticker})`;
+                        selectStock.appendChild(opt);
+                    }
+                    selectStock.value = item.ticker || 'CASH';
+                }
                 if (inputQty) inputQty.value = item.quantity || '';
                 if (inputPrice) inputPrice.value = item.unit_price || '';
                 if (inputAmount) inputAmount.value = item.settle_amount || '';
@@ -706,6 +792,7 @@ function setupTxModal() {
                 if (btnDelete) btnDelete.classList.remove('hidden');
                 if (btnModalOcr) btnModalOcr.classList.add('hidden');
 
+                updateTxModalCurrencyUI();
                 toggleQtyAndPriceFields();
                 if (modal) modal.classList.remove('hidden');
             } catch (err) {
@@ -719,12 +806,22 @@ function setupTxModal() {
             const q = Number(inputQty.value) || 0;
             const p = Number(inputPrice.value) || 0;
             if (q > 0 && p > 0) {
-                inputAmount.value = q * p;
+                const isUsd = selectAcc && (typeof getAccountCurrency === 'function')
+                    ? getAccountCurrency(selectAcc.value) === 'USD'
+                    : false;
+                inputAmount.value = isUsd ? Number((q * p).toFixed(2)) : Math.round(q * p);
             }
         }
     };
     if (inputQty) inputQty.addEventListener('input', autoCalcAmount);
     if (inputPrice) inputPrice.addEventListener('input', autoCalcAmount);
+
+    if (selectAcc) {
+        selectAcc.addEventListener('change', () => {
+            updateTxModalCurrencyUI();
+            autoCalcAmount();
+        });
+    }
 
     if (selectType) {
         selectType.addEventListener('change', toggleQtyAndPriceFields);

@@ -34,7 +34,16 @@ export async function onRequestGet(context) {
         const accountsResult = await db.prepare(
             "SELECT * FROM accounts WHERE user_id = ? OR (user_id IS NULL AND ? = 'antmaster84') ORDER BY account_id ASC"
         ).bind(currentUserId, currentUserId).all();
-        const accounts = accountsResult.results || [];
+        const normalizeAccountType = (type) => {
+            const raw = String(type || '').trim();
+            if (raw === '일반위탁') return '일반계좌';
+            if (raw === 'ISA(절세)') return 'ISA';
+            return raw;
+        };
+        const accounts = (accountsResult.results || []).map(acc => ({
+            ...acc,
+            account_type: normalizeAccountType(acc.account_type)
+        }));
 
         const myAccountIds = accounts.map(a => a.account_id);
         const accountNameMap = {};

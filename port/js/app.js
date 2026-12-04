@@ -6,6 +6,22 @@ let cachedHoldings = [];
 let cachedLogs = [];
 let cachedSummary = null;
 
+const ACCOUNT_TYPE_OPTIONS_BY_BROKER = {
+    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', 'CMA'],
+    '은행': ['일반예금', '정기예금', '정기적금'],
+    '저축은행': ['일반예금', '정기예금', '정기적금']
+};
+
+function normalizeLegacyAccountType(accountType) {
+    if (typeof normalizeAccountType === 'function') {
+        return normalizeAccountType(accountType);
+    }
+    const raw = String(accountType || '').trim();
+    if (raw === '일반위탁') return '일반계좌';
+    if (raw === 'ISA(절세)') return 'ISA';
+    return raw;
+}
+
 const ACCOUNT_OCR_MAP = [
     { pattern: '80-0', accountId: 'MIRAE_PENSION', name: '미래-연금' },
     { pattern: '40-0', accountId: 'MIRAE_01', name: '미래에셋' },
@@ -57,7 +73,10 @@ async function fetchD1Portfolio() {
         const data = await res.json();
         if (!data.success) throw new Error(data.error);
 
-        cachedAccounts = data.accounts || [];
+        cachedAccounts = (data.accounts || []).map(acc => ({
+            ...acc,
+            account_type: normalizeLegacyAccountType(acc.account_type)
+        }));
         cachedHoldings = data.holdings || [];
         cachedLogs = data.logs || [];
         cachedSummary = data.summary || {};
@@ -106,16 +125,10 @@ async function fetchD1Portfolio() {
                 if (found) accName = found.account_name;
             }
 
-            // 💡 지원 계좌 판별 조건 확장 및 DB 저장값 동기화
-            const isRebalanceAccount = (currentAccount !== 'ALL') && (
-                currentAccount === 'MIRAE_PENSION' || 
-                currentAccount === 'SAMSUNG_ISA' || 
-                currentAccount === 'MIRAE_01' || currentAccount === '미래에셋' ||
-                currentAccount === 'SAMSUNG_GEN' || currentAccount === '삼성-일반' ||
-                currentAccount === 'SAMSUNG_PENSION' || currentAccount === '삼성-연금저축' ||
-                (accName && (accName.includes('연금') || accName.includes('ISA') || accName.includes('일반') || accName.includes('미래에셋'))) || 
-                (currentAccount && (currentAccount.includes('연금') || currentAccount.includes('ISA') || currentAccount.includes('일반') || currentAccount.includes('미래에셋')))
-            );
+            // 💡 금융사/계좌유형 메타데이터 기반 리밸런싱 지원 계좌 판별 (기존 일반위탁/ISA(절세) 하위 호환 포함)
+            const isRebalanceAccount = (typeof isRebalanceSupportedAccount === 'function')
+                ? isRebalanceSupportedAccount(currentAccount)
+                : false;
 
             let cashTargetWeight = null;
             let cashBandMin = null;
@@ -637,15 +650,38 @@ function setupAddAccountModal() {
     const btnCancel = document.getElementById('btnCancelAddAccount');
     const form = document.getElementById('addAccountForm');
     const inputName = document.getElementById('newAccountName');
-    const inputBroker = document.getElementById('newAccountBroker');
+    const selectBroker = document.getElementById('newAccountBroker');
     const selectType = document.getElementById('newAccountType');
     const errBox = document.getElementById('addAccountError');
     const btnSubmit = document.getElementById('btnSubmitAddAccount');
 
     if (!modal) return;
 
+    const updateAccountTypeOptions = (brokerValue) => {
+        if (!selectType) return;
+        const options = ACCOUNT_TYPE_OPTIONS_BY_BROKER[brokerValue] || ACCOUNT_TYPE_OPTIONS_BY_BROKER['증권사'];
+        selectType.innerHTML = '';
+        options.forEach(typeLabel => {
+            const opt = document.createElement('option');
+            opt.value = typeLabel;
+            opt.textContent = typeLabel;
+            selectType.appendChild(opt);
+        });
+    };
+
+    if (selectBroker) {
+        selectBroker.addEventListener('change', () => {
+            updateAccountTypeOptions(selectBroker.value);
+        });
+        updateAccountTypeOptions(selectBroker.value || '증권사');
+    }
+
     const openModal = () => {
         if (form) form.reset();
+        if (selectBroker) {
+            selectBroker.value = '증권사';
+            updateAccountTypeOptions('증권사');
+        }
         if (errBox) errBox.classList.add('hidden');
         modal.classList.remove('hidden');
         setTimeout(() => inputName && inputName.focus(), 100);
@@ -667,8 +703,8 @@ function setupAddAccountModal() {
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
             const account_name = inputName.value.trim();
-            const broker = inputBroker.value.trim();
-            const account_type = selectType.value;
+            const broker = selectBroker ? selectBroker.value : '증권사';
+            const account_type = selectType ? selectType.value : '일반계좌';
 
             if (!account_name) {
                 if (errBox) {

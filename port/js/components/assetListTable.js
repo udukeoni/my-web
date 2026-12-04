@@ -75,15 +75,43 @@ if (typeof window !== 'undefined' && !window.__mobileTooltipBound) {
     });
 }
 
+const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP'];
+
+function normalizeAccountType(accountType) {
+    const raw = String(accountType || '').trim();
+    if (raw === '일반위탁') return '일반계좌';
+    if (raw === 'ISA(절세)') return 'ISA';
+    return raw;
+}
+
 function isRebalanceSupportedAccount(accId) {
     const acc = accId || (typeof currentAccount !== 'undefined' ? currentAccount : 'ALL');
-    if (acc === 'ALL') return false;
-    return acc === 'MIRAE_PENSION' || 
-           acc === 'SAMSUNG_ISA' || 
+    if (!acc || acc === 'ALL') return false;
+
+    const accountsList = (typeof cachedAccounts !== 'undefined' && Array.isArray(cachedAccounts))
+        ? cachedAccounts
+        : [];
+    const accountObj = accountsList.find(a => a.account_id === acc);
+
+    if (accountObj) {
+        const broker = String(accountObj.broker || '').trim();
+        const normalizedType = normalizeAccountType(accountObj.account_type);
+
+        // 은행, 저축은행 계좌는 리밸런싱 제외 (CMA와 동일한 단순 상세 구조 유지)
+        if (broker === '은행' || broker === '저축은행' || broker.includes('은행')) {
+            return false;
+        }
+
+        // 증권사 투자 계좌(일반계좌/일반위탁, ISA/ISA(절세), 연금저축, IRP)만 리밸런싱 지원
+        return REBALANCE_ELIGIBLE_TYPES.includes(normalizedType);
+    }
+
+    // fallback: 계좌 메타데이터 미로드 시 기존 계좌 하위 호환
+    return acc === 'MIRAE_PENSION' ||
+           acc === 'SAMSUNG_ISA' ||
            acc === 'MIRAE_01' || acc === '미래에셋' ||
            acc === 'SAMSUNG_GEN' || acc === '삼성-일반' ||
-           acc === 'SAMSUNG_PENSION' || acc === '삼성-연금저축' ||
-           (acc && (acc.includes('연금') || acc.includes('ISA') || acc.includes('일반') || acc.includes('미래에셋')) && acc !== 'ALL');
+           acc === 'SAMSUNG_PENSION' || acc === '삼성-연금저축';
 }
 
 // 동일 ticker 중복 집계 방지 단일 합산 헬퍼
@@ -264,6 +292,10 @@ function renderDataTable(viewType, dataList) {
     if (viewType === 'HOLDINGS') {
         const selectedAcc = (typeof currentAccount !== 'undefined') ? currentAccount : 'ALL';
         const isSupported = isRebalanceSupportedAccount(selectedAcc);
+        if (!isSupported) {
+            isRebalanceExpanded = false;
+            isTargetWeightEditMode = false;
+        }
         const showWideRebalance = isSupported && isRebalanceExpanded;
 
         if (title) title.textContent = showWideRebalance ? '밴드리밸런싱' : '보유종목상세';

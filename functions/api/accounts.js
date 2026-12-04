@@ -1,4 +1,21 @@
 // functions/api/accounts.js
+const ALLOWED_BROKERS = ['증권사', '은행', '저축은행'];
+
+const ACCOUNT_TYPES_BY_BROKER = {
+    '증권사': ['일반계좌', 'ISA', '연금저축', 'IRP', 'CMA'],
+    '은행': ['일반예금', '정기예금', '정기적금'],
+    '저축은행': ['일반예금', '정기예금', '정기적금']
+};
+
+const REBALANCE_ELIGIBLE_TYPES = ['일반계좌', 'ISA', '연금저축', 'IRP'];
+
+function normalizeAccountType(accountType) {
+    const raw = String(accountType || '').trim();
+    if (raw === '일반위탁') return '일반계좌';
+    if (raw === 'ISA(절세)') return 'ISA';
+    return raw;
+}
+
 export async function onRequestPost(context) {
     const { request, env } = context;
 
@@ -45,17 +62,41 @@ export async function onRequestPost(context) {
         }
 
         const trimmedName = account_name.trim();
-        const inputBroker = (broker && broker.trim()) ? broker.trim() : '증권사';
-        const inputType = (account_type && account_type.trim()) ? account_type.trim() : '일반위탁';
+        const rawBroker = (broker && broker.trim()) ? broker.trim() : '증권사';
+        const inputBroker = ALLOWED_BROKERS.includes(rawBroker) ? rawBroker : '증권사';
 
-        // 3. 고유한 account_id 생성 (사용자ID_고유시간값)
+        const validTypes = ACCOUNT_TYPES_BY_BROKER[inputBroker] || ACCOUNT_TYPES_BY_BROKER['증권사'];
+        const normalizedType = normalizeAccountType(account_type);
+        const inputType = validTypes.includes(normalizedType) ? normalizedType : validTypes[0];
+
+        // 3. 리밸런싱 자동 연동 대상 판별 (증권사의 일반계좌, ISA, 연금저축, IRP)
+        const isRebalanceEligible = (inputBroker === '증권사') && REBALANCE_ELIGIBLE_TYPES.includes(inputType);
+        const strategy = isRebalanceEligible
+            ? '밴드 리밸런싱'
+            : (inputType === 'CMA' ? 'CMA 현금 관리' : '예수금/예적금 관리');
+
+        // 4. 고유한 account_id 생성 (사용자ID_고유시간값)
         const account_id = `${currentUserId.toUpperCase()}_ACC_${Date.now().toString(36).toUpperCase()}`;
 
-        // 4. accounts 테이블에 신규 계좌 영구 등록
-        await db.prepare(`
-            INSERT INTO accounts (account_id, account_name, broker, account_type, strategy, cash_balance, user_id)
-            VALUES (?, ?, ?, ?, '자유 자산배분', 0, ?)
-        `).bind(account_id, trimmedName, inputBroker, inputType, currentUserId).run();
+        // 5. accounts 테이블에 신규 계좌 영구 등록 (+ 리밸런싱 대상은 기본 rebalance_settings 자동 생성)
+        const statements = [
+            db.prepare(`
+                INSERT INTO accounts (account_id, account_name, broker, account_type, strategy, cash_balance, user_id)
+                VALUES (?, ?, ?, ?, ?, 0, ?)
+            `).bind(account_id, trimmedName, inputBroker, inputType, strategy, currentUserId)
+        ];
+
+        if (isRebalanceEligible) {
+            statements.push(
+                db.prepare(`
+                    INSERT INTO rebalance_settings (account_id, ticker, target_weight, band_min, band_max)
+                    VALUES (?, 'CASH', 10.0, 8.0, 12.0)
+                    ON CONFLICT(account_id, ticker) DO NOTHING
+                `).bind(account_id)
+            );
+        }
+
+        await db.batch(statements);
 
         return new Response(JSON.stringify({
             success: true,
@@ -65,6 +106,8 @@ export async function onRequestPost(context) {
                 account_name: trimmedName,
                 broker: inputBroker,
                 account_type: inputType,
+                strategy,
+                rebalance_enabled: isRebalanceEligible,
                 cash_balance: 0
             }
         }), {

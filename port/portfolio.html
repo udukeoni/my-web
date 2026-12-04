@@ -334,14 +334,18 @@
 
         <div class="grid grid-cols-2 gap-2">
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">증권사</label>
-            <input type="text" id="newAccountBroker" placeholder="예: 토스증권, 키움증권" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <label for="newAccountBroker" class="block font-semibold text-slate-700 mb-1">금융사</label>
+            <select id="newAccountBroker" class="w-full border border-slate-200 rounded-lg px-2 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="증권사" selected>증권사</option>
+              <option value="은행">은행</option>
+              <option value="저축은행">저축은행</option>
+            </select>
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">계좌 유형</label>
+            <label for="newAccountType" class="block font-semibold text-slate-700 mb-1">계좌 유형</label>
             <select id="newAccountType" class="w-full border border-slate-200 rounded-lg px-2 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="일반위탁">일반위탁</option>
-              <option value="ISA(절세)">ISA(절세)</option>
+              <option value="일반계좌">일반계좌</option>
+              <option value="ISA">ISA</option>
               <option value="연금저축">연금저축</option>
               <option value="IRP">IRP</option>
               <option value="CMA">CMA</option>
@@ -397,7 +401,7 @@
   <script src="js/components/summaryCard.js?v=25"></script>
   <script src="js/components/treemapChart.js?v=25"></script>
   <script src="js/components/dividendChart.js?v=27"></script>
-  <script src="js/components/assetListTable.js?v=26"></script>
-  <script src="js/app.js?v=26"></script>
+  <script src="js/components/assetListTable.js?v=27"></script>
+  <script src="js/app.js?v=27"></script>
 </body>
 </html>

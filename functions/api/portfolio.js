@@ -1,5 +1,5 @@
 // functions/api/portfolio.js
-import { ensurePriceCacheTable } from '../_utils/quotes.js';
+import { ensurePriceCacheTable, getUsdKrwRate } from '../_utils/quotes.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -257,19 +257,37 @@ export async function onRequestGet(context) {
 
         // 6. 요약 금액 산출 (선택된 계좌 기준)
         const isUsdView = accountFilter !== 'ALL' && accountCurrencyMap[accountFilter] === 'USD';
+        const hasUsdAccount = accounts.some(a => a.currency === 'USD');
         const roundMoney = (val) => isUsdView ? Number(Number(val || 0).toFixed(2)) : Math.round(Number(val || 0));
+
+        let fxRateObj = null;
+        let fxRate = 1;
+        if (hasUsdAccount && (accountFilter === 'ALL' || isUsdView)) {
+            try {
+                fxRateObj = await getUsdKrwRate({ db, force: false, ttlSec: 60, ctx: context });
+                if (fxRateObj && Number(fxRateObj.rate) > 0) {
+                    fxRate = Number(fxRateObj.rate);
+                }
+            } catch (_) {}
+        }
+
+        const toViewMoney = (val, cur) => {
+            const n = Number(val || 0);
+            if (accountFilter === 'ALL' && cur === 'USD') return n * fxRate;
+            return n;
+        };
 
         let targetCash = 0;
         if (accountFilter === 'ALL') {
-            targetCash = accounts.reduce((acc, cur) => acc + (cur.cash_balance || 0), 0);
+            targetCash = accounts.reduce((acc, cur) => acc + toViewMoney(cur.cash_balance || 0, cur.currency), 0);
         } else {
             const foundAcc = accounts.find(a => a.account_id === accountFilter);
             targetCash = foundAcc ? (foundAcc.cash_balance || 0) : 0;
         }
         targetCash = roundMoney(targetCash);
 
-        const totalStockEval = roundMoney(holdings.reduce((acc, cur) => acc + (cur.eval_amount || 0), 0));
-        const totalInvested = roundMoney(holdings.reduce((acc, cur) => acc + (cur.buy_amount || 0), 0));
+        const totalStockEval = roundMoney(holdings.reduce((acc, cur) => acc + toViewMoney(cur.eval_amount || 0, accountCurrencyMap[cur.account_id] || 'KRW'), 0));
+        const totalInvested = roundMoney(holdings.reduce((acc, cur) => acc + toViewMoney(cur.buy_amount || 0, accountCurrencyMap[cur.account_id] || 'KRW'), 0));
         const totalProfit = roundMoney(totalStockEval - totalInvested);
         const netWorth = roundMoney(totalStockEval + targetCash);
 
@@ -315,7 +333,8 @@ export async function onRequestGet(context) {
         }
 
         const holdingsWithWeight = holdings.map(item => {
-            const currentEval = item.eval_amount || 0;
+            const itemCur = accountCurrencyMap[item.account_id] || 'KRW';
+            const currentEval = toViewMoney(item.eval_amount || 0, itemCur);
             const currentWeight = netWorth > 0 ? Number(((currentEval / netWorth) * 100).toFixed(2)) : 0;
 
             const settingKey = `${item.account_id}_${item.ticker}`;
@@ -405,6 +424,7 @@ export async function onRequestGet(context) {
             viewType,
             currentUser: currentUserId,
             lastSyncTime: serverSyncTime,
+            ...(fxRateObj ? { fxRate: fxRateObj } : {}),
             summary: {
                 currency: isUsdView ? 'USD' : 'KRW',
                 netWorth,

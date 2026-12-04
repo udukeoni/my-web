@@ -14,8 +14,8 @@
 const LivePrice = (() => {
     const POLL_SEC = { OPEN: 30, PRE: 60, POST: 120, CLOSED: 0, WEEKEND: 0, HOLIDAY: 0 };
     const LABEL = {
-        OPEN: '실시간', PRE: '장 시작 전', POST: '장 마감 정리',
-        CLOSED: '장 마감', WEEKEND: '주말 휴장', HOLIDAY: '휴장일'
+        OPEN: '실시간', PRE: '프리장', POST: '장마감',
+        CLOSED: '장마감', WEEKEND: '휴장', HOLIDAY: '휴장'
     };
     const SESSION_BOUNDARIES_MIN = [8 * 60 + 30, 9 * 60, 15 * 60 + 30, 16 * 60];
     const MIN_REFRESH_GAP_ACTIVE_MS = 5 * 1000;       // 장중 탭 복귀 시 최소 간격
@@ -81,23 +81,24 @@ const LivePrice = (() => {
         if (!el) return;
         const session = currentSession();
         const poll = (serverPollSec !== null && serverPollSec !== undefined) ? serverPollSec : POLL_SEC[session];
+        const isOverseasOpen = serverMarketLabel === '해외 장중';
         let dot = 'bg-slate-300';
-        let text = serverMarketLabel || LABEL[session];
+        let text = isOverseasOpen ? '해외장중' : (LABEL[session] || '장마감');
         let textColor = 'text-slate-400';
 
         if (document.hidden) {
             text = '일시정지';
         } else if (errorCount > 0) {
             dot = 'bg-rose-500';
-            text = '재연결 중';
+            text = '재연결';
             textColor = 'text-rose-500';
-        } else if (session === 'OPEN' || (poll > 0 && serverMarketLabel === '해외 장중')) {
+        } else if (session === 'OPEN' || (poll > 0 && isOverseasOpen)) {
             dot = 'bg-emerald-500 animate-pulse';
-            text = `${serverMarketLabel === '해외 장중' ? '해외 실시간' : '실시간'} · ${poll}초`;
+            text = isOverseasOpen ? '해외장중' : '실시간';
             textColor = 'text-emerald-600';
         } else if (poll > 0) {
             dot = 'bg-amber-400';
-            text = `${LABEL[session]} · ${poll}초`;
+            text = LABEL[session] || '프리장';
             textColor = 'text-amber-600';
         }
 

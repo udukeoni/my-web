@@ -102,6 +102,18 @@ function isCurrentAccountUsd() {
     return (typeof getAccountCurrency === 'function') ? getAccountCurrency(currentAccount) === 'USD' : false;
 }
 
+function hasAnyUsdAccount() {
+    return Array.isArray(cachedAccounts) && cachedAccounts.some(a => {
+        if (a.currency === 'USD') return true;
+        const t = String(a.account_type || '').trim();
+        return t === '해외주식' || t === '해외주식계좌';
+    });
+}
+
+function needsFxSync() {
+    return isCurrentAccountUsd() || (currentAccount === 'ALL' && hasAnyUsdAccount());
+}
+
 function applyFxRateData(fxData) {
     if (!fxData || !(Number(fxData.rate) > 0)) return;
     liveFxRate = {
@@ -130,17 +142,9 @@ function updateFxStatusUI() {
     if (liveSyncBadge) liveSyncBadge.classList.remove('hidden');
 
     const rate = getActiveUsdKrwRate();
-    const rateFormatted = rate > 0
-        ? rate.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-        : null;
-
     if (liveSyncText) {
-        if (rateFormatted) {
-            const sign = liveFxRate.changeRate > 0 ? '+' : '';
-            const rateDiff = Number.isFinite(liveFxRate.changeRate) && liveFxRate.changeRate !== 0
-                ? ` (${sign}${liveFxRate.changeRate}%)`
-                : '';
-            liveSyncText.textContent = `환율 ${rateFormatted}원${rateDiff}`;
+        if (rate > 0) {
+            liveSyncText.textContent = `환율 ${Math.round(rate).toLocaleString('ko-KR')}원`;
         } else {
             liveSyncText.textContent = '환율 확인 중';
         }
@@ -210,21 +214,20 @@ function computeLivePortfolio() {
     const baseSummary = data.summary || {};
     const storedRates = getStoredDailyRates();
 
-    const viewCur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : (baseSummary.currency || 'KRW');
-    const isUsdView = viewCur === 'USD';
+    const isAllView = currentAccount === 'ALL';
+    const viewCur = isAllView ? 'KRW' : ((typeof getAccountCurrency === 'function') ? getAccountCurrency() : (baseSummary.currency || 'KRW'));
+    const isUsdView = !isAllView && viewCur === 'USD';
     const roundView = (v) => isUsdView ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+    const activeFx = getActiveUsdKrwRate() || (data.fxRate && Number(data.fxRate.rate)) || 1350;
 
     const holdings = baseHoldings.map(h => {
         const q = livePriceMap[h.ticker];
         const qty = Number(h.quantity) || 0;
-        const price = (q && Number(q.price) > 0) ? Number(q.price) : (Number(h.current_price) || 0);
-        const buyAmount = Number(h.buy_amount) || 0;
-        const rawEval = qty * price;
+        const nativePrice = (q && Number(q.price) > 0) ? Number(q.price) : (Number(h.current_price) || 0);
+        const nativeBuyAmount = Number(h.buy_amount) || 0;
+        const nativeAvgPrice = Number(h.avg_buy_price) || 0;
+        const nativeEval = qty * nativePrice;
         const hCur = h.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(h.account_id) : viewCur);
-        const roundH = (v) => hCur === 'USD' ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
-        const evalAmount = roundH(rawEval);
-        const profitAmount = roundH(evalAmount - buyAmount);
-        const profitRate = buyAmount > 0 ? Number((((rawEval - buyAmount) * 100) / buyAmount).toFixed(2)) : 0;
 
         let prevClose = null;
         let dailyRate = 0;
@@ -235,22 +238,41 @@ function computeLivePortfolio() {
             prevClose = (h.prev_close !== null && h.prev_close !== undefined) ? Number(h.prev_close) : null;
             dailyRate = storedRates[h.ticker] !== undefined ? Number(storedRates[h.ticker]) : (Number(h.daily_change_rate) || 0);
         }
-        const dailyProfit = (prevClose && prevClose > 0) ? roundH(qty * (price - prevClose)) : 0;
+        const nativeDailyProfit = (prevClose && prevClose > 0) ? qty * (nativePrice - prevClose) : 0;
+
+        const convertToKrw = isAllView && hCur === 'USD';
+        const displayCur = convertToKrw ? 'KRW' : hCur;
+        const roundH = (v) => displayCur === 'USD' ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+
+        const price = convertToKrw ? Math.round(nativePrice * activeFx) : nativePrice;
+        const avgBuyPrice = convertToKrw ? Math.round(nativeAvgPrice * activeFx) : nativeAvgPrice;
+        const buyAmount = convertToKrw ? Math.round(nativeBuyAmount * activeFx) : nativeBuyAmount;
+        const evalAmount = convertToKrw ? Math.round(nativeEval * activeFx) : roundH(nativeEval);
+        const profitAmount = roundH(evalAmount - buyAmount);
+        const profitRate = nativeBuyAmount > 0 ? Number((((nativeEval - nativeBuyAmount) * 100) / nativeBuyAmount).toFixed(2)) : 0;
+        const dailyProfit = convertToKrw ? Math.round(nativeDailyProfit * activeFx) : roundH(nativeDailyProfit);
 
         return {
             ...h,
-            currency: hCur,
+            currency: displayCur,
+            avg_buy_price: avgBuyPrice,
+            buy_amount: buyAmount,
             current_price: price,
             eval_amount: evalAmount,
             profit_amount: profitAmount,
             profit_rate: profitRate,
             daily_change_rate: dailyRate,
-            prev_close: prevClose,
+            prev_close: prevClose ? (convertToKrw ? Math.round(prevClose * activeFx) : prevClose) : null,
             daily_profit: dailyProfit
         };
     });
 
-    const cashBalance = roundView(baseSummary.cashBalance || 0);
+    const cashBalance = isAllView && Array.isArray(cachedAccounts) && cachedAccounts.length > 0
+        ? Math.round(cachedAccounts.reduce((s, a) => {
+            const c = Number(a.cash_balance || 0);
+            return s + (a.currency === 'USD' ? c * activeFx : c);
+        }, 0))
+        : roundView(baseSummary.cashBalance || 0);
     const totalStockEval = roundView(holdings.reduce((s, h) => s + (h.eval_amount || 0), 0));
     const invested = roundView(holdings.reduce((s, h) => s + (Number(h.buy_amount) || 0), 0));
     const profitAmount = roundView(totalStockEval - invested);
@@ -474,6 +496,10 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
         cachedLogs = data.logs || [];
         cachedPortfolioData = data;
 
+        if (data.fxRate && Number(data.fxRate.rate) > 0 && getActiveUsdKrwRate() <= 0) {
+            applyFxRateData(data.fxRate);
+        }
+
         if (!hasInitialPriceLoad) {
             if (data.lastSyncTime) {
                 updateSyncTooltipDisplay(formatKstDateTime(data.lastSyncTime));
@@ -495,7 +521,7 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
         // 최초 진입 또는 아직 시세를 받지 않은 종목이 생기면(계좌 전환 등) 즉시 시세 조회
         if (!skipPriceRefresh && typeof LivePrice !== 'undefined') {
             const missing = getLiveTickers().some(t => !livePriceMap[t]);
-            if (!hasInitialPriceLoad || missing || (isCurrentAccountUsd() && getActiveUsdKrwRate() <= 0)) {
+            if (!hasInitialPriceLoad || missing || (needsFxSync() && getActiveUsdKrwRate() <= 0)) {
                 LivePrice.refresh(hasInitialPriceLoad ? 'tickers-changed' : 'initial');
             }
         }
@@ -1464,7 +1490,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof LivePrice !== 'undefined') {
         LivePrice.start({
             getTickers: getLiveTickers,
-            needsFx: isCurrentAccountUsd,
+            needsFx: needsFxSync,
             onUpdate: handleLivePriceUpdate
         });
     }

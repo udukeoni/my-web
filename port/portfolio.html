@@ -69,6 +69,18 @@
         <select id="selectAccount" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
           <option value="ALL">전체 계좌 종합</option>
         </select>
+
+        <!-- 해외주식 계좌 전용: 계좌명 옆 실시간 기준 환율 + 달러/원화 표기 전환 -->
+        <div id="fxAccountControlGroup" class="hidden inline-flex items-center gap-1.5 flex-wrap">
+          <span id="fxAccountRateBadge" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
+            <i class="fa-solid fa-dollar-sign text-[10px]"></i>
+            <span id="fxAccountRateText">환율 확인 중...</span>
+          </span>
+          <div id="usdCurrencyToggle" class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-bold">
+            <button type="button" data-currency-mode="USD" class="usd-mode-btn px-2 py-0.5 rounded-md bg-white text-blue-600 shadow-sm transition">$ 달러</button>
+            <button type="button" data-currency-mode="KRW" class="usd-mode-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition">₩ 원화</button>
+          </div>
+        </div>
         
         <!-- 계좌 추가 모달 열기 버튼 -->
         <button id="btnOpenAddAccountModal" type="button" class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg transition border border-blue-200 active:scale-95 flex items-center gap-1" title="새 계좌 만들기">
@@ -76,12 +88,17 @@
           <span>계좌 추가</span>
         </button>
 
-        <div class="relative inline-flex items-center gap-1.5">
+        <div class="relative inline-flex items-center gap-1.5 flex-wrap">
           <button id="btnSyncPrices" type="button" title="시세 강제 새로고침" class="text-slate-400 hover:text-blue-600 p-1 transition active:scale-90 focus:outline-none cursor-pointer flex items-center justify-center">
             <i id="syncIcon" class="fa-solid fa-arrows-rotate text-sm"></i>
           </button>
           <span id="liveStatusBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 whitespace-nowrap select-none">
             <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span><span>대기</span>
+          </span>
+          <!-- 해외주식 계좌 전용: 실시간 동기화 상태 옆 환율 추적 현황 -->
+          <span id="fxLiveSyncBadge" class="hidden inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50/90 border border-emerald-200 px-2 py-0.5 rounded-full whitespace-nowrap select-none">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="fxLiveSyncText">USD/KRW 추적 중...</span>
           </span>
 
           <div id="syncTooltip" class="hidden absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 pointer-events-none select-none transition-all duration-150">
@@ -402,11 +419,11 @@
     document.addEventListener('DOMContentLoaded', checkAdminStatus);
   </script>
 
-  <script src="js/components/summaryCard.js?v=30"></script>
-  <script src="js/components/treemapChart.js?v=29"></script>
-  <script src="js/components/dividendChart.js?v=28"></script>
-  <script src="js/components/assetListTable.js?v=30"></script>
-  <script src="js/livePrices.js?v=3"></script>
-  <script src="js/app.js?v=31"></script>
+  <script src="js/components/summaryCard.js?v=31"></script>
+  <script src="js/components/treemapChart.js?v=30"></script>
+  <script src="js/components/dividendChart.js?v=29"></script>
+  <script src="js/components/assetListTable.js?v=31"></script>
+  <script src="js/livePrices.js?v=4"></script>
+  <script src="js/app.js?v=32"></script>
 </body>
 </html>

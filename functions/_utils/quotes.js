@@ -13,11 +13,15 @@
 
 const NAVER_BASIC_URL = (ticker) => `https://m.stock.naver.com/api/stock/${ticker}/basic`;
 const NAVER_AC_URL = (query) => `https://ac.stock.naver.com/ac?q=${encodeURIComponent(query)}&target=stock,index,ipo&q_enc=utf-8&r_enc=utf-8&st=111`;
+const NAVER_FX_URL = 'https://api.stock.naver.com/marketindex/exchange/FX_USDKRW';
 const EDGE_CACHE_ORIGIN = 'https://price-cache.internal/quote/';
 const TICKER_RE = /^[0-9A-Z.\-]{1,12}$/;
 const KRX_TICKER_RE = /^[0-9]{5}[0-9A-Z]$/;
 const FETCH_TIMEOUT_MS = 4500;
 const MAX_CONCURRENCY = 8;
+
+export const FX_TICKER = 'FX_USDKRW';
+export const DEFAULT_FALLBACK_USD_KRW = 1350;
 
 const overseasEndpointCache = new Map(); // ticker -> resolved Naver basic URL
 
@@ -456,4 +460,170 @@ export async function getQuotes({ db, tickers, force = false, ttlSec = 30, ctx =
     }
 
     return { quotes, sources, stats, failed };
+}
+
+// ---------------------------------------------------------------
+// 6. 실시간 원/달러 환율 (USD/KRW) 조회 및 4계층 캐시
+// ---------------------------------------------------------------
+export function parseNaverFx(data) {
+    const info = (data && (data.exchangeInfo || data.result)) || data;
+    if (!info) return null;
+
+    const rate = toNumber(info.calcPrice || info.closePrice);
+    if (!Number.isFinite(rate) || rate <= 0) return null;
+
+    const code = info.fluctuationsType ? String(info.fluctuationsType.code || '') : '';
+    const isDown = code === '4' || code === '5';
+    const isFlat = code === '3';
+
+    let change = toNumber(info.fluctuations);
+    if (!Number.isFinite(change)) change = 0;
+    let changeRate = parseFloat(info.fluctuationsRatio);
+    if (!Number.isFinite(changeRate)) changeRate = 0;
+
+    if (isDown) {
+        change = -Math.abs(change);
+        changeRate = -Math.abs(changeRate);
+    } else if (isFlat) {
+        change = 0;
+        changeRate = 0;
+    } else if (code === '1' || code === '2') {
+        change = Math.abs(change);
+        changeRate = Math.abs(changeRate);
+    }
+
+    const prevClose = Number((rate - change).toFixed(2));
+    return {
+        ticker: FX_TICKER,
+        name: info.name || '미국 USD',
+        price: Number(rate.toFixed(2)),
+        rate: Number(rate.toFixed(2)),
+        prevClose: prevClose > 0 ? prevClose : null,
+        change: Number(change.toFixed(2)),
+        changeRate: Number(changeRate.toFixed(2)),
+        marketStatus: 'OPEN',
+        tradedAt: info.localTradedAt || null,
+        fetchedAt: Date.now()
+    };
+}
+
+export async function getUsdKrwRate({ db = null, force = false, ttlSec = 60, ctx = null } = {}) {
+    const now = Date.now();
+    const maxAgeMs = (force ? FORCE_MIN_AGE_SEC : ttlSec) * 1000;
+    const isFresh = (q) => q && Number.isFinite(q.fetchedAt) && Number(q.rate || q.price) > 0 && (now - q.fetchedAt) < maxAgeMs;
+    const normalizeFx = (q, source, extras = {}) => ({
+        ticker: FX_TICKER,
+        pair: 'USD/KRW',
+        name: q.name || '미국 USD',
+        rate: Number(q.rate || q.price),
+        prevClose: q.prevClose ?? null,
+        change: Number(q.change || 0),
+        changeRate: Number(q.changeRate || 0),
+        tradedAt: q.tradedAt || null,
+        fetchedAt: Number(q.fetchedAt || now),
+        updatedAtKst: kstDateTimeString(new Date(Number(q.fetchedAt || now))),
+        source,
+        ...extras
+    });
+
+    let staleCandidate = null;
+
+    // L0: 메모리
+    const mem = memoryCache.get(FX_TICKER);
+    if (isFresh(mem)) return normalizeFx(mem, 'memory');
+    if (mem && Number(mem.rate || mem.price) > 0) staleCandidate = mem;
+
+    // L1: Edge Cache
+    const edge = await edgeGet(FX_TICKER);
+    if (isFresh(edge)) {
+        memoryCache.set(FX_TICKER, edge);
+        return normalizeFx(edge, 'edge');
+    }
+    if (edge && Number(edge.rate || edge.price) > 0 && (!staleCandidate || edge.fetchedAt > staleCandidate.fetchedAt)) {
+        staleCandidate = edge;
+    }
+
+    // L2: D1 price_cache
+    if (db) {
+        try {
+            await ensurePriceCacheTable(db);
+            const row = await db.prepare('SELECT * FROM price_cache WHERE ticker = ?').bind(FX_TICKER).first();
+            const q = rowToQuote(row);
+            if (q && Number(q.price) > 0) {
+                q.rate = q.price;
+                if (isFresh(q)) {
+                    memoryCache.set(FX_TICKER, q);
+                    const remain = Math.ceil((maxAgeMs - (now - q.fetchedAt)) / 1000);
+                    if (remain > 0) {
+                        const p = edgePut(q, remain);
+                        if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+                    }
+                    return normalizeFx(q, 'd1');
+                }
+                if (!staleCandidate || q.fetchedAt > staleCandidate.fetchedAt) staleCandidate = q;
+            }
+        } catch (err) {
+            console.error('[FX D1 조회 실패]', err.message);
+        }
+    }
+
+    // L3: 네이버 환율 API (동시 요청 병합)
+    try {
+        let p = inflight.get(FX_TICKER);
+        if (!p) {
+            p = (async () => {
+                const res = await fetchJsonWithTimeout(NAVER_FX_URL);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const fx = parseNaverFx(res.data);
+                if (!fx) throw new Error('환율 파싱 실패');
+                return fx;
+            })().finally(() => inflight.delete(FX_TICKER));
+            inflight.set(FX_TICKER, p);
+        }
+        const freshFx = await p;
+        memoryCache.set(FX_TICKER, freshFx);
+
+        const persistFx = async () => {
+            if (db) {
+                try {
+                    await ensurePriceCacheTable(db);
+                    await db.prepare(`
+                        INSERT INTO price_cache (ticker, name, price, prev_close, change_amount, change_rate, market_status, traded_at, fetched_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(ticker) DO UPDATE SET
+                            name = COALESCE(excluded.name, price_cache.name),
+                            price = excluded.price,
+                            prev_close = excluded.prev_close,
+                            change_amount = excluded.change_amount,
+                            change_rate = excluded.change_rate,
+                            market_status = excluded.market_status,
+                            traded_at = excluded.traded_at,
+                            fetched_at = excluded.fetched_at
+                    `).bind(freshFx.ticker, freshFx.name, freshFx.rate, freshFx.prevClose, freshFx.change, freshFx.changeRate, freshFx.marketStatus, freshFx.tradedAt, freshFx.fetchedAt).run();
+                } catch (err) {
+                    console.error('[FX D1 저장 실패]', err.message);
+                }
+            }
+            await edgePut(freshFx, ttlSec);
+        };
+        if (ctx && ctx.waitUntil) ctx.waitUntil(persistFx());
+        else await persistFx();
+
+        return normalizeFx(freshFx, 'live');
+    } catch (err) {
+        console.error('[FX 실시간 조회 실패]', err.message);
+        if (staleCandidate) {
+            return normalizeFx(staleCandidate, 'stale', { stale: true });
+        }
+        return normalizeFx({
+            ticker: FX_TICKER,
+            name: '미국 USD',
+            rate: DEFAULT_FALLBACK_USD_KRW,
+            prevClose: DEFAULT_FALLBACK_USD_KRW,
+            change: 0,
+            changeRate: 0,
+            tradedAt: null,
+            fetchedAt: now
+        }, 'fallback', { fallback: true });
+    }
 }

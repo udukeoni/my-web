@@ -12,6 +12,7 @@
 // ------------------------------------------------------------------
 import {
     getQuotes,
+    getUsdKrwRate,
     getMarketSession,
     kstDateTimeString,
     normalizeTickers,
@@ -29,7 +30,7 @@ const json = (body, status = 200, extraHeaders = {}) => new Response(JSON.string
     }
 });
 
-async function handle(context, rawTickers, force) {
+async function handle(context, rawTickers, force, includeFx = false) {
     const { env } = context;
     const db = env.DB;
     const now = new Date();
@@ -48,10 +49,18 @@ async function handle(context, rawTickers, force) {
 
     let session = getMarketSession(now);
     const policy = SESSION_POLICY[session];
+    const hasOverseasTicker = valid.some(t => !/^[0-9]{5}[0-9A-Z]$/.test(t));
+    const shouldFetchFx = includeFx || hasOverseasTicker;
 
-    const { quotes, sources, stats, failed } = valid.length > 0
-        ? await getQuotes({ db, tickers: valid, force, ttlSec: policy.ttl, ctx: context })
-        : { quotes: {}, sources: {}, stats: {}, failed: [] };
+    const [quoteRes, fxRate] = await Promise.all([
+        valid.length > 0
+            ? getQuotes({ db, tickers: valid, force, ttlSec: policy.ttl, ctx: context })
+            : Promise.resolve({ quotes: {}, sources: {}, stats: {}, failed: [] }),
+        shouldFetchFx
+            ? getUsdKrwRate({ db, force, ttlSec: Math.min(policy.ttl || 60, 60), ctx: context })
+            : Promise.resolve(null)
+    ]);
+    const { quotes, sources, stats, failed } = quoteRes;
 
     // 평일 장중/마감정리 시간대인데 국내 종목의 체결일이 오늘이 아니고 장 상태가 CLOSE → 공휴일(휴장)로 판단
     // (PRE 구간 및 해외 종목은 판단에서 제외)
@@ -89,6 +98,7 @@ async function handle(context, rawTickers, force) {
         cacheStats: stats,
         failed,
         unsupported: invalid,
+        ...(fxRate ? { fxRate } : {}),
         // 기존 /api/sync-prices 의 dailyRates 와 동일 포맷 (프론트 DAILY_RATES_CACHE 호환)
         dailyRates: quoteList.reduce((acc, q) => { acc[q.ticker] = q.changeRate; return acc; }, {})
     });
@@ -99,7 +109,8 @@ export async function onRequestGet(context) {
         const url = new URL(context.request.url);
         const tickers = url.searchParams.get('tickers') || '';
         const force = ['1', 'true'].includes(String(url.searchParams.get('force') || '').toLowerCase());
-        return await handle(context, tickers, force);
+        const includeFx = ['1', 'true'].includes(String(url.searchParams.get('fx') || '').toLowerCase());
+        return await handle(context, tickers, force, includeFx);
     } catch (err) {
         return json({ success: false, error: err.message }, 500);
     }
@@ -109,7 +120,7 @@ export async function onRequestPost(context) {
     try {
         let body = {};
         try { body = await context.request.json(); } catch (_) {}
-        return await handle(context, body.tickers || [], Boolean(body.force));
+        return await handle(context, body.tickers || [], Boolean(body.force), Boolean(body.includeFx));
     } catch (err) {
         return json({ success: false, error: err.message }, 500);
     }

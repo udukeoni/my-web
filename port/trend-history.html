@@ -72,6 +72,8 @@
     const urlParams = new URLSearchParams(window.location.search);
     const period = urlParams.get('period') || '1W';
     const account = urlParams.get('account') || 'ALL';
+    const fxRateParam = Number(urlParams.get('fx') || 0);
+    const curModeParam = urlParams.get('curMode') || 'USD';
 
     const periodNames = {
       '1W': '최근 1주일 기록',
@@ -104,6 +106,12 @@
 
         const fmtMoney = (val, cur, showSign = false) => {
           const num = Number(val || 0);
+          if (cur === 'USD' && curModeParam === 'KRW' && fxRateParam > 0) {
+            const krw = num * fxRateParam;
+            const absKrw = Math.abs(krw);
+            const prefix = showSign ? (krw >= 0 ? '+' : '-') : (krw < 0 ? '-' : '');
+            return `${prefix}₩${Math.round(absKrw).toLocaleString('ko-KR')}`;
+          }
           const abs = Math.abs(num);
           const prefix = showSign ? (num >= 0 ? '+' : '-') : (num < 0 ? '-' : '');
           if (cur === 'USD') {

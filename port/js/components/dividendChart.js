@@ -234,18 +234,23 @@ function renderDividendApexChart(categories, monthlySeries, hasAnyData) {
     }
 
     const cur = (typeof getAccountCurrency === 'function') ? getAccountCurrency() : 'KRW';
+    const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+    const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+    const showKrwOnUsd = cur === 'USD' && mode === 'KRW' && fx > 0;
+
     const yAxisFormatter = (val) => {
-        if (cur === 'USD') {
+        if (cur === 'USD' && !showKrwOnUsd) {
             if (val >= 1000000) return '$' + (val / 1000000).toFixed(1) + 'M';
             if (val >= 1000) return '$' + (val / 1000).toFixed(1) + 'K';
             return '$' + Number(val).toLocaleString('en-US', { maximumFractionDigits: 2 });
         }
-        if (val >= 100000000) {
-            return (val / 100000000).toFixed(1) + '억';
-        } else if (val >= 10000) {
-            return Math.round(val / 10000) + '만';
+        const effectiveVal = showKrwOnUsd ? (val * fx) : val;
+        if (effectiveVal >= 100000000) {
+            return (effectiveVal / 100000000).toFixed(1) + '억';
+        } else if (effectiveVal >= 10000) {
+            return Math.round(effectiveVal / 10000) + '만';
         }
-        return Number(val).toLocaleString();
+        return Math.round(Number(effectiveVal)).toLocaleString();
     };
 
     const options = {

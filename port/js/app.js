@@ -76,6 +76,133 @@ let livePriceMap = {};
 let portfolioRequestSeq = 0;
 let hasInitialPriceLoad = false;
 
+// ------------------------------------------------------------------
+// 💡 해외주식 계좌 전용 실시간 환율(USD/KRW) 및 표기 통화 상태
+// ------------------------------------------------------------------
+let liveFxRate = {
+    rate: 0,
+    change: 0,
+    changeRate: 0,
+    updatedAtKst: null,
+    source: null,
+    fallback: false
+};
+let usdDisplayMode = (typeof localStorage !== 'undefined' && localStorage.getItem('USD_DISPLAY_MODE')) || 'USD';
+if (usdDisplayMode !== 'USD' && usdDisplayMode !== 'KRW') usdDisplayMode = 'USD';
+
+function getActiveUsdKrwRate() {
+    return Number(liveFxRate.rate) > 0 ? Number(liveFxRate.rate) : 0;
+}
+
+function getUsdDisplayMode() {
+    return usdDisplayMode;
+}
+
+function isCurrentAccountUsd() {
+    return (typeof getAccountCurrency === 'function') ? getAccountCurrency(currentAccount) === 'USD' : false;
+}
+
+function applyFxRateData(fxData) {
+    if (!fxData || !(Number(fxData.rate) > 0)) return;
+    liveFxRate = {
+        rate: Number(fxData.rate),
+        change: Number(fxData.change || 0),
+        changeRate: Number(fxData.changeRate || 0),
+        updatedAtKst: fxData.updatedAtKst || formatKstDateTime(),
+        source: fxData.source || 'live',
+        fallback: Boolean(fxData.fallback)
+    };
+}
+
+function updateFxStatusUI() {
+    const controlGroup = document.getElementById('fxAccountControlGroup');
+    const accountRateText = document.getElementById('fxAccountRateText');
+    const liveSyncBadge = document.getElementById('fxLiveSyncBadge');
+    const liveSyncText = document.getElementById('fxLiveSyncText');
+
+    const isUsd = isCurrentAccountUsd();
+    if (!isUsd) {
+        if (controlGroup) controlGroup.classList.add('hidden');
+        if (liveSyncBadge) liveSyncBadge.classList.add('hidden');
+        return;
+    }
+
+    if (controlGroup) controlGroup.classList.remove('hidden');
+    if (liveSyncBadge) liveSyncBadge.classList.remove('hidden');
+
+    const rate = getActiveUsdKrwRate();
+    const rateFormatted = rate > 0
+        ? rate.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : null;
+
+    if (accountRateText) {
+        if (rateFormatted) {
+            const modeLabel = usdDisplayMode === 'KRW' ? '원화환산' : '달러기준';
+            accountRateText.textContent = `1$ = ${rateFormatted}원 · ${modeLabel}`;
+        } else {
+            accountRateText.textContent = '환율 조회 중...';
+        }
+    }
+
+    if (liveSyncText) {
+        if (rateFormatted) {
+            const sign = liveFxRate.changeRate > 0 ? '+' : '';
+            const rateDiff = Number.isFinite(liveFxRate.changeRate) && liveFxRate.changeRate !== 0
+                ? ` (${sign}${liveFxRate.changeRate}%)`
+                : '';
+            const timeShort = liveFxRate.updatedAtKst ? String(liveFxRate.updatedAtKst).slice(11, 19) : '';
+            const suffix = liveFxRate.fallback ? ' · 폴백' : (timeShort ? ` · ${timeShort}` : ' · 추적 중');
+            liveSyncText.textContent = `환율 ${rateFormatted}원${rateDiff}${suffix}`;
+        } else {
+            liveSyncText.textContent = 'USD/KRW 추적 중...';
+        }
+    }
+
+    document.querySelectorAll('#usdCurrencyToggle .usd-mode-btn').forEach(btn => {
+        const active = btn.dataset.currencyMode === usdDisplayMode;
+        btn.className = active
+            ? 'usd-mode-btn px-2 py-0.5 rounded-md bg-white text-blue-600 shadow-sm transition'
+            : 'usd-mode-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition';
+    });
+}
+
+async function ensureFxRateLoaded({ force = false } = {}) {
+    if (!isCurrentAccountUsd()) return null;
+    if (!force && getActiveUsdKrwRate() > 0) {
+        updateFxStatusUI();
+        return liveFxRate;
+    }
+    try {
+        const res = await fetch(`/api/fx-rate${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && data.success && Number(data.rate) > 0) {
+            applyFxRateData(data);
+            updateFxStatusUI();
+            if (cachedPortfolioData) renderPortfolioView('live');
+            return liveFxRate;
+        }
+    } catch (_) {}
+    return null;
+}
+
+function setupUsdCurrencyToggle() {
+    const toggle = document.getElementById('usdCurrencyToggle');
+    if (!toggle) return;
+    toggle.addEventListener('click', (e) => {
+        const btn = e.target.closest('.usd-mode-btn');
+        if (!btn) return;
+        const nextMode = btn.dataset.currencyMode;
+        if (nextMode !== 'USD' && nextMode !== 'KRW') return;
+        usdDisplayMode = nextMode;
+        try { localStorage.setItem('USD_DISPLAY_MODE', usdDisplayMode); } catch (_) {}
+        updateFxStatusUI();
+        if (cachedPortfolioData) {
+            renderPortfolioView('full');
+        }
+    });
+}
+
 function getDisplayedPrice(ticker) {
     const q = livePriceMap[ticker];
     if (q && Number(q.price) > 0) return Number(q.price);
@@ -324,6 +451,9 @@ function handleLivePriceUpdate(data, reason) {
         livePriceMap[q.ticker] = q;
     });
 
+    if (data.fxRate && Number(data.fxRate.rate) > 0) {
+        applyFxRateData(data.fxRate);
+    }
     if (data.dailyRates) {
         // 기존 DAILY_RATES_CACHE 포맷 유지 (다른 화면/구버전 호환)
         const merged = { ...getStoredDailyRates(), ...data.dailyRates };
@@ -334,6 +464,7 @@ function handleLivePriceUpdate(data, reason) {
     }
 
     hasInitialPriceLoad = true;
+    updateFxStatusUI();
     renderPortfolioView('live', changed);
 }
 
@@ -365,13 +496,18 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
 
         populateAccountOptions(cachedAccounts);
         populateModalOptions(cachedAccounts, data.holdings || []);
+        updateFxStatusUI();
 
         renderPortfolioView('full');
+
+        if (isCurrentAccountUsd()) {
+            ensureFxRateLoaded();
+        }
 
         // 최초 진입 또는 아직 시세를 받지 않은 종목이 생기면(계좌 전환 등) 즉시 시세 조회
         if (!skipPriceRefresh && typeof LivePrice !== 'undefined') {
             const missing = getLiveTickers().some(t => !livePriceMap[t]);
-            if (!hasInitialPriceLoad || missing) {
+            if (!hasInitialPriceLoad || missing || (isCurrentAccountUsd() && getActiveUsdKrwRate() <= 0)) {
                 LivePrice.refresh(hasInitialPriceLoad ? 'tickers-changed' : 'initial');
             }
         }
@@ -1260,7 +1396,7 @@ function setupSyncPriceButton() {
 
         try {
             const tickers = getLiveTickers();
-            if (typeof LivePrice !== 'undefined' && tickers.length > 0) {
+            if (typeof LivePrice !== 'undefined' && (tickers.length > 0 || isCurrentAccountUsd())) {
                 const resData = await LivePrice.refresh('manual', { force: true });
                 fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
                 await fetchD1Portfolio({ skipPriceRefresh: true });
@@ -1331,6 +1467,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     setupTabButtons();
+    setupUsdCurrencyToggle();
     setupSyncPriceButton();
     setupStockSearchEngine(); // 💡 네이버 실시간 종목 검색 엔진 유지
     setupTxModal();
@@ -1339,6 +1476,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof LivePrice !== 'undefined') {
         LivePrice.start({
             getTickers: getLiveTickers,
+            needsFx: isCurrentAccountUsd,
             onUpdate: handleLivePriceUpdate
         });
     }

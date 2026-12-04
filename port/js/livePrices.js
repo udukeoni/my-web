@@ -24,6 +24,7 @@ const LivePrice = (() => {
     const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
     let tickersProvider = () => [];
+    let fxNeededProvider = () => false;
     let onQuotes = () => {};
     let started = false;
     let timer = null;
@@ -149,8 +150,9 @@ const LivePrice = (() => {
         }
 
         const tickers = [...new Set((tickersProvider() || []).filter(Boolean))];
-        if (tickers.length === 0) {
-            // 주식 보유가 없는 계좌(은행/저축은행/CMA 등)는 시세 호출 자체를 생략
+        const needFx = Boolean(fxNeededProvider());
+        if (tickers.length === 0 && !needFx) {
+            // 주식 보유가 없는 국내 계좌(은행/저축은행/CMA 등)는 시세 호출 자체를 생략
             scheduleNext();
             return null;
         }
@@ -162,11 +164,21 @@ const LivePrice = (() => {
                 badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping"></span><span>동기화 중</span>';
             }
             try {
-                const qs = `tickers=${encodeURIComponent(tickers.join(','))}${force ? '&force=1' : ''}`;
-                const res = await fetch(`/api/prices?${qs}`, { cache: 'no-store' });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
-                if (!data.success) throw new Error(data.error || '시세 조회 실패');
+                let data;
+                if (tickers.length === 0 && needFx) {
+                    const fxUrl = `/api/fx-rate${force ? '?force=1' : ''}`;
+                    const res = await fetch(fxUrl, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const fxData = await res.json();
+                    if (!fxData.success) throw new Error(fxData.error || '환율 조회 실패');
+                    data = { success: true, quotes: {}, fxRate: fxData, updatedAtKst: fxData.updatedAtKst };
+                } else {
+                    const qs = `tickers=${encodeURIComponent(tickers.join(','))}${force ? '&force=1' : ''}${needFx ? '&fx=1' : ''}`;
+                    const res = await fetch(`/api/prices?${qs}`, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    data = await res.json();
+                    if (!data.success) throw new Error(data.error || '시세 조회 실패');
+                }
 
                 errorCount = 0;
                 lastFetchAt = Date.now();
@@ -203,8 +215,9 @@ const LivePrice = (() => {
         else scheduleNext();
     }
 
-    function start({ getTickers, onUpdate }) {
+    function start({ getTickers, needsFx, onUpdate }) {
         if (typeof getTickers === 'function') tickersProvider = getTickers;
+        if (typeof needsFx === 'function') fxNeededProvider = needsFx;
         if (typeof onUpdate === 'function') onQuotes = onUpdate;
         if (started) return;
         started = true;

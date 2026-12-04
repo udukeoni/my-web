@@ -11,15 +11,43 @@ function getAccountCurrency(accountId) {
     return (t === '해외주식' || t === '해외주식계좌') ? 'USD' : 'KRW';
 }
 
-function formatMoney(amount, currency, { showSign = false } = {}) {
+function formatMoney(amount, currency, { showSign = false, convertUsd = true } = {}) {
     const cur = currency || getAccountCurrency();
     const num = Number(amount || 0);
+    const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+    const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+
+    if (cur === 'USD' && convertUsd && mode === 'KRW' && fx > 0) {
+        const krwVal = num * fx;
+        const absKrw = Math.abs(krwVal);
+        const prefix = showSign ? (krwVal >= 0 ? '+' : '-') : (krwVal < 0 ? '-' : '');
+        return `${prefix}₩${Math.round(absKrw).toLocaleString('ko-KR')}`;
+    }
+
     const abs = Math.abs(num);
     const prefix = showSign ? (num >= 0 ? '+' : '-') : (num < 0 ? '-' : '');
     if (cur === 'USD') {
         return `${prefix}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
     return `${prefix}₩${Math.round(abs).toLocaleString('ko-KR')}`;
+}
+
+function formatSubConvertedMoney(amount, currency, { showSign = false } = {}) {
+    const cur = currency || getAccountCurrency();
+    if (cur !== 'USD') return '';
+    const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+    if (!(fx > 0)) return '';
+    const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+    const num = Number(amount || 0);
+    if (mode === 'KRW') {
+        const abs = Math.abs(num);
+        const prefix = showSign ? (num >= 0 ? '+' : '-') : (num < 0 ? '-' : '');
+        return `≈ ${prefix}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    const krwVal = num * fx;
+    const absKrw = Math.abs(krwVal);
+    const prefix = showSign ? (krwVal >= 0 ? '+' : '-') : (krwVal < 0 ? '-' : '');
+    return `≈ ${prefix}₩${Math.round(absKrw).toLocaleString('ko-KR')}`;
 }
 
 function formatQuantity(qty) {
@@ -48,9 +76,16 @@ function buildSummaryMetricsHtml(data) {
     const isDailyPos = dailyProfit >= 0;
     const dailySign = isDailyPos ? '+' : '';
     const dailyColor = dailyProfit === 0 ? 'text-slate-400' : (isDailyPos ? 'text-red-500' : 'text-blue-500');
+    const dailySub = hasDaily ? formatSubConvertedMoney(dailyProfit, cur, { showSign: true }) : '';
     const dailyHtml = hasDaily
-        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${formatMoney(dailyProfit, cur, { showSign: true })} (${dailySign}${dailyRate}%)</div>`
+        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${formatMoney(dailyProfit, cur, { showSign: true })} (${dailySign}${dailyRate}%)${dailySub ? ` <span class="text-slate-400 font-normal">(${dailySub})</span>` : ''}</div>`
         : '';
+
+    const netWorthSub = formatSubConvertedMoney(data.netWorth || 0, cur);
+    const profitSub = formatSubConvertedMoney(profitAmount, cur, { showSign: true });
+    const stockEvalSub = formatSubConvertedMoney(data.totalStockEval || 0, cur);
+    const investedSub = formatSubConvertedMoney(data.invested || 0, cur);
+    const cashSub = formatSubConvertedMoney(data.cashBalance || 0, cur);
 
     return `
                 <!-- 상단: 총순자산(좌측) + 시인성을 대폭 높인 손익 블록(우측) -->
@@ -60,6 +95,7 @@ function buildSummaryMetricsHtml(data) {
                         <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
                             ${formatMoney(data.netWorth || 0, cur)}
                         </div>
+                        ${netWorthSub ? `<div class="mt-1 text-[11px] font-medium text-slate-400">${netWorthSub}</div>` : ''}
                         ${dailyHtml}
                     </div>
                     <!-- 우측: 큼직한 손익금액 + 둥근 손익률 뱃지 -->
@@ -67,6 +103,7 @@ function buildSummaryMetricsHtml(data) {
                         <div class="text-sm sm:text-base font-extrabold ${profitColorClass} tracking-tight leading-tight">
                             ${formatMoney(profitAmount, cur, { showSign: true })}
                         </div>
+                        ${profitSub ? `<div class="text-[10px] text-slate-400 font-medium">${profitSub}</div>` : ''}
                         <div class="mt-1">
                             <span class="inline-block text-xs font-bold px-2 py-0.5 rounded-md ${isPositive ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}">
                                 ${sign}${netProfitRate}%
@@ -81,18 +118,21 @@ function buildSummaryMetricsHtml(data) {
                     <div>
                         <span class="text-slate-400 block text-[10px]">주식 평가금</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.totalStockEval || 0, cur)}</span>
+                        ${stockEvalSub ? `<span class="text-[10px] text-slate-400 block">${stockEvalSub}</span>` : ''}
                         <span class="text-[10px] font-semibold ${profitColorClass}">${sign}${stockProfitRate}%</span>
                     </div>
                     <!-- 2. 총 매입원가 -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">총 매입원가</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.invested || 0, cur)}</span>
+                        ${investedSub ? `<span class="text-[10px] text-slate-400 block">${investedSub}</span>` : ''}
                         <span class="text-[10px] text-slate-400">주식 원가</span>
                     </div>
                     <!-- 3. 예수금 (현금) -->
                     <div>
                         <span class="text-slate-400 block text-[10px]">예수금 (현금)</span>
                         <span class="font-bold text-slate-800 text-xs block">${formatMoney(data.cashBalance || 0, cur)}</span>
+                        ${cashSub ? `<span class="text-[10px] text-slate-400 block">${cashSub}</span>` : ''}
                         <span class="text-[10px] text-slate-400">비중 ${data.cashWeight || 0}%</span>
                     </div>
                 </div>
@@ -193,20 +233,24 @@ function renderAssetTrendChart() {
     costSeries = filtered.map(d => d.invested);
 
     const cur = getAccountCurrency();
+    const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+    const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+    const showKrwOnUsd = cur === 'USD' && mode === 'KRW' && fx > 0;
 
-    // Y축 단위 표기 (USD: $, K, M / KRW: 억, 만)
+    // Y축 단위 표기 (USD: $, K, M / KRW 또는 원화 환산: 억, 만)
     const yAxisFormatter = (val) => {
-        if (cur === 'USD') {
+        if (cur === 'USD' && !showKrwOnUsd) {
             if (val >= 1000000) return '$' + (val / 1000000).toFixed(1) + 'M';
             if (val >= 1000) return '$' + (val / 1000).toFixed(1) + 'K';
             return '$' + Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 });
         }
-        if (val >= 100000000) {
-            return (val / 100000000).toFixed(1) + '억';
-        } else if (val >= 10000) {
-            return Math.round(val / 10000) + '만';
+        const effectiveVal = showKrwOnUsd ? (val * fx) : val;
+        if (effectiveVal >= 100000000) {
+            return (effectiveVal / 100000000).toFixed(1) + '억';
+        } else if (effectiveVal >= 10000) {
+            return Math.round(effectiveVal / 10000) + '만';
         }
-        return Number(val).toLocaleString();
+        return Math.round(Number(effectiveVal)).toLocaleString();
     };
 
     const options = {
@@ -284,6 +328,9 @@ function setupTrendPeriodTabs() {
 document.addEventListener('click', (e) => {
     if (e.target && e.target.id === 'btnSecretTrendHistory') {
         const activeAccount = (typeof currentAccount !== 'undefined') ? currentAccount : 'ALL';
-        window.location.href = `trend-history.html?period=${currentTrendPeriod}&account=${activeAccount}`;
+        const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+        const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+        const fxParam = (getAccountCurrency(activeAccount) === 'USD' && fx > 0) ? `&fx=${fx}&curMode=${mode}` : '';
+        window.location.href = `trend-history.html?period=${currentTrendPeriod}&account=${activeAccount}${fxParam}`;
     }
 });

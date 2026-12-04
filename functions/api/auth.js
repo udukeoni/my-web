@@ -98,13 +98,15 @@ export async function onRequestPost(context) {
             }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
-        // 💡 구글 로그인 연동 계정인 경우 ID/PW 로그인 대신 구글 로그인 안내로 우회
-        if ((user.auth_provider || 'local') === 'google') {
+        // 💡 일반 회원이 구글 로그인 연동 계정인 경우 ID/PW 로그인 대신 구글 로그인 안내로 우회
+        // (관리자 계정은 비상 접속을 위해 기존 ID/PW 로그인 보조 수단 유지)
+        const isAdminAccount = user.role === 'ADMIN' || user.user_id === 'antmaster84';
+        if (!isAdminAccount && (user.auth_provider || 'local') === 'google') {
             return new Response(JSON.stringify({
                 success: false,
                 locked: false,
                 auth_provider: 'google',
-                error: '구글 계정으로 로그인 중입니다. 아래 [Google 계정으로 로그인] 버튼을 이용해 주세요.'
+                error: '구글 계정으로 로그인 중입니다. [Google 계정으로 로그인] 버튼을 이용해 주세요.'
             }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 

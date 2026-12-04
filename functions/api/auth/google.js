@@ -1,5 +1,5 @@
 // functions/api/auth/google.js
-// Google Identity Services (GSI) ID 토큰 검증 및 기존 회원 연동 로그인 엔드포인트
+// Google Identity Services (GSI) ID 토큰 검증, 기존 회원(관리자 포함) 연동 및 신규 Google 회원 자동 가입 엔드포인트
 
 function getKstDateTimeString() {
     const now = new Date();
@@ -19,6 +19,36 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
     });
 }
 
+// 신규 Google 회원용 영문/숫자 user_id(4~16자) 자동 생성
+async function generateUniqueUserId(db, email) {
+    const localPart = String(email.split('@')[0] || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    let base = localPart.slice(0, 12);
+    if (base.length < 4) {
+        base = (`ant${base}`).slice(0, 12);
+        while (base.length < 4) base += '0';
+    }
+
+    // 1차: 기본 후보 중복 확인
+    const firstCheck = await db.prepare("SELECT user_id FROM users WHERE user_id = ?").bind(base).first();
+    if (!firstCheck) return base;
+
+    // 2차: 숫자 접미사 부여하여 충돌 해소
+    const prefix = base.slice(0, 11);
+    for (let i = 0; i < 10; i++) {
+        const rand = new Uint32Array(1);
+        crypto.getRandomValues(rand);
+        const suffix = String(1000 + (rand[0] % 9000));
+        const candidate = `${prefix}${suffix}`;
+        const exists = await db.prepare("SELECT user_id FROM users WHERE user_id = ?").bind(candidate).first();
+        if (!exists) return candidate;
+    }
+
+    return `gant${Date.now().toString(36).slice(-8)}`;
+}
+
 // 1. 프론트엔드용 Google Client ID 설정 조회 (GET /api/auth/google)
 export async function onRequestGet(context) {
     const clientId = String(context.env.GOOGLE_CLIENT_ID || '').trim();
@@ -28,7 +58,7 @@ export async function onRequestGet(context) {
     });
 }
 
-// 2. Google ID 토큰 검증 및 로그인 세션 발급 (POST /api/auth/google)
+// 2. Google ID 토큰 검증, 기존 회원(관리자/일반) 연동 및 신규 가입·세션 발급 (POST /api/auth/google)
 export async function onRequestPost(context) {
     const { request, env } = context;
     const clientIP = request.headers.get('CF-Connecting-IP') || request.headers.get('x-real-ip') || '127.0.0.1';
@@ -61,6 +91,7 @@ export async function onRequestPost(context) {
         const tokenInfo = await verifyRes.json();
         const googleSub = String(tokenInfo.sub || '').trim();
         const googleEmail = String(tokenInfo.email || '').trim().toLowerCase();
+        const googleName = String(tokenInfo.name || tokenInfo.given_name || '').trim();
         const isEmailVerified = tokenInfo.email_verified === true || tokenInfo.email_verified === 'true';
 
         if (!googleSub || !googleEmail) {
@@ -94,7 +125,7 @@ export async function onRequestPost(context) {
             }, 401);
         }
 
-        // 2) D1 users 테이블에서 google_id 또는 등록 이메일로 기존 회원 조회
+        // 2) D1 users 테이블에서 google_id 또는 등록 이메일로 기존 회원 조회 (관리자 포함)
         let user = await db.prepare(
             "SELECT * FROM users WHERE google_id = ?"
         ).bind(googleSub).first();
@@ -105,96 +136,81 @@ export async function onRequestPost(context) {
             ).bind(googleEmail).first();
         }
 
+        let isNewUser = false;
+
         if (!user) {
-            try {
-                await db.prepare(`
-                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
-                    VALUES (?, ?, ?, 'FAIL', ?)
-                `).bind(googleEmail, clientIP, userAgent, kstTime).run();
-            } catch (logErr) {
-                console.error('구글 미등록 계정 로그 기록 예외:', logErr);
+            // 3) 미등록 Google 계정 -> 신규 일반 회원(role = 'USER', auth_provider = 'google') 자동 생성
+            const newUserId = await generateUniqueUserId(db, googleEmail);
+            const newNickname = googleName ? googleName.slice(0, 20) : `개미_${newUserId.slice(0, 4)}`;
+            const placeholderHash = `GOOGLE_OAUTH_ONLY:${crypto.randomUUID()}`;
+
+            await db.prepare(`
+                INSERT INTO users (user_id, password_hash, nickname, email, google_id, auth_provider, role, status, failed_attempts, created_at)
+                VALUES (?, ?, ?, ?, ?, 'google', 'USER', 'ACTIVE', 0, ?)
+            `).bind(newUserId, placeholderHash, newNickname, googleEmail, googleSub, kstTime).run();
+
+            user = await db.prepare("SELECT * FROM users WHERE user_id = ?").bind(newUserId).first();
+            isNewUser = true;
+        } else {
+            // 4) 기존 회원 상태(BLOCKED / LOCKED) 검증
+            if (user.status === 'BLOCKED') {
+                try {
+                    await db.prepare(`
+                        INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+                        VALUES (?, ?, ?, 'FAIL', ?)
+                    `).bind(user.user_id, clientIP, userAgent, kstTime).run();
+                } catch (logErr) {
+                    console.error('정지 계정 구글 로그인 로그 예외:', logErr);
+                }
+
+                return jsonResponse({
+                    success: false,
+                    error: '관리자에 의해 이용이 정지(차단)된 계정입니다. 관리자에게 문의하세요.'
+                }, 403);
             }
 
-            return jsonResponse({
-                success: false,
-                error: `등록되지 않은 Google 계정(${googleEmail})입니다. 등록된 이메일을 확인하거나 관리자에게 문의하세요.`
-            }, 403);
-        }
+            if (user.status === 'LOCKED') {
+                try {
+                    await db.prepare(`
+                        INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+                        VALUES (?, ?, ?, 'FAIL', ?)
+                    `).bind(user.user_id, clientIP, userAgent, kstTime).run();
+                } catch (logErr) {
+                    console.error('잠금 계정 구글 로그인 로그 예외:', logErr);
+                }
 
-        // 3) 관리자 계정(antmaster84 / ADMIN)은 기존 ID/PW 로그인 방식 유지
-        if (user.role === 'ADMIN' || user.user_id === 'antmaster84') {
-            try {
-                await db.prepare(`
-                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
-                    VALUES (?, ?, ?, 'FAIL', ?)
-                `).bind(user.user_id, clientIP, userAgent, kstTime).run();
-            } catch (logErr) {
-                console.error('관리자 구글 로그인 차단 로그 예외:', logErr);
+                return jsonResponse({
+                    success: false,
+                    error: '계정이 잠겨 있습니다. 관리자에게 문의하세요.'
+                }, 403);
             }
 
-            return jsonResponse({
-                success: false,
-                error: '관리자 계정은 보안을 위해 기존 아이디/비밀번호 로그인을 이용해 주세요.'
-            }, 403);
-        }
+            // 5) 이미 다른 google_id가 연동되어 있는 경우 충돌 차단
+            if (user.google_id && user.google_id !== googleSub) {
+                try {
+                    await db.prepare(`
+                        INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+                        VALUES (?, ?, ?, 'FAIL', ?)
+                    `).bind(user.user_id, clientIP, userAgent, kstTime).run();
+                } catch (logErr) {
+                    console.error('구글 ID 불일치 로그 예외:', logErr);
+                }
 
-        // 4) 계정 상태(BLOCKED / LOCKED) 검증
-        if (user.status === 'BLOCKED') {
-            try {
-                await db.prepare(`
-                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
-                    VALUES (?, ?, ?, 'FAIL', ?)
-                `).bind(user.user_id, clientIP, userAgent, kstTime).run();
-            } catch (logErr) {
-                console.error('정지 계정 구글 로그인 로그 예외:', logErr);
+                return jsonResponse({
+                    success: false,
+                    error: '이미 다른 Google 계정에 연동된 회원입니다. 관리자에게 문의하세요.'
+                }, 403);
             }
 
-            return jsonResponse({
-                success: false,
-                error: '관리자에 의해 이용이 정지(차단)된 계정입니다. 관리자에게 문의하세요.'
-            }, 403);
+            // 6) 기존 회원(관리자 antmaster84 및 일반 회원 workerant01 등) google_id 및 auth_provider = 'google' 갱신
+            await db.prepare(`
+                UPDATE users
+                SET google_id = ?, auth_provider = 'google', failed_attempts = 0
+                WHERE user_id = ?
+            `).bind(googleSub, user.user_id).run();
         }
 
-        if (user.status === 'LOCKED') {
-            try {
-                await db.prepare(`
-                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
-                    VALUES (?, ?, ?, 'FAIL', ?)
-                `).bind(user.user_id, clientIP, userAgent, kstTime).run();
-            } catch (logErr) {
-                console.error('잠금 계정 구글 로그인 로그 예외:', logErr);
-            }
-
-            return jsonResponse({
-                success: false,
-                error: '계정이 잠겨 있습니다. 관리자에게 문의하세요.'
-            }, 403);
-        }
-
-        // 5) 이미 다른 google_id가 연동되어 있는 경우 충돌 차단
-        if (user.google_id && user.google_id !== googleSub) {
-            try {
-                await db.prepare(`
-                    INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
-                    VALUES (?, ?, ?, 'FAIL', ?)
-                `).bind(user.user_id, clientIP, userAgent, kstTime).run();
-            } catch (logErr) {
-                console.error('구글 ID 불일치 로그 예외:', logErr);
-            }
-
-            return jsonResponse({
-                success: false,
-                error: '이미 다른 Google 계정에 연동된 회원입니다. 관리자에게 문의하세요.'
-            }, 403);
-        }
-
-        // 6) google_id 및 auth_provider = 'google' 갱신 + 감사 로그 기록
-        await db.prepare(`
-            UPDATE users
-            SET google_id = ?, auth_provider = 'google', failed_attempts = 0
-            WHERE user_id = ?
-        `).bind(googleSub, user.user_id).run();
-
+        // 7) 감사 로그 기록 ([Google OAuth] SUCCESS)
         try {
             await db.prepare(`
                 INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
@@ -204,7 +220,7 @@ export async function onRequestPost(context) {
             console.error('구글 로그인 성공 로그 기록 예외:', logErr);
         }
 
-        // 7) 기존 로그인(/api/auth)과 동일한 세션 쿠키 발급
+        // 8) 기존 로그인(/api/auth)과 동일한 세션 쿠키 발급 (role: ADMIN / USER 그대로 유지)
         const sessionPayload = JSON.stringify({
             user_id: user.user_id,
             nickname: user.nickname,
@@ -217,6 +233,7 @@ export async function onRequestPost(context) {
 
         return jsonResponse({
             success: true,
+            isNewUser,
             user: {
                 user_id: user.user_id,
                 nickname: user.nickname,

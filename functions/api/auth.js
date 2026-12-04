@@ -98,6 +98,16 @@ export async function onRequestPost(context) {
             }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
+        // 💡 구글 로그인 연동 계정인 경우 ID/PW 로그인 대신 구글 로그인 안내로 우회
+        if ((user.auth_provider || 'local') === 'google') {
+            return new Response(JSON.stringify({
+                success: false,
+                locked: false,
+                auth_provider: 'google',
+                error: '구글 계정으로 로그인 중입니다. 아래 [Google 계정으로 로그인] 버튼을 이용해 주세요.'
+            }), { status: 403, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+        }
+
         // 💡 비밀번호 불일치 시 실패 횟수 누적 (3회 실패 후 4번째 실패 시 잠금 처리)
         if (user.password_hash !== hashedInputPw) {
             const nextFailCount = Number(user.failed_attempts || 0) + 1;
@@ -153,10 +163,12 @@ export async function onRequestPost(context) {
         }
 
         // 5) 보안 세션 쿠키 토큰 생성 (base64 인코딩)
+        const authProvider = user.auth_provider || 'local';
         const sessionPayload = JSON.stringify({
             user_id: user.user_id,
             nickname: user.nickname,
             role: user.role,
+            auth_provider: authProvider,
             timestamp: Date.now()
         });
         const sessionToken = btoa(unescape(encodeURIComponent(sessionPayload)));
@@ -167,7 +179,8 @@ export async function onRequestPost(context) {
             user: {
                 user_id: user.user_id,
                 nickname: user.nickname,
-                role: user.role
+                role: user.role,
+                auth_provider: authProvider
             }
         }), {
             headers: {
@@ -208,9 +221,10 @@ export async function onRequestGet(context) {
         const session = JSON.parse(decoded);
 
         // 실시간 계정 정지 여부 확인
+        let authProvider = session.auth_provider || 'local';
         if (session && session.user_id) {
             const db = env.DB;
-            const currentUser = await db.prepare("SELECT status FROM users WHERE user_id = ?").bind(session.user_id).first();
+            const currentUser = await db.prepare("SELECT status, auth_provider FROM users WHERE user_id = ?").bind(session.user_id).first();
             if (currentUser && (currentUser.status === 'BLOCKED' || currentUser.status === 'LOCKED')) {
                 const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
                 const errMsg = currentUser.status === 'LOCKED' ? '계정이 잠겼습니다.' : '계정이 정지되었습니다.';
@@ -221,6 +235,9 @@ export async function onRequestGet(context) {
                     }
                 });
             }
+            if (currentUser && currentUser.auth_provider) {
+                authProvider = currentUser.auth_provider;
+            }
         }
 
         return new Response(JSON.stringify({
@@ -228,7 +245,8 @@ export async function onRequestGet(context) {
             user: {
                 user_id: session.user_id,
                 nickname: session.nickname,
-                role: session.role
+                role: session.role,
+                auth_provider: authProvider
             }
         }), {
             headers: { 'Content-Type': 'application/json; charset=UTF-8' }

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,              -- SHA-256 단방향 암호화 해시
     nickname TEXT NOT NULL,                   -- 닉네임 (기본: 일개미, 개미_001 등)
     email TEXT,                               -- 회원 이메일
+    google_id TEXT UNIQUE,                    -- Google OAuth 고유 식별자 (sub)
+    auth_provider TEXT DEFAULT 'local',       -- 인증 방식: 'local' | 'google'
     role TEXT DEFAULT 'USER',                 -- 권한: 'ADMIN' | 'USER'
     status TEXT DEFAULT 'ACTIVE',             -- 상태: 'ACTIVE' | 'BLOCKED' | 'LOCKED'
     failed_attempts INTEGER DEFAULT 0,        -- 로그인 연속 실패 횟수 (4회 실패 시 LOCKED)

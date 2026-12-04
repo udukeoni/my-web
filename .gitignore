@@ -1,4 +1,3 @@
-
 backups/
-
 .wrangler/
+.dev.vars

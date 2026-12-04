@@ -159,7 +159,7 @@ export async function onRequestPost(context) {
         }
 
         const targetUser = await db.prepare(
-            "SELECT user_id, nickname, status, email FROM users WHERE user_id = ?"
+            "SELECT user_id, nickname, status, email, auth_provider FROM users WHERE user_id = ?"
         ).bind(userId).first();
 
         if (!targetUser) {
@@ -167,6 +167,13 @@ export async function onRequestPost(context) {
                 success: false,
                 error: '존재하지 않는 사용자 아이디입니다.'
             }), { status: 404, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
+        }
+
+        if ((targetUser.auth_provider || 'local') === 'google') {
+            return new Response(JSON.stringify({
+                success: false,
+                error: '구글 계정으로 로그인 중입니다. 구글 연동 계정은 임시 비밀번호 발급 대상이 아닙니다.'
+            }), { status: 400, headers: { 'Content-Type': 'application/json; charset=UTF-8' } });
         }
 
         if (targetUser.status === 'BLOCKED') {
@@ -333,10 +340,20 @@ export async function onRequestPut(context) {
             });
         }
 
-        const targetUser = await db.prepare("SELECT user_id, email FROM users WHERE user_id = ?").bind(userId).first();
+        const targetUser = await db.prepare("SELECT user_id, email, auth_provider FROM users WHERE user_id = ?").bind(userId).first();
         if (!targetUser) {
             return new Response(JSON.stringify({ success: false, error: '존재하지 않는 회원입니다.' }), {
                 status: 404,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+
+        if ((targetUser.auth_provider || 'local') === 'google') {
+            return new Response(JSON.stringify({
+                success: false,
+                error: '구글 계정으로 로그인 중입니다. 임시 비밀번호 발송 대상이 아니므로 개인 이메일 발송을 진행하지 않습니다.'
+            }), {
+                status: 400,
                 headers: { 'Content-Type': 'application/json; charset=UTF-8' }
             });
         }

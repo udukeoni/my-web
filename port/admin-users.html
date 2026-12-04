@@ -216,11 +216,17 @@
                  class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
         </div>
 
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">새 비밀번호 변경 <span class="text-slate-400 font-normal">(변경 시에만 입력)</span></label>
-          <input type="password" id="modalPassword" placeholder="변경할 경우에만 4자 이상 입력"
-                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
-          <span class="text-[10px] text-slate-400 mt-0.5 block">* 빈칸으로 두면 기존 비밀번호가 그대로 유지됩니다.</span>
+        <div id="modalPasswordGroup">
+          <div id="modalPasswordInputWrap">
+            <label class="block font-semibold text-slate-700 mb-1">새 비밀번호 변경 <span class="text-slate-400 font-normal">(변경 시에만 입력)</span></label>
+            <input type="password" id="modalPassword" placeholder="변경할 경우에만 4자 이상 입력"
+                   class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+            <span class="text-[10px] text-slate-400 mt-0.5 block">* 빈칸으로 두면 기존 비밀번호가 그대로 유지됩니다.</span>
+          </div>
+          <div id="modalGooglePasswordNotice" class="hidden rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-[11px] text-blue-700 font-medium leading-relaxed">
+            <i class="fa-brands fa-google mr-1"></i>
+            구글 계정으로 로그인 중입니다. 자체 비밀번호 변경은 비활성화되며 Google 계정 보안 설정을 따릅니다.
+          </div>
         </div>
 
         <div id="modalStatusGroup">
@@ -282,7 +288,7 @@
             <i class="fa-solid fa-unlock-keyhole text-emerald-600"></i>
             <span>잠금 해제 및 5자리 임시 비밀번호 발송</span>
           </div>
-          <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+          <div id="unlockAccountActionWrap" class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
             <p class="text-[11px] text-slate-600 leading-snug">
               버튼 클릭 시 <span class="font-bold text-slate-800">5자리 숫자 임시 비밀번호</span>가 자동 생성되어 회원의 등록된 이메일로 발송됩니다.
             </p>
@@ -290,6 +296,10 @@
                     class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow-sm active:scale-95 whitespace-nowrap">
               잠금해제 &amp; 비번초기화
             </button>
+          </div>
+          <div id="unlockGoogleNotice" class="hidden rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-[11px] text-blue-700 font-medium leading-relaxed">
+            <i class="fa-brands fa-google mr-1"></i>
+            구글 계정으로 로그인 중입니다. 임시 비밀번호 발급 및 개인 이메일 발송 대상이 아닙니다.
           </div>
           <div id="inboxError" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
           <div id="inboxSuccess" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
@@ -491,13 +501,16 @@
             : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
           const statusBadge = getStatusBadge(u.status, false);
+          const providerBadge = (u.auth_provider || 'local') === 'google'
+            ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-200">Google</span>'
+            : '';
           const msgCell = isCurrentUserAdmin ? `<td class="py-3 px-3 text-center">${getMessageIconHtml(u)}</td>` : '';
 
           return `
             <tr class="hover:bg-blue-50/40 transition border-b border-slate-100">
               <td class="py-3 px-4 text-center font-mono text-slate-400">${u.user_no}</td>
               <td class="py-3 px-4 font-bold text-blue-600 hover:text-blue-800 underline underline-offset-4 cursor-pointer" onclick="openEditUserModal('${u.user_id}')">
-                <span class="inline-flex items-center gap-1"><svg class="w-3 h-3 opacity-70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>${u.user_id}</span>
+                <span class="inline-flex items-center gap-1"><svg class="w-3 h-3 opacity-70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>${u.user_id}</span>${providerBadge}
               </td>
               ${msgCell}
               <td class="py-3 px-4 text-slate-700">${u.nickname || '-'}</td>
@@ -520,6 +533,9 @@
             : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
           const statusBadge = getStatusBadge(u.status, true);
+          const providerBadge = (u.auth_provider || 'local') === 'google'
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-200">Google</span>'
+            : '';
           const msgBtn = isCurrentUserAdmin ? getMessageIconHtml(u) : '';
 
           return `
@@ -531,6 +547,7 @@
                     <span>${u.user_id}</span>
                     <span class="text-slate-500 font-normal">(${u.nickname || '닉네임 없음'})</span>
                   </button>
+                  ${providerBadge}
                   ${msgBtn}
                 </div>
                 <div class="flex items-center gap-1">
@@ -682,6 +699,19 @@
       if (inputEmail) inputEmail.value = user.email || '';
       if (inputPw) inputPw.value = '';
       if (selectStatus) selectStatus.value = user.status || 'ACTIVE';
+
+      const pwInputWrap = document.getElementById('modalPasswordInputWrap');
+      const googlePwNotice = document.getElementById('modalGooglePasswordNotice');
+      const isGoogleUser = (user.auth_provider || 'local') === 'google';
+      if (isGoogleUser) {
+        if (pwInputWrap) pwInputWrap.classList.add('hidden');
+        if (googlePwNotice) googlePwNotice.classList.remove('hidden');
+        if (inputPw) inputPw.disabled = true;
+      } else {
+        if (pwInputWrap) pwInputWrap.classList.remove('hidden');
+        if (googlePwNotice) googlePwNotice.classList.add('hidden');
+        if (inputPw) inputPw.disabled = false;
+      }
 
       if (!isCurrentUserAdmin) {
         if (statusGroup) statusGroup.classList.add('hidden');
@@ -844,6 +874,18 @@
       if (targetInput) targetInput.value = userId;
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
+      const unlockWrap = document.getElementById('unlockAccountActionWrap');
+      const unlockGoogleNotice = document.getElementById('unlockGoogleNotice');
+      const targetUser = cachedUsersList.find(u => u.user_id === userId);
+      const isGoogleUser = targetUser && (targetUser.auth_provider || 'local') === 'google';
+      if (isGoogleUser) {
+        if (unlockWrap) unlockWrap.classList.add('hidden');
+        if (unlockGoogleNotice) unlockGoogleNotice.classList.remove('hidden');
+      } else {
+        if (unlockWrap) unlockWrap.classList.remove('hidden');
+        if (unlockGoogleNotice) unlockGoogleNotice.classList.add('hidden');
+      }
+
       if (modal) modal.classList.remove('hidden');
 
       await loadUserMessages(userId);

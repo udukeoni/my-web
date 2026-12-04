@@ -667,7 +667,7 @@ function renderPaginatedRows() {
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/50">${fmt(item.buy_amount || 0)}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : Number(item.quantity).toLocaleString()}</td>
+                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
                       <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/70">${fmt(item.eval_amount)}</td>
                       <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
@@ -837,7 +837,7 @@ function renderPaginatedRows() {
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : Number(item.quantity).toLocaleString()}</td>
+                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
                       <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
                       <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
                       <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
@@ -864,7 +864,8 @@ function renderPaginatedRows() {
                 } else {
                     const avgPriceStr = fmt(item.avg_buy_price || 0);
                     const curPriceStr = fmt(item.current_price);
-                    const qtyStr = item.isCash ? '1주' : `${Number(item.quantity).toLocaleString()}주`;
+                    const qtyFmt = typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 });
+                    const qtyStr = item.isCash ? '1주' : `${qtyFmt}주`;
                     priceHtml = `<span>평균단가: ${avgPriceStr} · 현재가: ${curPriceStr} (${qtyStr})</span>`;
                 }
 
@@ -974,7 +975,7 @@ function renderPaginatedRows() {
                   <td class="py-2 px-3">
                     <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
                   </td>
-                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.quantity ? Number(item.quantity).toLocaleString() : '-'}</td>
+                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.quantity ? (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })) : '-'}</td>
                   <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.unit_price ? fmt(item.unit_price) : '-'}</td>
                   <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
                   <td class="py-2 px-2.5 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>

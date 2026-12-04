@@ -778,7 +778,7 @@ function setupTxModal() {
                     }
                     selectStock.value = item.ticker || 'CASH';
                 }
-                if (inputQty) inputQty.value = item.quantity || '';
+                if (inputQty) inputQty.value = (item.quantity !== undefined && item.quantity !== null && Number(item.quantity) > 0) ? Number(Number(item.quantity).toFixed(6)) : '';
                 if (inputPrice) inputPrice.value = item.unit_price || '';
                 if (inputAmount) inputAmount.value = item.settle_amount || '';
 
@@ -851,7 +851,7 @@ function setupTxModal() {
                 trade_type: selectType.value,
                 ticker: selectStock.value,
                 stock_name: selectedStockName,
-                quantity: inputQty.value ? Number(inputQty.value) : 0,
+                quantity: inputQty.value ? Number(Number(inputQty.value).toFixed(6)) : 0,
                 unit_price: inputPrice.value ? Number(inputPrice.value) : 0,
                 settle_amount: Number(inputAmount.value || 0),
                 tax: Number(inputTax.value || 0),

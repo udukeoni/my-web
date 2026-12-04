@@ -22,6 +22,11 @@ function formatMoney(amount, currency, { showSign = false } = {}) {
     return `${prefix}₩${Math.round(abs).toLocaleString('ko-KR')}`;
 }
 
+function formatQuantity(qty) {
+    const num = Number(qty || 0);
+    return num.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 6 });
+}
+
 let assetTrendChartInstance = null;
 // 기본 탭을 '1주(주간)'로 설정: '1W'(1주) | '1M'(1개월) | '3M'(3개월) | 'ALL'(전체)
 let currentTrendPeriod = '1W';

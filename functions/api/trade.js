@@ -42,8 +42,9 @@ async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settl
     if (['CASH', 'INTEREST'].includes(ticker)) return null;
     if (!['매수', '매도'].includes(tradeType)) return null;
 
-    const q = Number(qty) || 0;
+    const q = Number(Number(qty || 0).toFixed(6));
     const settle = Number(settleAmount) || 0;
+    const roundQty = (v) => Number(Number(v || 0).toFixed(6));
     const roundAmt = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
     const roundAvg = (v) => isUsd ? Number(Number(v || 0).toFixed(4)) : Math.round(Number(v || 0));
     
@@ -60,7 +61,7 @@ async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settl
     // 매수 거래 (Rollback이 아니면 추가, Rollback이면 차감)
     if (tradeType === '매수') {
         const factor = isRollback ? -1 : 1;
-        const finalQty = (current ? current.quantity : 0) + (q * factor);
+        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
         const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (cost * factor));
         
         if (finalQty <= 0) {
@@ -89,7 +90,7 @@ async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settl
         const currentAvgPrice = current ? (current.total_buy_amount / current.quantity) : 0;
         const costBasisOfSold = roundAmt(currentAvgPrice * q);
 
-        const finalQty = (current ? current.quantity : 0) + (q * factor);
+        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
         const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (costBasisOfSold * factor));
 
         if (finalQty <= 0 && !isRollback) {
@@ -158,7 +159,7 @@ export async function onRequestPost(context) {
         statements.push(db.prepare(`
             INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, memo)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(trade_date, account_id, trade_type, ticker, Number(quantity) || 0, Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || ''));
+        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || ''));
 
         // 2) 계좌 예수금 반영 (실제 빠져나간 금액 = settle + tax)
         statements.push(db.prepare(
@@ -251,7 +252,7 @@ export async function onRequestPut(context) {
             UPDATE trade_logs 
             SET trade_date = ?, account_id = ?, trade_type = ?, ticker = ?, quantity = ?, unit_price = ?, settle_amount = ?, fee = ?, memo = ?
             WHERE trade_id = ?
-        `).bind(trade_date, account_id, trade_type, ticker, Number(quantity) || 0, Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', trade_id));
+        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', trade_id));
 
         await db.batch(statements);
 

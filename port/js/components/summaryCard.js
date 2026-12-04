@@ -5,23 +5,26 @@ let assetTrendChartInstance = null;
 let currentTrendPeriod = '1W';
 let cachedChartData = null;
 
-function renderSummaryCard(data, chartData) {
-    const container = document.getElementById('summarySection');
-    if (!container || !data) return;
-    if (chartData) cachedChartData = chartData;
-    
+function buildSummaryMetricsHtml(data) {
     const profitAmount = data.profitAmount || 0;
     const netProfitRate = data.netProfitRate || 0;     // 총자산 손익률
     const stockProfitRate = data.stockProfitRate || 0; // 주식 손익률
-    
+
     const isPositive = profitAmount >= 0;
     const profitColorClass = isPositive ? 'text-red-500' : 'text-blue-500';
     const sign = isPositive ? '+' : '';
-    
-    container.innerHTML = `
-        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-100 h-full flex flex-col justify-between">
-            <!-- 1. 상단 순자산 및 3대 지표 -->
-            <div>
+
+    const hasDaily = data.dailyProfit !== null && data.dailyProfit !== undefined;
+    const dailyProfit = Number(data.dailyProfit || 0);
+    const dailyRate = Number(data.dailyProfitRate || 0);
+    const isDailyPos = dailyProfit >= 0;
+    const dailySign = isDailyPos ? '+' : '';
+    const dailyColor = dailyProfit === 0 ? 'text-slate-400' : (isDailyPos ? 'text-red-500' : 'text-blue-500');
+    const dailyHtml = hasDaily
+        ? `<div class="mt-1 text-[11px] font-semibold ${dailyColor}">일간 ${dailySign}₩${dailyProfit.toLocaleString()} (${dailySign}${dailyRate}%)</div>`
+        : '';
+
+    return `
                 <!-- 상단: 총순자산(좌측) + 시인성을 대폭 높인 손익 블록(우측) -->
                 <div class="flex items-center justify-between mb-3">
                     <div>
@@ -29,6 +32,7 @@ function renderSummaryCard(data, chartData) {
                         <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
                             ₩${Number(data.netWorth || 0).toLocaleString()}
                         </div>
+                        ${dailyHtml}
                     </div>
                     <!-- 우측: 큼직한 손익금액 + 둥근 손익률 뱃지 -->
                     <div class="text-right flex flex-col items-end">
@@ -64,6 +68,30 @@ function renderSummaryCard(data, chartData) {
                         <span class="text-[10px] text-slate-400">비중 ${data.cashWeight || 0}%</span>
                     </div>
                 </div>
+    `;
+}
+
+function updateSummaryMetrics(data, { flash = false } = {}) {
+    const metricsEl = document.getElementById('summaryMetrics');
+    if (!metricsEl || !data) return;
+    metricsEl.innerHTML = buildSummaryMetricsHtml(data);
+    if (flash) {
+        metricsEl.classList.remove('live-summary-flash');
+        void metricsEl.offsetWidth;
+        metricsEl.classList.add('live-summary-flash');
+    }
+}
+
+function renderSummaryCard(data, chartData) {
+    const container = document.getElementById('summarySection');
+    if (!container || !data) return;
+    if (chartData) cachedChartData = chartData;
+    
+    container.innerHTML = `
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-100 h-full flex flex-col justify-between">
+            <!-- 1. 상단 순자산 및 3대 지표 -->
+            <div id="summaryMetrics">
+                ${buildSummaryMetricsHtml(data)}
             </div>
 
             <!-- 2. 하단 자산 추이 영역 (일간 스냅샷 기반 1주 / 1개월 / 3개월 / 전체) -->

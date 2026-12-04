@@ -1,4 +1,6 @@
 // functions/api/portfolio.js
+import { ensurePriceCacheTable } from '../_utils/quotes.js';
+
 export async function onRequestGet(context) {
     const { request, env } = context;
     const url = new URL(request.url);
@@ -133,6 +135,33 @@ export async function onRequestGet(context) {
                 ? await holdingsStmt.bind(...holdingsParams).all() 
                 : await holdingsStmt.all();
             holdings = holdingsResult.results || [];
+
+            // 4-1. 시세 캐시(price_cache)의 전일대비 정보를 병합 → 최초 화면부터 일간 등락률/일간 손익 표시
+            //      (테이블이 아직 없거나 조회 실패 시 기존처럼 0 유지)
+            if (holdings.length > 0) {
+                try {
+                    await ensurePriceCacheTable(db);
+                    const tickers = [...new Set(holdings.map(h => h.ticker))];
+                    const ph = tickers.map(() => '?').join(',');
+                    const pcRes = await db.prepare(
+                        `SELECT ticker, price, prev_close, change_rate, fetched_at FROM price_cache WHERE ticker IN (${ph})`
+                    ).bind(...tickers).all();
+                    const pcMap = new Map((pcRes.results || []).map(r => [r.ticker, r]));
+                    holdings = holdings.map(h => {
+                        const pc = pcMap.get(h.ticker);
+                        // 캐시 가격이 종목 마스터 현재가와 같을 때만 일간 정보 사용 (정합성 보장)
+                        if (!pc || Number(pc.price) !== Number(h.current_price)) return h;
+                        return {
+                            ...h,
+                            daily_change_rate: Number(pc.change_rate || 0),
+                            prev_close: pc.prev_close !== null ? Number(pc.prev_close) : null,
+                            price_fetched_at: Number(pc.fetched_at) || null
+                        };
+                    });
+                } catch (pcErr) {
+                    console.error("price_cache 병합 예외:", pcErr.message);
+                }
+            }
         }
 
         // 5. 본인 계좌의 거래 원장 장부만 조회

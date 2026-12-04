@@ -1,4 +1,12 @@
 // functions/api/sync-prices.js
+// ------------------------------------------------------------------
+// [하위 호환 유지] 전체 종목 현재가 동기화 (GitHub Actions 6시간 배치 / 수동 호출용)
+//   - 응답 형식(success, totalCount, updatedCount, updatedAt, dailyRates)은 기존과 동일
+//   - 내부적으로 /api/prices 와 같은 공용 캐시 모듈을 사용하므로
+//     price_cache(D1)·assets.current_price 가 함께 갱신되어 두 경로의 값이 어긋나지 않음
+//   - force 모드: 10초 이내에 받아온 값만 재사용하고 나머지는 네이버에서 새로 조회
+// ------------------------------------------------------------------
+import { getQuotes, normalizeTickers } from '../_utils/quotes.js';
 
 export async function onRequestPost(context) {
     const { env } = context;
@@ -16,54 +24,13 @@ export async function onRequestPost(context) {
             });
         }
 
-        const updatedList = [];
-        const updateStatements = [];
+        // 2. 공용 시세 모듈로 일괄 조회 (assets.current_price 동기 반영)
+        const { valid } = normalizeTickers(assets.map(a => a.ticker));
+        const { quotes } = await getQuotes({ db, tickers: valid, force: true, ttlSec: 30, ctx: null, persistAssets: true });
 
-        // 2. 네이버 증권에서 최신 현재가 및 일간 등락률 실시간 수집
-        await Promise.allSettled(assets.map(async (asset) => {
-            try {
-                const naverUrl = `https://m.stock.naver.com/api/stock/${asset.ticker}/basic`;
-                const res = await fetch(naverUrl, {
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                    }
-                });
-
-                if (res.ok) {
-                    const data = await res.json();
-                    const rawPrice = data.nowPrice || data.closePrice;
-                    
-                    let dailyRate = parseFloat(data.fluctuationsRatio || 0);
-                    if (isNaN(dailyRate)) dailyRate = 0;
-
-                    if (data.compareToPreviousPrice && (data.compareToPreviousPrice.code === '4' || data.compareToPreviousPrice.code === '5') && dailyRate > 0) {
-                        dailyRate = -dailyRate;
-                    }
-
-                    if (rawPrice) {
-                        const newPrice = Number(String(rawPrice).replace(/,/g, ''));
-                        if (!isNaN(newPrice) && newPrice > 0) {
-                            updateStatements.push(
-                                db.prepare("UPDATE assets SET current_price = ? WHERE ticker = ?")
-                                  .bind(newPrice, asset.ticker)
-                            );
-                            updatedList.push({
-                                ticker: asset.ticker,
-                                name: asset.asset_name,
-                                current_price: newPrice,
-                                dailyRate: dailyRate
-                            });
-                        }
-                    }
-                }
-            } catch (err) {
-                console.error(`[가격 조회 실패] ${asset.ticker}:`, err.message);
-            }
-        }));
-
-        if (updateStatements.length > 0) {
-            await db.batch(updateStatements);
-        }
+        const updatedList = Object.values(quotes)
+            .filter(q => !q.stale)
+            .map(q => ({ ticker: q.ticker, current_price: q.price, dailyRate: q.changeRate }));
 
         return new Response(JSON.stringify({
             success: true,

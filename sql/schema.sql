@@ -79,6 +79,19 @@ CREATE TABLE IF NOT EXISTS fgi_data (
     updated_at TEXT NOT NULL
 );
 
+-- 7-1. 실시간 시세 캐시 (price_cache) - /api/prices TTL 캐시 (functions/_utils/quotes.js 에서 자동 생성)
+CREATE TABLE IF NOT EXISTS price_cache (
+    ticker TEXT PRIMARY KEY,
+    name TEXT,
+    price INTEGER NOT NULL,
+    prev_close INTEGER,
+    change_amount INTEGER DEFAULT 0,
+    change_rate REAL DEFAULT 0,
+    market_status TEXT,
+    traded_at TEXT,
+    fetched_at INTEGER NOT NULL  -- epoch ms
+);
+
 -- 8. 회원 및 로그인 감사 로그 (users, login_logs)
 CREATE TABLE IF NOT EXISTS users (
     user_no INTEGER PRIMARY KEY AUTOINCREMENT,

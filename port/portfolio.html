@@ -76,10 +76,13 @@
           <span>계좌 추가</span>
         </button>
 
-        <div class="relative inline-flex items-center">
-          <button id="btnSyncPrices" type="button" class="text-slate-400 hover:text-blue-600 p-1 transition active:scale-90 focus:outline-none cursor-pointer flex items-center justify-center">
+        <div class="relative inline-flex items-center gap-1.5">
+          <button id="btnSyncPrices" type="button" title="시세 강제 새로고침" class="text-slate-400 hover:text-blue-600 p-1 transition active:scale-90 focus:outline-none cursor-pointer flex items-center justify-center">
             <i id="syncIcon" class="fa-solid fa-arrows-rotate text-sm"></i>
           </button>
+          <span id="liveStatusBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 whitespace-nowrap select-none">
+            <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span><span>대기</span>
+          </span>
 
           <div id="syncTooltip" class="hidden absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 pointer-events-none select-none transition-all duration-150">
             <div class="w-2.5 h-2.5 bg-slate-900 rotate-45 mx-auto -mb-1.5"></div>
@@ -398,10 +401,11 @@
     document.addEventListener('DOMContentLoaded', checkAdminStatus);
   </script>
 
-  <script src="js/components/summaryCard.js?v=25"></script>
-  <script src="js/components/treemapChart.js?v=25"></script>
+  <script src="js/components/summaryCard.js?v=28"></script>
+  <script src="js/components/treemapChart.js?v=28"></script>
   <script src="js/components/dividendChart.js?v=27"></script>
-  <script src="js/components/assetListTable.js?v=27"></script>
-  <script src="js/app.js?v=27"></script>
+  <script src="js/components/assetListTable.js?v=28"></script>
+  <script src="js/livePrices.js?v=2"></script>
+  <script src="js/app.js?v=29"></script>
 </body>
 </html>

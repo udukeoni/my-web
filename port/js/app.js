@@ -64,7 +64,267 @@ function updateSyncTooltipDisplay(serverTime) {
     }
 }
 
-async function fetchD1Portfolio() {
+// ------------------------------------------------------------------
+// 💡 실시간 시세 상태
+//   cachedPortfolioData : /api/portfolio 원본 응답 (보유수량·매입금액·목표비중·현금 등 구조 데이터)
+//   livePriceMap        : /api/prices 로 받은 최신 시세 (ticker → quote)
+//   → 두 데이터를 합쳐 평가금액/손익/비중/리밸런싱 값을 클라이언트에서 즉시 재계산
+// ------------------------------------------------------------------
+let cachedPortfolioData = null;
+let livePriceMap = {};
+let portfolioRequestSeq = 0;
+let hasInitialPriceLoad = false;
+
+function getDisplayedPrice(ticker) {
+    const q = livePriceMap[ticker];
+    if (q && Number(q.price) > 0) return Number(q.price);
+    const h = (cachedPortfolioData && cachedPortfolioData.holdings || []).find(x => x.ticker === ticker);
+    return h ? Number(h.current_price) || 0 : 0;
+}
+
+function getLiveTickers() {
+    const holdings = (cachedPortfolioData && cachedPortfolioData.holdings) || [];
+    return [...new Set(holdings.map(h => h.ticker).filter(t => t && t !== 'CASH'))];
+}
+
+// 보유 종목 + 최신 시세 → 평가금액/손익/비중/리밸런싱 재계산 (서버 portfolio.js 계산식과 동일)
+function computeLivePortfolio() {
+    const data = cachedPortfolioData || {};
+    const baseHoldings = data.holdings || [];
+    const baseSummary = data.summary || {};
+    const storedRates = getStoredDailyRates();
+
+    const holdings = baseHoldings.map(h => {
+        const q = livePriceMap[h.ticker];
+        const qty = Number(h.quantity) || 0;
+        const price = (q && Number(q.price) > 0) ? Number(q.price) : (Number(h.current_price) || 0);
+        const buyAmount = Number(h.buy_amount) || 0;
+        const rawEval = qty * price;
+        const evalAmount = Math.round(rawEval);
+        const profitAmount = evalAmount - buyAmount;
+        const profitRate = buyAmount > 0 ? Number((((rawEval - buyAmount) * 100) / buyAmount).toFixed(2)) : 0;
+
+        let prevClose = null;
+        let dailyRate = 0;
+        if (q) {
+            prevClose = (q.prevClose !== null && q.prevClose !== undefined) ? Number(q.prevClose) : null;
+            dailyRate = Number(q.changeRate) || 0;
+        } else {
+            prevClose = (h.prev_close !== null && h.prev_close !== undefined) ? Number(h.prev_close) : null;
+            dailyRate = storedRates[h.ticker] !== undefined ? Number(storedRates[h.ticker]) : (Number(h.daily_change_rate) || 0);
+        }
+        const dailyProfit = (prevClose && prevClose > 0) ? Math.round(qty * (price - prevClose)) : 0;
+
+        return {
+            ...h,
+            current_price: price,
+            eval_amount: evalAmount,
+            profit_amount: profitAmount,
+            profit_rate: profitRate,
+            daily_change_rate: dailyRate,
+            prev_close: prevClose,
+            daily_profit: dailyProfit
+        };
+    });
+
+    const cashBalance = Number(baseSummary.cashBalance) || 0;
+    const totalStockEval = Math.round(holdings.reduce((s, h) => s + (h.eval_amount || 0), 0));
+    const invested = Math.round(holdings.reduce((s, h) => s + (Number(h.buy_amount) || 0), 0));
+    const profitAmount = totalStockEval - invested;
+    const netWorth = totalStockEval + cashBalance;
+    const dailyProfit = holdings.reduce((s, h) => s + (h.daily_profit || 0), 0);
+    const prevNetWorth = netWorth - dailyProfit;
+    const hasDailyData = holdings.some(h => h.prev_close && h.prev_close > 0);
+
+    const summary = {
+        ...baseSummary,
+        netWorth,
+        totalStockEval,
+        cashBalance,
+        invested,
+        profitAmount,
+        stockProfitRate: invested > 0 ? Number(((profitAmount / invested) * 100).toFixed(2)) : 0,
+        netProfitRate: (invested + cashBalance) > 0 ? Number(((profitAmount / (invested + cashBalance)) * 100).toFixed(2)) : 0,
+        cashWeight: netWorth > 0 ? Number(((cashBalance / netWorth) * 100).toFixed(1)) : 0,
+        dailyProfit: hasDailyData ? dailyProfit : null,
+        dailyProfitRate: (hasDailyData && prevNetWorth > 0) ? Number(((dailyProfit / prevNetWorth) * 100).toFixed(2)) : null
+    };
+
+    // 비중 및 밴드 리밸런싱 지표 (목표비중 ±20% 밴드)
+    const holdingsWithWeight = holdings.map(item => {
+        const currentEval = item.eval_amount || 0;
+        const weight = netWorth > 0 ? Number(((currentEval / netWorth) * 100).toFixed(2)) : 0;
+        const hasTarget = item.target_weight !== null && item.target_weight !== undefined && !isNaN(item.target_weight);
+        if (!hasTarget) {
+            return { ...item, weight };
+        }
+        const targetWeight = Number(item.target_weight);
+        const bandMin = Number((targetWeight * 0.8).toFixed(2));
+        const bandMax = Number((targetWeight * 1.2).toFixed(2));
+        const status = weight < bandMin ? '매수' : (weight > bandMax ? '매도' : '유지');
+        const diffAmount = Math.round(netWorth * (targetWeight / 100) - currentEval);
+        const adjustShares = item.current_price > 0 ? Math.round(diffAmount / item.current_price) : 0;
+        return {
+            ...item,
+            weight,
+            band_min: bandMin,
+            band_max: bandMax,
+            rebalance_status: status,
+            diff_amount: diffAmount,
+            adjust_shares: adjustShares
+        };
+    });
+
+    return { holdings: holdingsWithWeight, summary };
+}
+
+// 현금(예수금) 가상 행 추가 (리밸런싱 대상 계좌만 현금 목표비중 반영)
+function appendCashRow(holdings, summary) {
+    const rows = [...holdings];
+    const totalNetWorth = Number(summary.netWorth) || 0;
+    const cashBalance = Number(summary.cashBalance) || 0;
+    if (cashBalance <= 0) return rows;
+
+    const cashWeight = totalNetWorth > 0 ? Number(((cashBalance / totalNetWorth) * 100).toFixed(2)) : 0;
+
+    let accName = '전체 계좌';
+    if (currentAccount !== 'ALL') {
+        const found = cachedAccounts.find(a => a.account_id === currentAccount);
+        if (found) accName = found.account_name;
+    }
+
+    // 💡 금융사/계좌유형 메타데이터 기반 리밸런싱 지원 계좌 판별 (기존 일반위탁/ISA(절세) 하위 호환 포함)
+    const isRebalanceAccount = (typeof isRebalanceSupportedAccount === 'function')
+        ? isRebalanceSupportedAccount(currentAccount)
+        : false;
+
+    let cashTargetWeight = null;
+    let cashBandMin = null;
+    let cashBandMax = null;
+    let cashStatus = '유지';
+    let cashDiffAmount = 0;
+
+    if (isRebalanceAccount) {
+        const cashDbSetting = (cachedPortfolioData && cachedPortfolioData.rebalanceCashSetting) || {};
+        if (cashDbSetting.target_weight !== undefined && cashDbSetting.target_weight !== null) {
+            cashTargetWeight = Number(cashDbSetting.target_weight);
+            cashBandMin = Number((cashTargetWeight * 0.8).toFixed(2));
+            cashBandMax = Number((cashTargetWeight * 1.2).toFixed(2));
+            if (cashWeight < cashBandMin) cashStatus = '매수';
+            else if (cashWeight > cashBandMax) cashStatus = '매도';
+            else cashStatus = '유지';
+            cashDiffAmount = Math.round(totalNetWorth * (cashTargetWeight / 100.0) - cashBalance);
+        }
+    }
+
+    rows.push({
+        holding_id: 'CASH_VIRTUAL',
+        account_id: currentAccount,
+        account_name: accName,
+        ticker: 'CASH',
+        asset_name: '예수금 (원화)',
+        sector: '현금자산',
+        quantity: 1,
+        avg_buy_price: cashBalance,
+        current_price: cashBalance,
+        buy_amount: cashBalance,
+        eval_amount: cashBalance,
+        profit_amount: 0,
+        profit_rate: 0.00,
+        daily_change_rate: 0,
+        weight: cashWeight,
+        target_weight: cashTargetWeight,
+        band_min: cashBandMin,
+        band_max: cashBandMax,
+        rebalance_status: cashStatus,
+        diff_amount: cashDiffAmount,
+        adjust_shares: 0,
+        isCash: true
+    });
+    return rows;
+}
+
+/**
+ * 화면 렌더링 (전체 / 실시간 부분 갱신)
+ * @param {'full'|'live'} mode  live: 시세만 바뀐 경우 → 차트 재생성/탭 전환 없이 값만 갱신
+ * @param {Object} changedTickers  { ticker: 'up' | 'down' } 하이라이트 대상
+ */
+function renderPortfolioView(mode = 'full', changedTickers = {}) {
+    if (!cachedPortfolioData) return;
+    const { holdings, summary } = computeLivePortfolio();
+    cachedSummary = summary;
+    cachedHoldings = holdings;
+
+    // 1) 요약 카드
+    if (mode === 'live' && typeof updateSummaryMetrics === 'function' && document.getElementById('summaryMetrics')) {
+        updateSummaryMetrics(summary, { flash: true });
+    } else if (typeof renderSummaryCard === 'function') {
+        renderSummaryCard(summary, cachedPortfolioData.chartData);
+    }
+
+    // 2) 트리맵
+    if (typeof renderTreemapChart === 'function') {
+        renderTreemapChart(holdings);
+    }
+
+    // 3) 보유 종목 / 리밸런싱 테이블
+    const tableDisplayHoldings = appendCashRow(holdings, summary);
+    if (mode === 'live') {
+        const editing = (typeof isTargetWeightEditMode !== 'undefined') && isTargetWeightEditMode;
+        // 목표비중 입력 중에는 사용자의 입력값 보호를 위해 테이블 재렌더링 보류 (값은 다음 갱신 때 반영)
+        if (currentView === 'HOLDINGS' && !editing && typeof renderDataTable === 'function') {
+            renderDataTable('HOLDINGS', tableDisplayHoldings);
+        }
+    } else {
+        applyViewSwitching(tableDisplayHoldings);
+    }
+
+    if (Object.keys(changedTickers).length > 0) {
+        applyPriceFlash(changedTickers);
+    }
+}
+
+// 시세 변경 종목 하이라이트 (테이블 행 / 모바일 카드 / 트리맵 타일)
+function applyPriceFlash(changedTickers) {
+    requestAnimationFrame(() => {
+        document.querySelectorAll('[data-live-ticker]').forEach(el => {
+            const dir = changedTickers[el.dataset.liveTicker];
+            if (!dir) return;
+            el.classList.remove('live-flash-up', 'live-flash-down');
+            void el.offsetWidth; // 애니메이션 재시작
+            el.classList.add(dir === 'up' ? 'live-flash-up' : 'live-flash-down');
+        });
+    });
+}
+
+// /api/prices 응답 반영
+function handleLivePriceUpdate(data, reason) {
+    const quotes = data.quotes || {};
+    const changed = {};
+
+    Object.values(quotes).forEach(q => {
+        if (!q || !q.ticker || !(Number(q.price) > 0)) return;
+        const prev = getDisplayedPrice(q.ticker);
+        const next = Number(q.price);
+        if (prev > 0 && prev !== next) changed[q.ticker] = next > prev ? 'up' : 'down';
+        livePriceMap[q.ticker] = q;
+    });
+
+    if (data.dailyRates) {
+        // 기존 DAILY_RATES_CACHE 포맷 유지 (다른 화면/구버전 호환)
+        const merged = { ...getStoredDailyRates(), ...data.dailyRates };
+        localStorage.setItem('DAILY_RATES_CACHE', JSON.stringify(merged));
+    }
+    if (data.updatedAtKst) {
+        updateSyncTooltipDisplay(data.updatedAtKst);
+    }
+
+    hasInitialPriceLoad = true;
+    renderPortfolioView('live', changed);
+}
+
+async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
+    const requestSeq = ++portfolioRequestSeq;
     try {
         const apiView = currentView === 'OVERVIEW' ? 'HOLDINGS' : currentView;
         const res = await fetch(`/api/portfolio?account=${currentAccount}&view=${apiView}`);
@@ -72,117 +332,35 @@ async function fetchD1Portfolio() {
         
         const data = await res.json();
         if (!data.success) throw new Error(data.error);
+        if (requestSeq !== portfolioRequestSeq) return; // 계좌/탭을 빠르게 바꾼 경우 이전 응답 폐기
 
         cachedAccounts = (data.accounts || []).map(acc => ({
             ...acc,
             account_type: normalizeLegacyAccountType(acc.account_type)
         }));
-        cachedHoldings = data.holdings || [];
         cachedLogs = data.logs || [];
-        cachedSummary = data.summary || {};
+        cachedPortfolioData = data;
 
-        if (data.lastSyncTime) {
-            updateSyncTooltipDisplay(formatKstDateTime(data.lastSyncTime));
-        } else if (data.summary && data.summary.lastUpdated) {
-            updateSyncTooltipDisplay(formatKstDateTime(data.summary.lastUpdated));
+        if (!hasInitialPriceLoad) {
+            if (data.lastSyncTime) {
+                updateSyncTooltipDisplay(formatKstDateTime(data.lastSyncTime));
+            } else if (data.summary && data.summary.lastUpdated) {
+                updateSyncTooltipDisplay(formatKstDateTime(data.summary.lastUpdated));
+            }
         }
 
         populateAccountOptions(cachedAccounts);
-        populateModalOptions(cachedAccounts, cachedHoldings);
+        populateModalOptions(cachedAccounts, data.holdings || []);
 
-        if (typeof renderSummaryCard === 'function') {
-            renderSummaryCard(data.summary, data.chartData);
-        }
+        renderPortfolioView('full');
 
-        const dailyRatesMap = getStoredDailyRates();
-        const holdingsWithDaily = cachedHoldings.map(h => ({
-            ...h,
-            daily_change_rate: dailyRatesMap[h.ticker] !== undefined ? dailyRatesMap[h.ticker] : (h.daily_change_rate || 0)
-        }));
-
-        if (typeof renderTreemapChart === 'function') {
-            renderTreemapChart(holdingsWithDaily);
-        }
-
-        const totalNetWorth = Number(cachedSummary.netWorth) || 0;
-        const cashBalance = Number(cachedSummary.cashBalance) || 0;
-
-        let tableDisplayHoldings = holdingsWithDaily.map(item => {
-            const itemEval = Number(item.eval_amount) || 0;
-            const weightAgainstNetWorth = totalNetWorth > 0 ? Number(((itemEval / totalNetWorth) * 100).toFixed(2)) : 0;
-            return {
-                ...item,
-                weight: weightAgainstNetWorth
-            };
-        });
-
-        if (cashBalance > 0) {
-            const cashWeight = totalNetWorth > 0 ? Number(((cashBalance / totalNetWorth) * 100).toFixed(2)) : 0;
-            
-            let accName = '전체 계좌';
-            if (currentAccount !== 'ALL') {
-                const found = cachedAccounts.find(a => a.account_id === currentAccount);
-                if (found) accName = found.account_name;
+        // 최초 진입 또는 아직 시세를 받지 않은 종목이 생기면(계좌 전환 등) 즉시 시세 조회
+        if (!skipPriceRefresh && typeof LivePrice !== 'undefined') {
+            const missing = getLiveTickers().some(t => !livePriceMap[t]);
+            if (!hasInitialPriceLoad || missing) {
+                LivePrice.refresh(hasInitialPriceLoad ? 'tickers-changed' : 'initial');
             }
-
-            // 💡 금융사/계좌유형 메타데이터 기반 리밸런싱 지원 계좌 판별 (기존 일반위탁/ISA(절세) 하위 호환 포함)
-            const isRebalanceAccount = (typeof isRebalanceSupportedAccount === 'function')
-                ? isRebalanceSupportedAccount(currentAccount)
-                : false;
-
-            let cashTargetWeight = null;
-            let cashBandMin = null;
-            let cashBandMax = null;
-            let cashStatus = '유지';
-            let cashDiffAmount = 0;
-
-            if (isRebalanceAccount) {
-                const cashDbSetting = data.rebalanceCashSetting || {};
-
-                if (cashDbSetting.target_weight !== undefined && cashDbSetting.target_weight !== null) {
-                    cashTargetWeight = Number(cashDbSetting.target_weight);
-                    cashBandMin = Number((cashTargetWeight * 0.8).toFixed(2));
-                    cashBandMax = Number((cashTargetWeight * 1.2).toFixed(2));
-
-                    if (cashWeight < cashBandMin) {
-                        cashStatus = '매수';
-                    } else if (cashWeight > cashBandMax) {
-                        cashStatus = '매도';
-                    } else {
-                        cashStatus = '유지';
-                    }
-
-                    const targetCashVal = totalNetWorth * (cashTargetWeight / 100.0);
-                    cashDiffAmount = Math.round(targetCashVal - cashBalance);
-                }
-            }
-
-            tableDisplayHoldings.push({
-                holding_id: 'CASH_VIRTUAL',
-                account_id: currentAccount,
-                account_name: accName,
-                ticker: 'CASH',
-                asset_name: '예수금 (원화)',
-                sector: '현금자산',
-                quantity: 1,
-                avg_buy_price: cashBalance,
-                current_price: cashBalance,
-                buy_amount: cashBalance,
-                eval_amount: cashBalance,
-                profit_amount: 0,
-                profit_rate: 0.00,
-                weight: cashWeight,
-                target_weight: cashTargetWeight,
-                band_min: cashBandMin,
-                band_max: cashBandMax,
-                rebalance_status: cashStatus,
-                diff_amount: cashDiffAmount,
-                adjust_shares: 0,
-                isCash: true
-            });
         }
-
-        applyViewSwitching(tableDisplayHoldings);
 
     } catch (err) {
         console.error("D1 API 호출 에러:", err);
@@ -978,28 +1156,45 @@ function setupSyncPriceButton() {
     };
 
     const executeSyncAction = async () => {
+        if (btn.disabled) return;
         btn.disabled = true;
         if (icon) icon.classList.add('fa-spin', 'text-blue-500');
+        const spinStart = Date.now();
 
         try {
-            const res = await fetch('/api/sync-prices', { method: 'POST' });
-            const result = await res.json();
-
-            fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
-
-            if (result.success) {
-                if (result.dailyRates) {
-                    localStorage.setItem('DAILY_RATES_CACHE', JSON.stringify(result.dailyRates));
+            const tickers = getLiveTickers();
+            if (typeof LivePrice !== 'undefined' && tickers.length > 0) {
+                const resData = await LivePrice.refresh('manual', { force: true });
+                fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
+                await fetchD1Portfolio({ skipPriceRefresh: true });
+                if (resData && resData.updatedAtKst) {
+                    updateSyncTooltipDisplay(resData.updatedAtKst);
                 }
-                const currentSyncTime = formatKstDateTime(result.updatedAt);
-                updateSyncTooltipDisplay(currentSyncTime);
-
                 showTooltip();
-                await fetchD1Portfolio();
+            } else {
+                const res = await fetch('/api/sync-prices', { method: 'POST' });
+                const result = await res.json();
+
+                fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
+
+                if (result.success) {
+                    if (result.dailyRates) {
+                        localStorage.setItem('DAILY_RATES_CACHE', JSON.stringify(result.dailyRates));
+                    }
+                    const currentSyncTime = formatKstDateTime(result.updatedAt);
+                    updateSyncTooltipDisplay(currentSyncTime);
+
+                    await fetchD1Portfolio({ skipPriceRefresh: true });
+                    showTooltip();
+                }
             }
         } catch (err) {
             console.error("동기화 중 오류:", err);
         } finally {
+            const elapsed = Date.now() - spinStart;
+            if (elapsed < 350) {
+                await new Promise(r => setTimeout(r, 350 - elapsed));
+            }
             btn.disabled = false;
             if (icon) icon.classList.remove('fa-spin', 'text-blue-500');
         }
@@ -1019,20 +1214,6 @@ function setupSyncPriceButton() {
 
     btn.addEventListener('click', async (e) => {
         e.stopPropagation();
-
-        const isMobileTouch = window.matchMedia('(pointer: coarse)').matches;
-
-        if (isMobileTouch) {
-            if (!isTooltipVisible) {
-                showTooltip();
-                return;
-            } else {
-                hideTooltip();
-                await executeSyncAction();
-                return;
-            }
-        }
-
         await executeSyncAction();
     });
 
@@ -1058,5 +1239,11 @@ document.addEventListener('DOMContentLoaded', () => {
     setupTxModal();
     setupAddAccountModal();   // 💡 신규 계좌 직접 추가 모달 연동
     setupOcrEngine();
+    if (typeof LivePrice !== 'undefined') {
+        LivePrice.start({
+            getTickers: getLiveTickers,
+            onUpdate: handleLivePriceUpdate
+        });
+    }
     fetchD1Portfolio();
 });

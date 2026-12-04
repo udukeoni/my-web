@@ -651,7 +651,7 @@ function renderPaginatedRows() {
                 const displayBandMaxText = dynamicBandMax !== null ? dynamicBandMax.toFixed(2) + '%' : '-';
 
                 return `
-                    <tr class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
+                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/50">₩${Number(item.buy_amount || 0).toLocaleString()}</td>
@@ -754,7 +754,7 @@ function renderPaginatedRows() {
                 }
 
                 return `
-                    <div class="py-2.5 px-3 bg-white border-b border-slate-100 text-xs">
+                    <div ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="py-2.5 px-3 bg-white border-b border-slate-100 text-xs">
                         <div class="flex justify-between items-center mb-1.5">
                             <div class="font-bold text-slate-900 truncate max-w-[170px]">${item.asset_name}</div>
                             <div class="flex items-center gap-1.5">
@@ -812,7 +812,7 @@ function renderPaginatedRows() {
                 const sign = isPositive ? '+' : '';
 
                 return `
-                    <tr class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
+                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
                       <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
                       <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/40">₩${Number(item.buy_amount || 0).toLocaleString()}</td>
@@ -854,7 +854,7 @@ function renderPaginatedRows() {
                 }
 
                 return `
-                    <div class="py-2 px-2.5 bg-white border-b border-slate-100 text-xs select-none">
+                    <div ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="py-2 px-2.5 bg-white border-b border-slate-100 text-xs select-none">
                         <div class="flex justify-between items-center mb-1">
                             <div class="font-bold text-slate-900 truncate max-w-[190px]">${item.asset_name}</div>
                             <div class="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-[11px]">${item.weight}%</div>

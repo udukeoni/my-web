@@ -1,0 +1,221 @@
+// port/js/livePrices.js
+// ------------------------------------------------------------------
+// 실시간 시세 자동 갱신 컨트롤러
+//
+//  - 페이지 진입 시 1회 즉시 조회 (app.js 가 포트폴리오 로드 직후 refresh('initial') 호출)
+//  - 장 상태(KST)별 폴링 주기
+//        OPEN(평일 09:00~15:30)   : 30초
+//        PRE (평일 08:30~09:00)   : 60초
+//        POST(평일 15:30~16:00)   : 120초
+//        CLOSED / WEEKEND / HOLIDAY : 폴링 중지 → 다음 장 구간 시작 시각에 자동 기상
+//  - 탭 비활성(document.hidden) 시 타이머 해제, 다시 보이면 즉시 갱신
+//  - 실패 시 지수 백오프(최대 5분), 동시 요청 병합, 서버 휴장일 힌트 반영
+// ------------------------------------------------------------------
+const LivePrice = (() => {
+    const POLL_SEC = { OPEN: 30, PRE: 60, POST: 120, CLOSED: 0, WEEKEND: 0, HOLIDAY: 0 };
+    const LABEL = {
+        OPEN: '실시간', PRE: '장 시작 전', POST: '장 마감 정리',
+        CLOSED: '장 마감', WEEKEND: '주말 휴장', HOLIDAY: '휴장일'
+    };
+    const SESSION_BOUNDARIES_MIN = [8 * 60 + 30, 9 * 60, 15 * 60 + 30, 16 * 60];
+    const MIN_REFRESH_GAP_ACTIVE_MS = 5 * 1000;       // 장중 탭 복귀 시 최소 간격
+    const MIN_REFRESH_GAP_CLOSED_MS = 5 * 60 * 1000;  // 장 마감 중 탭 복귀 시 최소 간격 (가격 불변)
+    const MAX_SLEEP_MS = 30 * 60 * 1000;
+    const MAX_BACKOFF_MS = 5 * 60 * 1000;
+
+    let tickersProvider = () => [];
+    let onQuotes = () => {};
+    let started = false;
+    let timer = null;
+    let nextRunAt = 0;
+    let inFlight = null;
+    let lastFetchAt = 0;
+    let lastUpdatedKst = null;
+    let errorCount = 0;
+    let holidayDateKst = null;
+
+    // ---------- KST 시간 계산 (UTC+9 고정) ----------
+    const kstNow = (now = Date.now()) => new Date(now + 9 * 3600 * 1000);
+    const kstDateStr = (now = Date.now()) => kstNow(now).toISOString().slice(0, 10);
+
+    function localSession(now = Date.now()) {
+        const k = kstNow(now);
+        const day = k.getUTCDay();
+        const m = k.getUTCHours() * 60 + k.getUTCMinutes();
+        if (day === 0 || day === 6) return 'WEEKEND';
+        if (m >= 540 && m < 930) return 'OPEN';
+        if (m >= 510 && m < 540) return 'PRE';
+        if (m >= 930 && m < 960) return 'POST';
+        return 'CLOSED';
+    }
+
+    function currentSession() {
+        const s = localSession();
+        if (holidayDateKst && holidayDateKst === kstDateStr() && ['PRE', 'OPEN', 'POST'].includes(s)) {
+            return 'HOLIDAY';
+        }
+        return s;
+    }
+
+    function msUntilNextBoundary(now = Date.now()) {
+        const kMs = now + 9 * 3600 * 1000;
+        const dayStart = Math.floor(kMs / 86400000) * 86400000;
+        for (let d = 0; d < 8; d++) {
+            const ds = dayStart + d * 86400000;
+            const dow = new Date(ds).getUTCDay();
+            if (dow === 0 || dow === 6) continue;
+            for (const b of SESSION_BOUNDARIES_MIN) {
+                const t = ds + b * 60000;
+                if (t > kMs) return t - kMs;
+            }
+        }
+        return MAX_SLEEP_MS;
+    }
+
+    // ---------- 상태 배지 ----------
+    function updateBadge() {
+        const el = document.getElementById('liveStatusBadge');
+        if (!el) return;
+        const session = currentSession();
+        const poll = POLL_SEC[session];
+        let dot = 'bg-slate-300';
+        let text = LABEL[session];
+        let textColor = 'text-slate-400';
+
+        if (document.hidden) {
+            text = '일시정지';
+        } else if (errorCount > 0) {
+            dot = 'bg-rose-500';
+            text = '재연결 중';
+            textColor = 'text-rose-500';
+        } else if (session === 'OPEN') {
+            dot = 'bg-emerald-500 animate-pulse';
+            text = `실시간 · ${poll}초`;
+            textColor = 'text-emerald-600';
+        } else if (poll > 0) {
+            dot = 'bg-amber-400';
+            text = `${LABEL[session]} · ${poll}초`;
+            textColor = 'text-amber-600';
+        }
+
+        el.className = `inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap select-none ${textColor}`;
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dot}"></span><span>${text}</span>`;
+
+        const nextText = (timer && poll > 0 && nextRunAt)
+            ? ` · 다음 갱신 약 ${Math.max(0, Math.round((nextRunAt - Date.now()) / 1000))}초 후`
+            : '';
+        el.title = `시세 기준: ${lastUpdatedKst || '-'}${nextText}`;
+    }
+
+    // ---------- 스케줄링 ----------
+    function clearTimer() {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        nextRunAt = 0;
+    }
+
+    function scheduleNext() {
+        clearTimer();
+        if (!started || document.hidden) { updateBadge(); return; }
+
+        const session = currentSession();
+        const pollSec = POLL_SEC[session];
+
+        if (pollSec > 0) {
+            let delay = pollSec * 1000;
+            if (errorCount > 0) delay = Math.min(delay * Math.pow(2, errorCount), MAX_BACKOFF_MS);
+            delay += Math.round(delay * 0.1 * Math.random()); // 동시 접속자 요청 분산용 지터
+            nextRunAt = Date.now() + delay;
+            timer = setTimeout(() => refresh('poll'), delay);
+        } else {
+            // 장 마감/주말/휴장: 네트워크 호출 없이 다음 장 구간 경계 시각에만 깨어나 재평가
+            const delay = Math.min(msUntilNextBoundary() + 1500, MAX_SLEEP_MS);
+            nextRunAt = Date.now() + delay;
+            timer = setTimeout(() => {
+                if (POLL_SEC[currentSession()] > 0) refresh('session-start');
+                else scheduleNext();
+            }, delay);
+        }
+        updateBadge();
+    }
+
+    // ---------- 조회 ----------
+    async function refresh(reason = 'manual', { force = false } = {}) {
+        if (inFlight) {
+            if (!force) return inFlight;
+            try { await inFlight; } catch (_) {}
+        }
+
+        const tickers = [...new Set((tickersProvider() || []).filter(Boolean))];
+        if (tickers.length === 0) {
+            // 주식 보유가 없는 계좌(은행/저축은행/CMA 등)는 시세 호출 자체를 생략
+            scheduleNext();
+            return null;
+        }
+
+        inFlight = (async () => {
+            const badgeEl = document.getElementById('liveStatusBadge');
+            if (badgeEl && reason === 'manual') {
+                badgeEl.className = 'inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap select-none text-blue-600';
+                badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping"></span><span>동기화 중</span>';
+            }
+            try {
+                const qs = `tickers=${encodeURIComponent(tickers.join(','))}${force ? '&force=1' : ''}`;
+                const res = await fetch(`/api/prices?${qs}`, { cache: 'no-store' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (!data.success) throw new Error(data.error || '시세 조회 실패');
+
+                errorCount = 0;
+                lastFetchAt = Date.now();
+                if (data.updatedAtKst) lastUpdatedKst = data.updatedAtKst;
+                if (data.market && data.market.session === 'HOLIDAY') holidayDateKst = kstDateStr();
+
+                try { onQuotes(data, reason); } catch (cbErr) { console.error('시세 반영 오류:', cbErr); }
+                return data;
+            } catch (err) {
+                errorCount = Math.min(errorCount + 1, 6);
+                console.warn(`[LivePrice] ${reason} 갱신 실패:`, err.message);
+                return null;
+            } finally {
+                inFlight = null;
+                scheduleNext();
+            }
+        })();
+        return inFlight;
+    }
+
+    function handleVisibility() {
+        if (document.hidden) {
+            clearTimer();      // 비활성 탭: 폴링 완전 중지
+            updateBadge();
+            return;
+        }
+        const active = POLL_SEC[currentSession()] > 0;
+        const gap = active ? MIN_REFRESH_GAP_ACTIVE_MS : MIN_REFRESH_GAP_CLOSED_MS;
+        if (Date.now() - lastFetchAt >= gap) refresh('visible');
+        else scheduleNext();
+    }
+
+    function start({ getTickers, onUpdate }) {
+        if (typeof getTickers === 'function') tickersProvider = getTickers;
+        if (typeof onUpdate === 'function') onQuotes = onUpdate;
+        if (started) return;
+        started = true;
+        document.addEventListener('visibilitychange', handleVisibility);
+        window.addEventListener('online', () => refresh('online'));
+        window.addEventListener('pageshow', (e) => { if (e.persisted) handleVisibility(); }); // bfcache 복귀
+        setInterval(updateBadge, 15000); // "다음 갱신" 툴팁/세션 라벨 갱신용 (네트워크 호출 없음)
+        updateBadge();
+    }
+
+    return {
+        start,
+        refresh,
+        getSession: currentSession,
+        getLastUpdatedKst: () => lastUpdatedKst,
+        _debug: { localSession, msUntilNextBoundary, POLL_SEC }
+    };
+})();
+
+window.LivePrice = LivePrice;

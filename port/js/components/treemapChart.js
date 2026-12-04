@@ -227,6 +227,7 @@ function renderTreemapChart(holdings) {
 
         return `
             <div data-idx="${index}"
+                 data-live-ticker="${r.ticker}"
                  style="left:${r.x.toFixed(1)}px; top:${r.y.toFixed(1)}px; width:${r.w.toFixed(1)}px; height:${r.h.toFixed(1)}px;"
                  class="treemap-tile absolute p-[1.5px] box-border cursor-pointer">
                 <div class="w-full h-full ${bgClass} rounded-md ${padClass} flex flex-col justify-between overflow-hidden relative select-none border border-white/80 transition-colors duration-100">

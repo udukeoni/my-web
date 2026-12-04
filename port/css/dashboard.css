@@ -1,0 +1,29 @@
+/* port/css/dashboard.css */
+/* 실시간 시세 변동 시 테이블 행 / 카드 / 타일 짧은 하이라이트 효과 */
+@keyframes liveFlashUp {
+    0%   { background-color: rgba(239, 68, 68, 0.22); }
+    100% { background-color: transparent; }
+}
+
+@keyframes liveFlashDown {
+    0%   { background-color: rgba(59, 130, 246, 0.22); }
+    100% { background-color: transparent; }
+}
+
+.live-flash-up {
+    animation: liveFlashUp 1.4s ease-out;
+}
+
+.live-flash-down {
+    animation: liveFlashDown 1.4s ease-out;
+}
+
+/* 요약 카드 수치 갱신 시 부드러운 강조 효과 */
+@keyframes summaryPulse {
+    0%   { opacity: 0.55; }
+    100% { opacity: 1; }
+}
+
+.live-summary-flash {
+    animation: summaryPulse 0.6s ease-out;
+}

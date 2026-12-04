@@ -112,14 +112,20 @@
         </button>
       </div>
 
-      <!-- [A] 로그인 폼 (Google OAuth 우선 + 비상 ID/PW 보조 수단) -->
-      <form id="login-form" onsubmit="handleLoginSubmit(event)" class="p-5 space-y-3.5 text-xs">
-        <!-- Google Identity Services (GSI) 로그인 영역 -->
-        <div id="google-login-section" class="space-y-2">
-          <div class="text-center space-y-1 mb-1">
-            <p class="font-bold text-slate-800 text-xs">Google 계정으로 간편 로그인</p>
-            <p class="text-[11px] text-slate-500">관리자 및 일반 회원 모두 Google 계정으로 로그인할 수 있습니다.</p>
+      <!-- [A] 로그인 패널 (Google OAuth 전용) -->
+      <div id="login-form" class="p-5 space-y-4 text-xs">
+        <div class="text-center space-y-1.5">
+          <div class="w-10 h-10 mx-auto rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+            <i class="fa-brands fa-google text-base"></i>
           </div>
+          <h3 class="font-bold text-slate-800 text-sm">Google 계정으로 로그인</h3>
+          <p class="text-[11px] text-slate-500 leading-relaxed">
+            관리자 및 일반 회원 모두 별도의 비밀번호 없이<br>
+            Google 계정으로 안전하게 로그인할 수 있습니다.
+          </p>
+        </div>
+
+        <div id="google-login-section" class="space-y-2">
           <div id="google-signin-button" class="flex justify-center min-h-[40px]"></div>
           <p id="google-signin-notice" class="hidden text-[11px] text-slate-400 text-center bg-slate-50 p-2 rounded-md"></p>
         </div>
@@ -127,32 +133,12 @@
         <div id="login-error" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
         <div id="login-success" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
 
-        <!-- 비상 / 보조 ID·PW 로그인 영역 -->
-        <div class="pt-3 border-t border-slate-100 space-y-3">
-          <div class="flex items-center gap-2 text-[10px] text-slate-400">
-            <span class="flex-1 h-px bg-slate-200"></span>
-            <span>비상 / 관리자 ID·PW 로그인</span>
-            <span class="flex-1 h-px bg-slate-200"></span>
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-700 mb-1">아이디</label>
-            <input type="text" id="login-id" required autocomplete="username" placeholder="영문/숫자 아이디 입력"
-                   class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-700 mb-1">비밀번호 <span class="text-[10px] text-blue-600 font-normal">(한글 자동변환 적용)</span></label>
-            <input type="password" id="login-pw" required autocomplete="current-password" placeholder="비밀번호 입력"
-                   class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
-          </div>
-
-          <button type="submit" id="btn-login-submit"
-                  class="w-full py-2.5 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white font-bold rounded-lg transition shadow-sm text-xs">
-            ID / PW 로그인
-          </button>
+        <div class="rounded-lg bg-slate-50 border border-slate-100 p-3 text-[11px] text-slate-500 space-y-1 leading-relaxed">
+          <p class="font-semibold text-slate-700">안내 사항</p>
+          <p>• 기존 등록 이메일의 Google 계정으로 로그인하면 보유 계좌와 포트폴리오가 그대로 연동됩니다.</p>
+          <p>• 처음 방문하신 경우에도 Google 인증만으로 즉시 시작할 수 있습니다.</p>
         </div>
-      </form>
+      </div>
 
       <!-- [B] 회원가입 패널 (Google OAuth 간편 가입 전용 · 메일 인증 발송 없음) -->
       <div id="register-form" class="hidden p-5 space-y-4 text-xs">
@@ -190,110 +176,6 @@
     let autoCloseTimer = null;
     let isTooltipOpen = false;
     const isHoverablePC = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-    // 💡 [핵심] 한글(음절/자모) ➔ 표준 QWERTY 영문 키 변환 엔진
-    const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
-    const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
-    const JONGSUNG = ['','r','R','rt','s','sw','sg','e','f','fr','fa','fq','ft','fx','fv','fg','a','q','qt','t','T','d','w','c','z','x','v','g'];
-
-    const SINGLE_JAMO_MAP = {
-      'ㄱ':'r','ㄲ':'R','ㄳ':'rt','ㄴ':'s','ㄵ':'sw','ㄶ':'sg','ㄷ':'e','ㄸ':'E','ㄹ':'f',
-      'ㄺ':'fr','ㄻ':'fa','ㄼ':'fq','ㄽ':'ft','ㄾ':'fx','ㄿ':'fv','ㅀ':'fg','ㅁ':'a','ㅂ':'q',
-      'ㅃ':'Q','ㅄ':'qt','ㅅ':'t','ㅆ':'T','ㅇ':'d','ㅈ':'w','ㅉ':'W','ㅊ':'c','ㅋ':'z',
-      'ㅌ':'x','ㅍ':'v','ㅎ':'g','ㅏ':'k','ㅐ':'o','ㅑ':'i','ㅒ':'O','ㅓ':'j','ㅔ':'p',
-      'ㅕ':'u','ㅖ':'P','ㅗ':'h','ㅘ':'hk','ㅙ':'ho','ㅚ':'hl','ㅛ':'y','ㅜ':'n','ㅝ':'nj',
-      'ㅞ':'np','ㅟ':'nl','ㅠ':'b','ㅡ':'m','ㅢ':'ml','ㅣ':'l'
-    };
-
-    function convertKorToEngKey(text) {
-      if (text === null || text === undefined) return '';
-      const normalized = String(text).normalize('NFC');
-      let result = '';
-
-      for (let i = 0; i < normalized.length; i++) {
-        const char = normalized[i];
-        const code = char.charCodeAt(0);
-
-        // 1. 완성형 한글 (가 ~ 힣: 0xAC00 ~ 0xD7A3)
-        if (code >= 0xAC00 && code <= 0xD7A3) {
-          const syllableIndex = code - 0xAC00;
-          const cho = Math.floor(syllableIndex / 588);
-          const jung = Math.floor((syllableIndex % 588) / 28);
-          const jong = syllableIndex % 28;
-
-          result += CHOSUNG[cho] + JUNGSUNG[jung] + JONGSUNG[jong];
-        } 
-        // 2. 호환 자모 (ㄱ ~ ㅣ)
-        else if (SINGLE_JAMO_MAP[char]) {
-          result += SINGLE_JAMO_MAP[char];
-        }
-        // 3. 조합되지 않은 NFD 자모 (U+1100 ~ U+11FF)
-        else if (code >= 0x1100 && code <= 0x1112) {
-          result += CHOSUNG[code - 0x1100] || char;
-        }
-        else if (code >= 0x1161 && code <= 0x1175) {
-          result += JUNGSUNG[code - 0x1161] || char;
-        }
-        else if (code >= 0x11A8 && code <= 0x11C2) {
-          result += JONGSUNG[code - 0x11A8 + 1] || char;
-        }
-        // 4. 숫자, 영문, 특수문자 등은 그대로 유지
-        else {
-          result += char;
-        }
-      }
-      return result;
-    }
-
-    function syncConvertedPasswordInput(input) {
-      if (!input) return '';
-      const original = input.value;
-      const converted = convertKorToEngKey(original);
-      if (original !== converted) {
-        const selStart = typeof input.selectionStart === 'number' ? input.selectionStart : original.length;
-        const selEnd = typeof input.selectionEnd === 'number' ? input.selectionEnd : selStart;
-        const convertedStart = convertKorToEngKey(original.slice(0, selStart)).length;
-        const convertedEnd = convertKorToEngKey(original.slice(0, selEnd)).length;
-
-        input.value = converted;
-        if (typeof input.setSelectionRange === 'function') {
-          try {
-            input.setSelectionRange(convertedStart, convertedEnd);
-          } catch (_) {}
-        }
-      }
-      return input.value;
-    }
-
-    function setupPasswordAutoConverter() {
-      const pwInputs = [document.getElementById('login-pw')];
-      pwInputs.forEach(input => {
-        if (!input) return;
-
-        let isComposing = false;
-
-        input.addEventListener('compositionstart', () => {
-          isComposing = true;
-        });
-
-        // IME 조합 중에는 input.value를 덮어쓰지 않아 글자 중복/누락/커서 꼬임 방지
-        input.addEventListener('input', (e) => {
-          if (e.isComposing || isComposing) return;
-          syncConvertedPasswordInput(input);
-        });
-
-        // 한글 IME 조합 완료(compositionend) 시 즉시 영문 키로 변환
-        input.addEventListener('compositionend', () => {
-          isComposing = false;
-          syncConvertedPasswordInput(input);
-        });
-
-        input.addEventListener('blur', () => {
-          isComposing = false;
-          syncConvertedPasswordInput(input);
-        });
-      });
-    }
 
     function getTheme(score) {
       if (score <= 24) return { label: '극단적 공포', color: '#ef4444', bg: 'bg-red-100', text: 'text-red-700' };
@@ -430,7 +312,6 @@
       }
     }
 
-    let isAccountLockedMode = false;
     let activeAuthTab = 'LOGIN';
     let googleClientIdCache = null;
     let isGoogleGsiInitialized = false;
@@ -486,7 +367,6 @@
         const result = await res.json();
 
         if (result.success) {
-          setLoginLockedMode(false);
           if (succBox) {
             succBox.textContent = result.isNewUser
               ? 'Google 계정으로 가입이 완료되었습니다! 포트폴리오로 이동합니다.'
@@ -587,20 +467,6 @@
       }
     }
 
-    function setLoginLockedMode(locked) {
-      isAccountLockedMode = Boolean(locked);
-      const btnSubmit = document.getElementById('btn-login-submit');
-      if (!btnSubmit) return;
-
-      if (isAccountLockedMode) {
-        btnSubmit.className = 'w-full py-2.5 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold rounded-lg transition shadow-sm text-xs';
-        btnSubmit.textContent = '관리자에게 잠금해제신청하기';
-      } else {
-        btnSubmit.className = 'w-full py-2.5 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white font-bold rounded-lg transition shadow-sm text-xs';
-        btnSubmit.textContent = 'ID / PW 로그인';
-      }
-    }
-
     function switchAuthTab(mode) {
       activeAuthTab = mode === 'REGISTER' ? 'REGISTER' : 'LOGIN';
       const tabLogin = document.getElementById('tab-btn-login');
@@ -637,10 +503,8 @@
       const modal = document.getElementById('login-modal');
       loginModalMouseDownOnBackdrop = false;
       if (modal) {
-        setLoginLockedMode(false);
         modal.classList.remove('hidden');
         switchAuthTab('LOGIN');
-        initGoogleSignIn();
       }
     }
 
@@ -665,112 +529,6 @@
       const syncContainer = document.getElementById('sync-container');
       if (syncContainer && !syncContainer.contains(e.target)) {
         closeTooltip();
-      }
-    });
-
-    async function handleLoginSubmit(e) {
-      e.preventDefault();
-      const idInput = document.getElementById('login-id');
-      const pwInput = document.getElementById('login-pw');
-      const errBox = document.getElementById('login-error');
-      const succBox = document.getElementById('login-success');
-      const btnSubmit = document.getElementById('btn-login-submit');
-
-      const user_id = idInput.value.trim();
-      const password = syncConvertedPasswordInput(pwInput);
-
-      if (errBox) errBox.classList.add('hidden');
-      if (succBox) succBox.classList.add('hidden');
-
-      // 잠금 상태에서 빨간 버튼('관리자에게 잠금해제신청하기') 클릭 시 쪽지 발송
-      if (isAccountLockedMode) {
-        if (btnSubmit) {
-          btnSubmit.disabled = true;
-          btnSubmit.textContent = '잠금해제 신청 중...';
-        }
-        try {
-          const res = await fetch('/api/admin-messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id })
-          });
-          const result = await res.json();
-          if (result.success) {
-            if (succBox) {
-              succBox.textContent = result.message;
-              succBox.classList.remove('hidden');
-            }
-            alert(result.message);
-          } else {
-            if (errBox) {
-              errBox.textContent = result.error || '잠금해제 신청 실패';
-              errBox.classList.remove('hidden');
-            }
-          }
-        } catch (err) {
-          if (errBox) {
-            errBox.textContent = '서버 통신 오류: ' + err.message;
-            errBox.classList.remove('hidden');
-          }
-        } finally {
-          if (btnSubmit) {
-            btnSubmit.disabled = false;
-            setLoginLockedMode(true);
-          }
-        }
-        return;
-      }
-
-      if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.textContent = '인증 확인 중...';
-      }
-
-      try {
-        const res = await fetch('/api/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id, password })
-        });
-        const result = await res.json();
-
-        if (result.success) {
-          setLoginLockedMode(false);
-          window.location.href = 'port/portfolio.html';
-        } else if (result.locked) {
-          setLoginLockedMode(true);
-          if (errBox) {
-            errBox.textContent = result.error || '계정이 잠겼으니 관리자에게 문의하세요.';
-            errBox.classList.remove('hidden');
-          }
-          alert('계정이 잠겼으니 관리자에게 문의하세요.');
-        } else {
-          setLoginLockedMode(false);
-          if (errBox) {
-            errBox.textContent = result.error || '로그인에 실패했습니다.';
-            errBox.classList.remove('hidden');
-          }
-        }
-      } catch (err) {
-        if (errBox) {
-          errBox.textContent = '서버 통신 오류: ' + err.message;
-          errBox.classList.remove('hidden');
-        }
-      } finally {
-        if (btnSubmit) {
-          btnSubmit.disabled = false;
-          if (!isAccountLockedMode) {
-            btnSubmit.textContent = 'ID / PW 로그인';
-          }
-        }
-      }
-    }
-
-    document.getElementById('login-id')?.addEventListener('input', () => {
-      if (isAccountLockedMode) {
-        setLoginLockedMode(false);
-        document.getElementById('login-error')?.classList.add('hidden');
-        document.getElementById('login-success')?.classList.add('hidden');
       }
     });
 
@@ -813,7 +571,6 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       fetchData();
-      setupPasswordAutoConverter(); // 💡 한/영 자동 변환기 실행
     });
   </script>
 </body>

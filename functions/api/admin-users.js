@@ -83,16 +83,16 @@ export async function onRequestGet(context) {
 
         const accountsResult = isAdmin
             ? await db.prepare(`
-                SELECT user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
+                SELECT COALESCE(user_id, 'antmaster84') as user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
                 FROM accounts
-                GROUP BY user_id
+                GROUP BY COALESCE(user_id, 'antmaster84')
             `).all()
             : await db.prepare(`
-                SELECT user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
+                SELECT COALESCE(user_id, 'antmaster84') as user_id, COUNT(account_id) as acc_count, SUM(cash_balance) as total_cash
                 FROM accounts
-                WHERE user_id = ?
-                GROUP BY user_id
-            `).bind(currentUserId).all();
+                WHERE user_id = ? OR (user_id IS NULL AND ? = 'antmaster84')
+                GROUP BY COALESCE(user_id, 'antmaster84')
+            `).bind(currentUserId, currentUserId).all();
 
         const accMap = {};
         (accountsResult.results || []).forEach(row => {

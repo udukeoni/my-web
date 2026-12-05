@@ -78,7 +78,7 @@
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
             <tr>
-              <th class="py-3 px-4 text-center w-14">번호</th>
+              <th id="thUserNoCol" class="py-3 px-4 text-center w-14">번호</th>
               <th class="py-3 px-4">사용자 ID (클릭 시 수정)</th>
               <th id="thMessageCol" class="py-3 px-3 text-center w-20">쪽지</th>
               <th class="py-3 px-4">닉네임</th>
@@ -86,13 +86,12 @@
               <th class="py-3 px-3 text-center">권한</th>
               <th class="py-3 px-3 text-center">계정 상태</th>
               <th class="py-3 px-3 text-center">개설 계좌 수</th>
-              <th class="py-3 px-4 text-right">계좌 예수금 합계</th>
               <th class="py-3 px-4 text-right">가입 일자</th>
             </tr>
           </thead>
           <tbody id="userTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="10" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+              <td colspan="9" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
             </tr>
           </tbody>
         </table>
@@ -308,6 +307,43 @@
     </div>
   </div>
 
+  <!-- 5. 사용자 개설 계좌 관리 모달창 -->
+  <div id="accountManageModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-150">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 text-xs border border-blue-200">
+            <i class="fa-solid fa-wallet"></i>
+          </div>
+          <h3 id="accountModalTitle" class="font-bold text-slate-800 text-sm">개설 계좌 관리</h3>
+        </div>
+        <button type="button" onclick="closeAccountModal()" class="text-slate-400 hover:text-slate-600 text-sm p-1 transition" aria-label="닫기">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3 text-xs">
+        <input type="hidden" id="accountModalTargetUserId">
+        <p class="text-[11px] text-slate-500 leading-relaxed">
+          계좌명을 수정하거나 계좌를 삭제할 수 있습니다. <span class="text-rose-600 font-semibold">계좌 삭제 시 해당 계좌의 모든 데이터(보유 종목, 거래 기록, 리밸런싱 설정, 일별 스냅샷)가 영구 삭제됩니다.</span>
+        </p>
+
+        <div id="accountModalError" class="hidden text-red-600 font-medium text-[11px] bg-red-50 border border-red-200 p-2.5 rounded-lg"></div>
+        <div id="accountModalSuccess" class="hidden text-emerald-700 font-medium text-[11px] bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg"></div>
+
+        <div id="accountListContainer" class="max-h-80 overflow-y-auto space-y-2.5 pr-1">
+          <div class="py-8 text-center text-slate-400">계좌 목록을 불러오는 중입니다...</div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex justify-end">
+          <button type="button" onclick="closeAccountModal()" class="px-3.5 py-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 transition text-xs font-medium">
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -378,7 +414,17 @@
     let filteredLogs = [];
     let currentLogPage = 1;
     let isCurrentUserAdmin = false;
+    let cachedModalAccounts = [];
     const logPageSize = 10;
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
 
     function applyRoleUI(isAdmin) {
       const headerBadge = document.getElementById('headerRoleBadge');
@@ -387,6 +433,7 @@
       const modalTitle = document.getElementById('modalTitle');
       const userCountBadge = document.getElementById('userCountBadge');
       const btnRefreshUsers = document.getElementById('btnRefreshUsers');
+      const thUserNoCol = document.getElementById('thUserNoCol');
       const thMessageCol = document.getElementById('thMessageCol');
 
       if (isAdmin) {
@@ -400,6 +447,7 @@
         if (modalTitle) modalTitle.textContent = '회원 정보 관리';
         if (userCountBadge) userCountBadge.classList.remove('hidden');
         if (btnRefreshUsers) btnRefreshUsers.classList.remove('hidden');
+        if (thUserNoCol) thUserNoCol.classList.remove('hidden');
         if (thMessageCol) thMessageCol.classList.remove('hidden');
       } else {
         document.title = '내 계정 정보 - sleepingant';
@@ -412,6 +460,7 @@
         if (modalTitle) modalTitle.textContent = '내 계정 정보 수정';
         if (userCountBadge) userCountBadge.classList.add('hidden');
         if (btnRefreshUsers) btnRefreshUsers.classList.add('hidden');
+        if (thUserNoCol) thUserNoCol.classList.add('hidden');
         if (thMessageCol) thMessageCol.classList.add('hidden');
       }
     }
@@ -460,7 +509,7 @@
       if (badge) badge.textContent = `${users.length}명`;
 
       if (users.length === 0) {
-        const colCount = isCurrentUserAdmin ? 10 : 9;
+        const colCount = isCurrentUserAdmin ? 9 : 7;
         if (tbody) tbody.innerHTML = `<tr><td colspan="${colCount}" class="py-8 text-center text-slate-400">등록된 회원이 없습니다.</td></tr>`;
         if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">등록된 회원이 없습니다.</div>';
         return;
@@ -504,11 +553,14 @@
           const providerBadge = (u.auth_provider || 'local') === 'google'
             ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-200">Google</span>'
             : '';
+          const userNoCell = isCurrentUserAdmin
+            ? `<td class="py-3 px-4 text-center font-mono text-slate-400">${u.user_no}</td>`
+            : '';
           const msgCell = isCurrentUserAdmin ? `<td class="py-3 px-3 text-center">${getMessageIconHtml(u)}</td>` : '';
 
           return `
             <tr class="hover:bg-blue-50/40 transition border-b border-slate-100">
-              <td class="py-3 px-4 text-center font-mono text-slate-400">${u.user_no}</td>
+              ${userNoCell}
               <td class="py-3 px-4 font-bold text-blue-600 hover:text-blue-800 underline underline-offset-4 cursor-pointer" onclick="openEditUserModal('${u.user_id}')">
                 <span class="inline-flex items-center gap-1"><svg class="w-3 h-3 opacity-70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>${u.user_id}</span>${providerBadge}
               </td>
@@ -517,8 +569,12 @@
               <td class="py-3 px-4 text-slate-500 text-[11px]">${u.email || '-'}</td>
               <td class="py-3 px-3 text-center">${roleBadge}</td>
               <td class="py-3 px-3 text-center">${statusBadge}</td>
-              <td class="py-3 px-3 text-center font-mono font-bold text-blue-600">${u.account_count || 0}개</td>
-              <td class="py-3 px-4 text-right font-mono font-semibold text-slate-800">₩${Number(u.cash_total || 0).toLocaleString()}</td>
+              <td class="py-3 px-3 text-center">
+                <button type="button" onclick="openAccountModal('${u.user_id}')" title="클릭하여 개설 계좌 관리"
+                        class="inline-flex items-center gap-1 font-mono font-bold text-blue-600 hover:text-blue-800 underline underline-offset-4 cursor-pointer transition">
+                  <span>${u.account_count || 0}개</span>
+                </button>
+              </td>
               <td class="py-3 px-4 text-right font-mono text-slate-400 text-[11px]">${u.created_at || '-'}</td>
             </tr>
           `;
@@ -557,8 +613,10 @@
               </div>
               <div class="text-[11px] text-slate-500 mb-1">이메일: ${u.email || '-'}</div>
               <div class="flex justify-between items-center text-[11px] text-slate-500 my-1">
-                <span>보유 계좌: <b class="text-blue-600">${u.account_count || 0}개</b></span>
-                <span class="font-mono">예수금 ₩${Number(u.cash_total || 0).toLocaleString()}</span>
+                <button type="button" onclick="openAccountModal('${u.user_id}')" class="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600 transition cursor-pointer">
+                  <span>보유 계좌:</span>
+                  <b class="text-blue-600 underline underline-offset-2">${u.account_count || 0}개</b>
+                </button>
               </div>
               <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-50 flex justify-between">
                 <span>가입일: ${u.created_at || '-'}</span>
@@ -1012,6 +1070,207 @@
       }
     }
 
+    async function openAccountModal(userId) {
+      if (!userId) return;
+      const modal = document.getElementById('accountManageModal');
+      const titleEl = document.getElementById('accountModalTitle');
+      const targetInput = document.getElementById('accountModalTargetUserId');
+      const errBox = document.getElementById('accountModalError');
+      const succBox = document.getElementById('accountModalSuccess');
+
+      if (titleEl) titleEl.textContent = `[${userId}] 개설 계좌 관리`;
+      if (targetInput) targetInput.value = userId;
+      if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+
+      if (modal) modal.classList.remove('hidden');
+      await loadUserAccounts(userId);
+    }
+
+    function closeAccountModal() {
+      const modal = document.getElementById('accountManageModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function showAccountModalMessage(type, message) {
+      const errBox = document.getElementById('accountModalError');
+      const succBox = document.getElementById('accountModalSuccess');
+      if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+      if (type === 'error' && errBox) {
+        errBox.textContent = message;
+        errBox.classList.remove('hidden');
+      } else if (type === 'success' && succBox) {
+        succBox.textContent = message;
+        succBox.classList.remove('hidden');
+      }
+    }
+
+    async function loadUserAccounts(userId) {
+      const container = document.getElementById('accountListContainer');
+      if (!container) return;
+      container.innerHTML = '<div class="py-8 text-center text-slate-400">계좌 목록을 불러오는 중입니다...</div>';
+
+      try {
+        const res = await fetch(`/api/accounts?user_id=${encodeURIComponent(userId)}`);
+        if (res.status === 401) {
+          alert('로그인이 필요합니다.');
+          window.location.href = '../login.html';
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '계좌 목록을 불러오지 못했습니다.');
+        }
+
+        const accounts = data.accounts || [];
+        cachedModalAccounts = accounts;
+
+        if (accounts.length === 0) {
+          container.innerHTML = '<div class="py-8 text-center text-slate-400 bg-slate-50/70 rounded-xl border border-slate-100">개설된 계좌가 없습니다.</div>';
+          return;
+        }
+
+        container.innerHTML = accounts.map((acc, idx) => {
+          const safeId = escapeHtml(acc.account_id);
+          const safeName = escapeHtml(acc.account_name || '');
+          const safeBroker = escapeHtml(acc.broker || '');
+          const safeType = escapeHtml(acc.account_type || '');
+          const currencyBadge = acc.currency === 'USD'
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-600 border border-indigo-200">USD</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">KRW</span>';
+
+          return `
+            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/40 space-y-2" data-account-row="${idx}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${safeBroker}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white text-slate-600 border border-slate-200">${safeType}</span>
+                  ${currencyBadge}
+                </div>
+                <span class="font-mono text-[10px] text-slate-400 truncate max-w-[140px]" title="${safeId}">${safeId}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input type="text"
+                       id="accNameInput_${idx}"
+                       value="${safeName}"
+                       maxlength="60"
+                       placeholder="계좌명 입력"
+                       onkeydown="if (event.key === 'Enter') { event.preventDefault(); handleSaveAccountName(${idx}); }"
+                       class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                <button type="button"
+                        id="btnSaveAcc_${idx}"
+                        onclick="handleSaveAccountName(${idx})"
+                        class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition active:scale-95 whitespace-nowrap text-[11px]">
+                  저장
+                </button>
+                <button type="button"
+                        id="btnDeleteAcc_${idx}"
+                        onclick="handleDeleteAccount(${idx})"
+                        class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-lg border border-rose-200 transition active:scale-95 whitespace-nowrap text-[11px]">
+                  삭제
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        container.innerHTML = `<div class="py-6 text-center text-red-500">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function handleSaveAccountName(index) {
+      const acc = cachedModalAccounts[index];
+      const targetUserId = document.getElementById('accountModalTargetUserId')?.value || '';
+      const inputEl = document.getElementById(`accNameInput_${index}`);
+      const btnSave = document.getElementById(`btnSaveAcc_${index}`);
+      if (!acc || !inputEl) return;
+
+      const newName = inputEl.value.trim();
+      if (!newName) {
+        showAccountModalMessage('error', '계좌명을 입력해 주세요.');
+        inputEl.focus();
+        return;
+      }
+      if (newName === acc.account_name) {
+        showAccountModalMessage('success', '변경된 내용이 없습니다.');
+        return;
+      }
+
+      if (btnSave) {
+        btnSave.disabled = true;
+        btnSave.textContent = '저장중...';
+      }
+
+      try {
+        const res = await fetch('/api/accounts', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            account_id: acc.account_id,
+            account_name: newName,
+            user_id: targetUserId
+          })
+        });
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+          throw new Error(result.error || '계좌명 수정에 실패했습니다.');
+        }
+
+        showAccountModalMessage('success', result.message || '계좌명이 수정되었습니다.');
+        await loadUserAccounts(targetUserId);
+        await loadAdminData();
+      } catch (err) {
+        showAccountModalMessage('error', err.message);
+      } finally {
+        if (btnSave) {
+          btnSave.disabled = false;
+          btnSave.textContent = '저장';
+        }
+      }
+    }
+
+    async function handleDeleteAccount(index) {
+      const acc = cachedModalAccounts[index];
+      const targetUserId = document.getElementById('accountModalTargetUserId')?.value || '';
+      const btnDelete = document.getElementById(`btnDeleteAcc_${index}`);
+      if (!acc) return;
+
+      const confirmMsg =
+        `정말 [${acc.account_name}] 계좌를 삭제하시겠습니까?\n\n` +
+        `⚠️ 주의: 계좌를 삭제하면 해당 계좌에 등록된 모든 계좌 관련 데이터(보유 종목, 거래 기록, 리밸런싱 설정, 일별 스냅샷)가 영구적으로 사라지며 복구할 수 없습니다.`;
+      if (!confirm(confirmMsg)) {
+        return;
+      }
+
+      if (btnDelete) {
+        btnDelete.disabled = true;
+        btnDelete.textContent = '삭제중...';
+      }
+
+      try {
+        const query = `account_id=${encodeURIComponent(acc.account_id)}&user_id=${encodeURIComponent(targetUserId)}`;
+        const res = await fetch(`/api/accounts?${query}`, {
+          method: 'DELETE'
+        });
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+          throw new Error(result.error || '계좌 삭제에 실패했습니다.');
+        }
+
+        showAccountModalMessage('success', result.message || '계좌가 삭제되었습니다.');
+        await loadUserAccounts(targetUserId);
+        await loadAdminData();
+      } catch (err) {
+        showAccountModalMessage('error', err.message);
+      } finally {
+        if (btnDelete) {
+          btnDelete.disabled = false;
+          btnDelete.textContent = '삭제';
+        }
+      }
+    }
+
     document.addEventListener('click', (e) => {
       const modal = document.getElementById('editUserModal');
       if (modal && !modal.classList.contains('hidden') && e.target === modal) {
@@ -1020,6 +1279,18 @@
       const inboxModal = document.getElementById('messageInboxModal');
       if (inboxModal && !inboxModal.classList.contains('hidden') && e.target === inboxModal) {
         closeMessageModal();
+      }
+      const accountModal = document.getElementById('accountManageModal');
+      if (accountModal && !accountModal.classList.contains('hidden') && e.target === accountModal) {
+        closeAccountModal();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeEditUserModal();
+        closeMessageModal();
+        closeAccountModal();
       }
     });
 

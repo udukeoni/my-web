@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS users (
     is_locked INTEGER DEFAULT 0,              -- 계정 잠금 여부 (0: 정상, 1: 잠금)
     locked_at TEXT,                           -- 계정 잠금 시각 (KST: YYYY-MM-DD HH:mm:ss)
     must_change_password INTEGER DEFAULT 0,   -- 임시 비밀번호 변경 필요 여부 (0: 불필요, 1: 변경필요)
+    terms_agreed INTEGER DEFAULT 0,           -- 이용약관·개인정보 처리방침 동의 여부 (0: 미기록/미동의, 1: 동의)
+    terms_agreed_at TEXT,                     -- 약관 동의 시각 (KST: YYYY-MM-DD HH:mm:ss)
+    terms_version TEXT,                       -- 동의한 정책 버전 (예: '2026-12-05')
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
 

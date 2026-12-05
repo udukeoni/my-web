@@ -23,6 +23,16 @@ export async function onRequestPost(context) {
         const password = body.password;
         const nickname = body.nickname;
         const email = String(body.email || '').trim().toLowerCase();
+        const termsAgreed = body.terms_agreed === true;
+        const termsVersion = String(body.terms_version || '2026-12-05').trim().slice(0, 32) || '2026-12-05';
+
+        // 0. 이용약관 및 개인정보 처리방침 동의 필수 검증
+        if (!termsAgreed) {
+            return jsonResponse({
+                success: false,
+                error: '이용약관 및 개인정보 처리방침에 동의해 주세요.'
+            }, 400);
+        }
 
         // 1. 유효성 검사 (아이디: 영문/숫자 4~16자리)
         const idRegex = /^[a-zA-Z0-9]{4,16}$/;
@@ -99,26 +109,52 @@ export async function onRequestPost(context) {
         // 4. 비밀번호 SHA-256 해싱 (한글 입력 시 표준 영문 키 변환 후 해싱)
         const hashedPassword = await hashPassword(normalizedPassword);
 
-        // 5. D1 users 테이블에 신규 로컬 일반 회원(USER) 등록 (KST 타임스탬프 준수)
+        // 5. D1 users 테이블에 신규 로컬 일반 회원(USER) 등록 (KST 타임스탬프 및 약관 동의 기록 준수)
         const accountStatus = isPreVerified ? 'ACTIVE' : 'PENDING';
         const emailVerifiedFlag = isPreVerified ? 1 : 0;
 
-        await db.prepare(`
-            INSERT INTO users (
-                user_id, password_hash, nickname, email, email_verified,
-                auth_provider, role, status, failed_attempts, is_locked,
-                locked_at, must_change_password, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, 'local', 'USER', ?, 0, 0, NULL, 0, ?)
-        `).bind(
-            user_id,
-            hashedPassword,
-            userNickname,
-            email,
-            emailVerifiedFlag,
-            accountStatus,
-            nowKst
-        ).run();
+        try {
+            await db.prepare(`
+                INSERT INTO users (
+                    user_id, password_hash, nickname, email, email_verified,
+                    auth_provider, role, status, failed_attempts, is_locked,
+                    locked_at, must_change_password, terms_agreed, terms_agreed_at,
+                    terms_version, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'local', 'USER', ?, 0, 0, NULL, 0, 1, ?, ?, ?)
+            `).bind(
+                user_id,
+                hashedPassword,
+                userNickname,
+                email,
+                emailVerifiedFlag,
+                accountStatus,
+                nowKst,
+                termsVersion,
+                nowKst
+            ).run();
+        } catch (insertErr) {
+            // 마이그레이션(sql/migrate_terms_consent.sql) 적용 전 환경 호환 폴백
+            if (!String(insertErr.message || '').toLowerCase().includes('no such column')) {
+                throw insertErr;
+            }
+            await db.prepare(`
+                INSERT INTO users (
+                    user_id, password_hash, nickname, email, email_verified,
+                    auth_provider, role, status, failed_attempts, is_locked,
+                    locked_at, must_change_password, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'local', 'USER', ?, 0, 0, NULL, 0, ?)
+            `).bind(
+                user_id,
+                hashedPassword,
+                userNickname,
+                email,
+                emailVerifiedFlag,
+                accountStatus,
+                nowKst
+            ).run();
+        }
 
         return jsonResponse({
             success: true,

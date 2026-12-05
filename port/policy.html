@@ -1,0 +1,415 @@
+<!-- port/policy.html -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>이용약관 · 개인정보 처리방침 · 면책 - sleepingant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      font-family: 'Pretendard', sans-serif;
+      background-color: #f8fafc;
+    }
+    .policy-section {
+      scroll-margin-top: 88px;
+    }
+    .anchor-pill.is-active {
+      background-color: #2563eb;
+      color: #ffffff;
+      border-color: #2563eb;
+      box-shadow: 0 2px 6px -1px rgb(37 99 235 / 0.25);
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- 상단 고정 헤더 -->
+  <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-40">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center text-xs font-black shadow-sm shrink-0">
+          SA
+        </span>
+        <div class="min-w-0">
+          <h1 class="font-extrabold text-sm sm:text-base text-slate-900 truncate tracking-tight">
+            sleepingant 통합 정책
+          </h1>
+          <p class="text-[11px] text-slate-500 truncate">이용약관 · 개인정보 처리방침 · 투자 및 시세 면책</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1.5 text-xs font-semibold shrink-0">
+        <a href="../index.html"
+           class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-slate-100 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-gauge-high text-[11px]"></i>
+          <span class="hidden sm:inline">공포탐욕지수</span>
+        </a>
+        <a href="portfolio.html"
+           class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-chart-pie text-[11px]"></i>
+          <span>포트폴리오</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+    <!-- 시행일 & 메타 배너 -->
+    <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+            <i class="fa-solid fa-shield-halved text-[10px]"></i>
+            sleepingant 자산 관리 시스템
+          </span>
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+            시행일 · 최종 개정일: 2026-12-05
+          </span>
+        </div>
+        <span class="text-[11px] font-mono text-slate-400">Policy v2026.12.05</span>
+      </div>
+
+      <div>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+          이용약관 · 개인정보 처리방침 · 면책 고지
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
+          <strong>sleepingant</strong>(이하 "서비스")는 개인의 계좌별 잔고·거래·예수금·리밸런싱·자산 추이 및 시장 공포탐욕지수를
+          한곳에서 정리·분석할 수 있도록 돕는 웹 도구입니다. 회원가입 및 서비스 이용 전 아래 핵심 내용을 꼭 확인해 주세요.
+        </p>
+      </div>
+
+      <!-- 한눈에 보는 상단 요약 박스 -->
+      <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-4 space-y-2.5">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+          <i class="fa-solid fa-circle-info text-blue-600"></i>
+          <span>한눈에 보는 핵심 요약</span>
+        </div>
+        <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-600 leading-relaxed">
+          <li class="bg-white rounded-lg p-3 border border-slate-100 flex items-start gap-2">
+            <span class="text-amber-500 mt-0.5 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span>
+            <span><strong>투자 자문 아님:</strong> 개인 자산 기록·분석 도구이며 투자 권유나 매매 중개를 하지 않습니다. 모든 투자 손익 책임은 이용자 본인에게 있습니다.</span>
+          </li>
+          <li class="bg-white rounded-lg p-3 border border-slate-100 flex items-start gap-2">
+            <span class="text-blue-500 mt-0.5 shrink-0"><i class="fa-solid fa-clock-rotate-left"></i></span>
+            <span><strong>시세·환율 참고용:</strong> 주가·환율·공포탐욕지수는 지연·캐싱·반올림·누락이 발생할 수 있으며 실제 증권사 체결가와 다를 수 있습니다.</span>
+          </li>
+          <li class="bg-white rounded-lg p-3 border border-slate-100 flex items-start gap-2">
+            <span class="text-emerald-600 mt-0.5 shrink-0"><i class="fa-solid fa-user-shield"></i></span>
+            <span><strong>최소 정보 수집:</strong> 실명·주민등록번호·전화번호·생년월일은 수집하지 않으며, 이메일은 가입 인증 및 계정 보안 목적으로만 사용합니다.</span>
+          </li>
+          <li class="bg-white rounded-lg p-3 border border-slate-100 flex items-start gap-2">
+            <span class="text-indigo-600 mt-0.5 shrink-0"><i class="fa-solid fa-lock"></i></span>
+            <span><strong>계정 보호 정책:</strong> 비밀번호 해시 저장, 3회 오류 후 4회차 자동 잠금·임시비번 변경 절차, 테스트 2계정 한정 Google OAuth 정책을 적용합니다.</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- 빠른 앵커 이동 버튼 -->
+      <nav aria-label="정책 섹션 바로가기" class="flex flex-wrap gap-1.5 pt-1">
+        <a href="#service" data-anchor="service" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          1. 서비스 성격
+        </a>
+        <a href="#quote-disclaimer" data-anchor="quote-disclaimer" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          2. 투자·시세 면책
+        </a>
+        <a href="#privacy" data-anchor="privacy" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          3. 개인정보 처리방침
+        </a>
+        <a href="#terms" data-anchor="terms" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          4. 이용약관
+        </a>
+        <a href="#community" data-anchor="community" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          5. 커뮤니티·쪽지
+        </a>
+        <a href="#contact" data-anchor="contact" class="anchor-pill px-3 py-1.5 rounded-full text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 transition">
+          6. 문의 안내
+        </a>
+      </nav>
+    </section>
+
+    <!-- 1. 서비스 성격 (#service) -->
+    <article id="service" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-xs font-bold">1</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">서비스의 성격 및 제공 범위</h3>
+      </div>
+      <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
+        <p>
+          <strong>sleepingant</strong>는 이용자가 직접 입력하거나 관리하는 계좌별 보유 종목, 잔고, 매수·매도·배당·분배금·이자·입출금 거래내역,
+          예수금, 리밸런싱 목표 비중, 일별 자산 스냅샷 및 시장 공포탐욕지수(S&amp;P 500 · 가상자산) 등을 시각적으로 정리하고 기록·분석할 수 있도록 돕는
+          <strong>개인 자산 기록·분석 웹 도구</strong>입니다.
+        </p>
+        <ul class="list-disc pl-5 space-y-1.5">
+          <li>본 서비스는 「자본시장과 금융투자업에 관한 법률」상 <strong>투자자문업, 유사투자자문업, 투자일임업, 금융투자중개업이 아닙니다.</strong></li>
+          <li>특정 주식·ETF·가상자산 등 금융투자상품의 매수, 매도, 보유를 추천하거나 권유하지 않으며, 어떠한 수익률이나 원금 보장을 약속하지 않습니다.</li>
+          <li>화면에 표시되는 리밸런싱 계산, 수익률, 배당 통계, 공포탐욕지수 등은 이용자의 자기 기록을 보조하기 위한 단순 참고 자료일 뿐이며, <strong>모든 투자 판단과 그에 따른 손익·세무 결과에 대한 책임은 전적으로 이용자 본인에게 있습니다.</strong></li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- 2. 투자 및 시세·환율·지수 면책 (#quote-disclaimer) -->
+    <article id="quote-disclaimer" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-xs font-bold">2</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">시세 · 환율 · 지수 데이터 면책</h3>
+      </div>
+
+      <div class="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-900 leading-relaxed">
+        <strong>중요 안내:</strong> 서비스에 표시되는 국내·해외 주식 시세, 원/달러(USD/KRW) 환율, 시장 공포탐욕지수 및 평가손익 수치는
+        <strong>실시간 공식 거래소 시세나 증권사 공식 잔고를 대체하지 않습니다.</strong>
+      </div>
+
+      <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
+        <ul class="list-disc pl-5 space-y-1.5">
+          <li><strong>지연 및 캐싱:</strong> 외부 시세·환율·지수 API 연동 및 서버 캐싱 정책에 따라 실제 시장가 대비 수 분 이상 지연되거나 직전 동기화 시점의 값이 표시될 수 있습니다.</li>
+          <li><strong>오차·반올림·누락 가능성:</strong> 통화 환산(USD↔KRW), 소수점 반올림, 배당락·액면분할·티커 변경, 거래 수수료 및 제세금 반영 방식, 또는 외부 데이터 제공처의 장애로 인해 실제 증권사 평가금액과 차이가 발생하거나 일부 데이터가 누락될 수 있습니다.</li>
+          <li><strong>일별 스냅샷 및 OCR 입력:</strong> 자동·수동 기록된 일별 스냅샷과 이미지 텍스트 인식(OCR) 보조 기능의 결과는 오인식·누락 가능성이 있으므로, 이용자가 반드시 직접 검수하고 수정해야 합니다.</li>
+          <li><strong>책임 제한:</strong> 실제 매매 주문, 세금 신고, 금융 의사결정 시에는 반드시 이용 중인 증권사·은행·공식 거래소의 확정 데이터를 기준으로 확인하시기 바랍니다. 시세·환율·지수 오차나 서비스 장애로 발생한 직·간접적 투자 손실에 대해 운영자는 법적 책임을 지지 않습니다.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- 3. 개인정보 처리방침 (#privacy) -->
+    <article id="privacy" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">3</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">개인정보 처리방침</h3>
+      </div>
+
+      <div class="text-xs sm:text-sm text-slate-600 space-y-4 leading-relaxed">
+        <div class="space-y-1.5">
+          <h4 class="font-bold text-slate-800 text-sm">3-1. 최소 수집 원칙 (과도한 식별정보 미수집)</h4>
+          <p>
+            sleepingant는 서비스 제공에 꼭 필요한 최소한의 계정 정보만 처리합니다.
+            <strong>실명, 주민등록번호, 전화번호, 생년월일, 자택 주소, 실제 증권계좌번호·공인인증서·HTS 비밀번호 등 과도한 개인식별정보나 금융 보안정보를 요구하거나 수집하지 않습니다.</strong>
+          </p>
+        </div>
+
+        <div class="space-y-1.5">
+          <h4 class="font-bold text-slate-800 text-sm">3-2. 수집·처리하는 항목 및 이용 목적</h4>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 whitespace-nowrap">구분</th>
+                  <th class="py-2.5 px-3">처리 항목</th>
+                  <th class="py-2.5 px-3">처리 목적</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-slate-600">
+                <tr>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">일반 회원가입 (ID/PW)</td>
+                  <td class="py-2.5 px-3">아이디, 비밀번호(SHA-256 단방향 해시), 닉네임(선택), 이메일 주소, 약관 동의 여부·일시·버전</td>
+                  <td class="py-2.5 px-3">회원 식별, 계정별 포트폴리오 데이터 격리, <strong>회원가입 5자리 이메일 본인 인증 및 계정 보안(잠금 해제·임시 비밀번호 발급)</strong></td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">Google OAuth (테스트 2계정 한정)</td>
+                  <td class="py-2.5 px-3">Google 고유 식별자(<code>sub</code>), 인증된 이메일 주소, 인증 방식(<code>auth_provider</code>)</td>
+                  <td class="py-2.5 px-3">사전 등록·허용된 테스트 2계정(<code>antmaster84</code>, <code>workerant01</code>)의 기존 계정 연동 및 로그인 인증 (일반 회원의 Google 신규 자동 가입은 제한)</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">로그인 감사 로그 (<code>login_logs</code>)</td>
+                  <td class="py-2.5 px-3">사용자 ID(또는 시도 식별자), 접속 IP, 브라우저/기기 정보(User-Agent), 성공/실패 여부, 시도 시각(KST)</td>
+                  <td class="py-2.5 px-3">무단 접근·무차별 대입 시도 탐지, 계정 보안 감사 및 오류 대응</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">잠금 해제 요청 (<code>admin_messages</code>)</td>
+                  <td class="py-2.5 px-3">사용자 ID, 요청 유형·제목·내용, 확인·처리 상태, 작성 시각(KST)</td>
+                  <td class="py-2.5 px-3">계정 잠금 해제 확인, 임시 비밀번호 발급 및 관리자 지원 처리</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">자산 기록 데이터</td>
+                  <td class="py-2.5 px-3">이용자가 직접 등록한 계좌 별칭, 종목, 거래내역, 목표 비중, 일별 스냅샷</td>
+                  <td class="py-2.5 px-3">이용자 본인 전용 자산 대시보드 및 추이 분석 기능 제공</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            * 회원가입 시 수집하는 이메일 주소는 광고·마케팅 발송에 일절 사용하지 않으며, <strong>회원가입 본인 인증 및 계정 보안 안내 목적</strong>으로만 처리합니다.
+          </p>
+        </div>
+
+        <div class="space-y-1.5">
+          <h4 class="font-bold text-slate-800 text-sm">3-3. 비밀번호 보호, 계정 잠금 및 임시 비밀번호 보안 절차</h4>
+          <ul class="list-disc pl-5 space-y-1">
+            <li><strong>비밀번호 단방향 해시 저장:</strong> 이용자의 비밀번호 및 발급되는 임시 비밀번호는 평문으로 저장하지 않고 단방향 암호화 해시(SHA-256)로 변환하여 저장합니다.</li>
+            <li><strong>3회 오류 후 4회차 자동 잠금:</strong> 비밀번호가 3회 연속 틀린 뒤 4회차 로그인 시도에서도 일치하지 않으면 계정이 자동 잠금(<code>is_locked = 1</code>, <code>LOCKED</code>)되며, 관리자에게 잠금해제 요청 쪽지(<code>UNLOCK_REQUEST</code>)가 자동 전달됩니다.</li>
+            <li><strong>임시 비밀번호 변경 의무(<code>must_change_password</code>):</strong> 관리자가 잠금을 해제하며 이메일로 임시 비밀번호를 발송한 경우, 해당 임시 비밀번호로 로그인 직후 반드시 본인만 아는 새 비밀번호로 변경해야 포트폴리오를 정상 이용할 수 있습니다.</li>
+            <li><strong>세션 쿠키:</strong> 로그인 유지용 세션 쿠키(<code>auth_token</code>)는 <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code> 속성으로 발급되며 유효기간(1시간) 만료 또는 로그아웃 시 삭제됩니다.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-1.5">
+          <h4 class="font-bold text-slate-800 text-sm">3-4. 보관·파기 및 국외 처리(클라우드 인프라) 안내</h4>
+          <ul class="list-disc pl-5 space-y-1">
+            <li><strong>인프라 및 국외 처리:</strong> 본 서비스는 <strong>Cloudflare Pages, Cloudflare Functions 및 Cloudflare D1(<code>portfolio-db</code>)</strong> 글로벌 엣지 인프라에서 구동되며, 이메일 인증·임시 비밀번호 발송을 위해 외부 메일 중계 서비스(Webhook / Resend 등)를 경유할 수 있습니다. 이에 따라 데이터가 대한민국 외 해외 리전 서버에서 처리·보관될 수 있습니다.</li>
+            <li><strong>보관 기간 및 파기:</strong> 회원 정보 및 자산 기록은 회원 탈퇴(삭제) 시 또는 처리 목적 달성 시 지체 없이 D1 데이터베이스에서 영구 삭제합니다. 회원가입 5자리 이메일 인증 코드는 발급 시점부터 10분간 유효하며 만료 시 효력이 상실됩니다.</li>
+            <li><strong>이용자 권리:</strong> 이용자는 로그인 후 회원 정보 관리 또는 관리자 문의를 통해 본인의 닉네임·이메일·계좌 정보를 수정하거나 계정 및 연관 데이터 전체 삭제를 요청할 수 있습니다.</li>
+          </ul>
+        </div>
+
+        <div class="rounded-xl bg-rose-50/70 border border-rose-200 p-3.5 text-xs text-rose-900 leading-relaxed">
+          <strong>만 14세 미만 아동 이용 제한:</strong> sleepingant는 만 14세 미만 아동의 회원가입 및 개인정보 수집을 허용하지 않습니다.
+          만 14세 미만 아동이 가입한 사실이 확인되는 경우 해당 계정은 사전 통지 없이 이용 제한 또는 영구 삭제될 수 있습니다.
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. 이용약관 (#terms) -->
+    <article id="terms" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center text-xs font-bold">4</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">이용약관</h3>
+      </div>
+      <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
+        <ol class="list-decimal pl-5 space-y-2">
+          <li>
+            <strong>약관의 효력 및 변경:</strong> 본 약관은 회원가입 시 동의 절차를 거치거나 서비스를 이용함으로써 효력이 발생합니다. 운영자는 관련 법령을 위반하지 않는 범위에서 약관을 개정할 수 있으며, 개정 시 본 페이지 상단의 시행일·최종 개정일을 갱신하여 공지합니다.
+          </li>
+          <li>
+            <strong>계정 관리 책임:</strong> 아이디와 비밀번호 관리 책임은 이용자 본인에게 있으며, 계정을 타인에게 양도·대여·공유해서는 안 됩니다. 테스트 2계정(<code>antmaster84</code>, <code>workerant01</code>) 외 일반 회원은 아이디/비밀번호 및 이메일 인증 방식으로 가입·로그인합니다.
+          </li>
+          <li>
+            <strong>금지 행위:</strong> 이용자는 다음 행위를 해서는 안 되며, 위반 시 계정 정지(<code>BLOCKED</code>) 또는 삭제 조치를 받을 수 있습니다.
+            <ul class="list-disc pl-5 mt-1 space-y-1 text-slate-500">
+              <li>타인의 계정에 무단 접근하거나 비밀번호 무차별 대입, 취약점 악용, 비정상적 자동화 요청으로 서버에 과부하를 유발하는 행위</li>
+              <li>타인의 이메일을 도용하여 허위 가입하거나 스팸성 인증 요청을 반복하는 행위</li>
+              <li>서비스를 이용하여 불법 투자 리딩, 사기, 법령 위반 행위를 수행하는 행위</li>
+            </ul>
+          </li>
+          <li>
+            <strong>서비스의 변경·중단 및 데이터 백업:</strong> 본 서비스는 개인·소규모 운영 웹 도구로서, 시스템 점검, 외부 API 정책 변경, 클라우드 장애, 운영상 필요에 따라 기능의 전부 또는 일부가 예고 없이 변경되거나 일시·영구 중단될 수 있습니다. 중요한 거래 기록은 이용자께서도 별도로 보관·백업하시기 바랍니다.
+          </li>
+          <li>
+            <strong>준거법:</strong> 본 약관 및 서비스 이용과 관련한 사항은 대한민국 법령을 준거법으로 합니다.
+          </li>
+        </ol>
+      </div>
+    </article>
+
+    <!-- 5. 커뮤니티 · 쪽지 운영 기준 (#community) -->
+    <article id="community" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs font-bold">5</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">커뮤니티 · 쪽지 운영 기준</h3>
+      </div>
+      <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
+        <p>
+          현재 sleepingant는 공개 게시판 대신 계정 보안 및 운영 지원을 위한 <strong>관리자 쪽지함(잠금 해제 요청 등)</strong>을 중심으로 운영되고 있으며,
+          향후 커뮤니티 또는 소통 기능이 추가되는 경우에도 아래 운영 기준을 동일하게 적용합니다.
+        </p>
+        <ul class="list-disc pl-5 space-y-1.5">
+          <li><strong>정상 이용 범위:</strong> 계정 잠금 해제 요청, 서비스 오류 제보, 데이터·개인정보 관련 문의 등 정당한 이용 목적에 한해 쪽지 기능을 사용할 수 있습니다.</li>
+          <li><strong>제한 대상 행위:</strong> 욕설·비방·허위사실 유포, 반복적인 도배성 잠금 해제 요청, 종목 추천·유료 리딩방 홍보·금전 요구·스팸 링크 전송 등은 엄격히 금지됩니다.</li>
+          <li><strong>조치 사항:</strong> 운영 기준을 위반한 메시지나 계정은 사전 통지 없이 삭제되거나 이용 정지(<code>BLOCKED</code>) 처리될 수 있습니다.</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- 6. 문의 안내 (#contact) -->
+    <article id="contact" class="policy-section bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-3">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+        <span class="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center text-xs font-bold">6</span>
+        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">문의 및 권리 행사 안내</h3>
+      </div>
+      <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
+        <p>
+          계정 잠금 해제, 개인정보 열람·정정·삭제(회원 탈퇴), 정책 관련 문의 또는 서비스 오류 제보는 아래 경로를 통해 접수하실 수 있습니다.
+        </p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
+            <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <i class="fa-solid fa-envelope-open-text text-blue-600"></i>
+              <span>계정 잠금 해제 · 일반 문의</span>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              비밀번호 4회차 오류로 계정이 잠긴 경우, 로그인 화면의 <strong>관리자에게 잠금해제 재요청하기</strong> 버튼을 통해 관리자 쪽지로 즉시 접수할 수 있습니다.
+            </p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
+            <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <i class="fa-solid fa-user-gear text-emerald-600"></i>
+              <span>개인정보 및 데이터 관리</span>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              로그인 후 <strong>포트폴리오 &gt; 사용자관리</strong> 화면에서 본인 정보를 확인·수정하거나, 가입 시 인증한 이메일을 기준으로 관리자에게 계정 삭제를 요청할 수 있습니다.
+            </p>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-400 pt-1">
+          * 본 서비스는 개인 운영 프로젝트로 접수된 문의는 확인 후 순차적으로 답변·처리됩니다.
+        </p>
+      </div>
+    </article>
+
+    <!-- 하단 푸터 -->
+    <footer class="pt-2 pb-6 text-center text-[11px] text-slate-400 space-y-2">
+      <div class="flex flex-wrap items-center justify-center gap-2 text-slate-500 font-medium">
+        <a href="../index.html" class="hover:text-blue-600 transition">공포탐욕지수</a>
+        <span class="text-slate-300">·</span>
+        <a href="portfolio.html" class="hover:text-blue-600 transition">포트폴리오</a>
+        <span class="text-slate-300">·</span>
+        <a href="#top" onclick="window.scrollTo({ top: 0, behavior: 'smooth' }); return false;" class="hover:text-blue-600 transition">맨 위로</a>
+      </div>
+      <p>sleepingant 자산 관리 시스템 · 최종 개정일 2026-12-05</p>
+    </footer>
+
+  </main>
+
+  <script>
+    (function initPolicyPage() {
+      const pills = Array.from(document.querySelectorAll('.anchor-pill[data-anchor]'));
+      const sections = pills
+        .map(pill => document.getElementById(pill.dataset.anchor))
+        .filter(Boolean);
+
+      function setActiveAnchor(id) {
+        pills.forEach(pill => {
+          const isMatch = pill.dataset.anchor === id;
+          pill.classList.toggle('is-active', isMatch);
+        });
+      }
+
+      function syncFromHash() {
+        const hashId = (window.location.hash || '').replace(/^#/, '');
+        if (hashId && document.getElementById(hashId)) {
+          setActiveAnchor(hashId);
+          return;
+        }
+        if (sections.length > 0) {
+          setActiveAnchor(sections[0].id);
+        }
+      }
+
+      if ('IntersectionObserver' in window && sections.length > 0) {
+        const observer = new IntersectionObserver((entries) => {
+          const visible = entries
+            .filter(entry => entry.isIntersecting)
+            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible.length > 0) {
+            setActiveAnchor(visible[0].target.id);
+          }
+        }, {
+          rootMargin: '-96px 0px -60% 0px',
+          threshold: 0.05
+        });
+
+        sections.forEach(sec => observer.observe(sec));
+      }
+
+      window.addEventListener('hashchange', syncFromHash);
+      document.addEventListener('DOMContentLoaded', syncFromHash);
+      syncFromHash();
+    })();
+  </script>
+</body>
+</html>

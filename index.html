@@ -91,6 +91,16 @@
         <span id="crypto-status" class="mt-2.5 text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-700">탐욕</span>
       </div>
     </div>
+
+    <!-- 하단 정책 안내 푸터 -->
+    <footer class="pt-4 pb-2 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+      <p>본 화면의 지수·시세 정보는 참고용이며 투자 판단과 손익 책임은 이용자 본인에게 있습니다.</p>
+      <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
+        <a href="port/policy.html" class="hover:text-blue-600 transition">이용약관 · 개인정보 · 면책</a>
+        <span class="text-slate-300">|</span>
+        <a href="port/policy.html#quote-disclaimer" class="hover:text-blue-600 transition">투자·시세 면책</a>
+      </div>
+    </footer>
   </div>
 
   <!-- 3. 로그인 / 회원가입 통합 모달 -->
@@ -189,6 +199,27 @@
             </button>
           </div>
           <p id="email-verify-status" class="hidden text-[11px] mt-1 font-medium leading-relaxed"></p>
+        </div>
+
+        <div id="reg-terms-box" class="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1 transition">
+          <div class="flex items-start gap-2">
+            <input type="checkbox" id="reg-terms-agree"
+                   class="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0">
+            <div class="text-[11px] text-slate-600 leading-relaxed">
+              <label for="reg-terms-agree" class="cursor-pointer select-none">
+                <span class="font-bold text-emerald-700">[필수]</span>
+              </label>
+              <a href="port/policy.html#terms" target="_blank" rel="noopener noreferrer"
+                 class="font-bold text-blue-600 hover:text-blue-700 underline underline-offset-2">이용약관</a>,
+              <a href="port/policy.html#privacy" target="_blank" rel="noopener noreferrer"
+                 class="font-bold text-blue-600 hover:text-blue-700 underline underline-offset-2">개인정보 처리방침</a>
+              및
+              <a href="port/policy.html#quote-disclaimer" target="_blank" rel="noopener noreferrer"
+                 class="font-bold text-blue-600 hover:text-blue-700 underline underline-offset-2">투자·시세 면책</a>
+              <label for="reg-terms-agree" class="cursor-pointer select-none">내용을 확인하고 동의합니다. (만 14세 이상)</label>
+            </div>
+          </div>
+          <p class="text-[10px] text-slate-400 pl-5">약관 링크는 새 탭에서 열리며 입력 중인 가입 정보는 유지됩니다.</p>
         </div>
 
         <div id="register-error" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md leading-relaxed"></div>
@@ -1017,6 +1048,8 @@
       const pwInput = document.getElementById('reg-pw');
       const nickInput = document.getElementById('reg-nickname');
       const emailInput = document.getElementById('reg-email');
+      const termsAgreeInput = document.getElementById('reg-terms-agree');
+      const termsBox = document.getElementById('reg-terms-box');
       const errBox = document.getElementById('register-error');
       const succBox = document.getElementById('register-success');
       const btnSubmit = document.getElementById('btn-register-submit');
@@ -1025,9 +1058,14 @@
       const password = syncConvertedPasswordInput(pwInput);
       const nickname = nickInput.value.trim();
       const email = (emailInput?.value || '').trim().toLowerCase();
+      const terms_agreed = Boolean(termsAgreeInput && termsAgreeInput.checked);
 
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
+      if (termsBox) {
+        termsBox.classList.remove('border-red-300', 'bg-red-50/40');
+        termsBox.classList.add('border-slate-200', 'bg-slate-50');
+      }
 
       if (!isEmailVerified || email !== verifiedEmailValue) {
         if (errBox) {
@@ -1035,6 +1073,19 @@
           errBox.classList.remove('hidden');
         }
         updateRegisterSubmitState();
+        return;
+      }
+
+      if (!terms_agreed) {
+        if (termsBox) {
+          termsBox.classList.remove('border-slate-200', 'bg-slate-50');
+          termsBox.classList.add('border-red-300', 'bg-red-50/40');
+        }
+        if (errBox) {
+          errBox.textContent = '이용약관 및 개인정보 처리방침에 동의해 주세요.';
+          errBox.classList.remove('hidden');
+        }
+        termsAgreeInput?.focus();
         return;
       }
 
@@ -1047,7 +1098,14 @@
         const res = await fetch('/api/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id, password, nickname, email })
+          body: JSON.stringify({
+            user_id,
+            password,
+            nickname,
+            email,
+            terms_agreed: true,
+            terms_version: '2026-12-05'
+          })
         });
         const result = await res.json();
 
@@ -1060,6 +1118,7 @@
           verifiedEmailValue = '';
           setEmailVerifyStatus('', true);
           document.getElementById('reg-email-code').value = '';
+          if (termsAgreeInput) termsAgreeInput.checked = false;
           setTimeout(() => {
             switchAuthTab('LOGIN');
             const loginId = document.getElementById('login-id');
@@ -1101,6 +1160,20 @@
         setEmailVerifyStatus('', false);
       }
       updateRegisterSubmitState();
+    });
+
+    document.getElementById('reg-terms-agree')?.addEventListener('change', (e) => {
+      const termsBox = document.getElementById('reg-terms-box');
+      const errBox = document.getElementById('register-error');
+      if (e.target && e.target.checked) {
+        if (termsBox) {
+          termsBox.classList.remove('border-red-300', 'bg-red-50/40');
+          termsBox.classList.add('border-slate-200', 'bg-slate-50');
+        }
+        if (errBox && errBox.textContent.includes('동의')) {
+          errBox.classList.add('hidden');
+        }
+      }
     });
 
     const syncContainer = document.getElementById('sync-container');

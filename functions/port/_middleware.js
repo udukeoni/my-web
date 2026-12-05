@@ -3,6 +3,14 @@
 
 export async function onRequest(context) {
     const { request, next } = context;
+    const url = new URL(request.url);
+    const pathname = url.pathname.replace(/\/+$/, '');
+
+    // 이용약관 · 개인정보 · 면책 페이지는 비로그인(회원가입 전) 사용자도 열람 가능하도록 공개 허용
+    if (pathname === '/port/policy.html' || pathname === '/port/policy') {
+        return await next();
+    }
+
     const cookieHeader = request.headers.get('Cookie') || '';
 
     // 브라우저 쿠키에서 auth_token 추출

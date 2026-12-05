@@ -1,20 +1,35 @@
 // functions/api/snapshot-daily.js
+import { DEFAULT_FALLBACK_USD_KRW, getUsdKrwRate } from '../_utils/quotes.js';
+import { normalizeAccountType, getKstDateParts, computeAccountValuation } from '../_utils/valuation.js';
+
 export async function onRequestPost(context) {
     const { env } = context;
 
     try {
         const db = env.DB;
-
-        const now = new Date();
-        const kstTime = new Date(now.getTime() + (9 * 60 * 60 * 1000));
-        const dateStr = kstTime.toISOString().split('T')[0];
-        
-        const pad = (n) => String(n).padStart(2, '0');
-        const kstDateTimeStr = `${kstTime.getFullYear()}-${pad(kstTime.getMonth() + 1)}-${pad(kstTime.getDate())} ${pad(kstTime.getHours())}:${pad(kstTime.getMinutes())}:${pad(kstTime.getSeconds())}`;
+        const { dateStr, dateTimeStr: kstDateTimeStr } = getKstDateParts();
 
         // 1. 등록된 모든 계좌 목록 및 소유주(user_id) 조회
         const accountsResult = await db.prepare("SELECT account_id, account_type, cash_balance, user_id FROM accounts").all();
-        const accounts = accountsResult.results || [];
+        const accounts = (accountsResult.results || []).map(acc => {
+            const normalizedType = normalizeAccountType(acc.account_type);
+            return {
+                ...acc,
+                account_type: normalizedType,
+                currency: normalizedType === '해외주식' ? 'USD' : 'KRW'
+            };
+        });
+
+        // 해외주식 계좌가 하나라도 있으면 실시간 USD/KRW 환율 조회 (ALL 원화 합산용)
+        let fxRate = DEFAULT_FALLBACK_USD_KRW;
+        if (accounts.some(a => a.currency === 'USD')) {
+            try {
+                const fxObj = await getUsdKrwRate({ db, force: false, ttlSec: 60, ctx: context });
+                if (fxObj && Number(fxObj.rate) > 0) {
+                    fxRate = Number(fxObj.rate);
+                }
+            } catch (_) {}
+        }
 
         // 2. 전체 계좌별 보유 주식의 매입원가 및 현재 평가금 집계
         const accHoldings = await db.prepare(`
@@ -51,23 +66,20 @@ export async function onRequestPost(context) {
             };
         });
 
-        // 3. 계정주(user_id)별 독립 집계 맵 구성
+        // 3. 계정주(user_id)별 독립 집계 맵 구성 (공통 원화 환산 규칙 적용)
         const userSummaryMap = {}; // { 'antmaster84': { invested, net_worth }, 'workerant01': { ... } }
         const statements = [];
 
         for (const acc of accounts) {
             const userId = acc.user_id || 'antmaster84';
-            const accType = String(acc.account_type || '').trim();
-            const isUsd = accType === '해외주식' || accType === '해외주식계좌';
-            const roundVal = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
-
             const h = holdingsMap[acc.account_id] || { invested: 0, stock_eval: 0 };
-            const cash = acc.cash_balance || 0;
+            const val = computeAccountValuation({
+                account: acc,
+                holdings: [{ buy_amount: h.invested, eval_amount: h.stock_eval }],
+                fxRate
+            });
 
-            const accNetWorth = roundVal(h.stock_eval + cash);
-            const accTotalInvested = roundVal(h.invested + cash);
-
-            // (A) 개별 계좌 고유 스냅샷 기록
+            // (A) 개별 계좌 고유 스냅샷 기록 (USD 계좌는 USD, KRW 계좌는 KRW)
             statements.push(
                 db.prepare(`
                     INSERT INTO daily_snapshots (snapshot_date, account_id, invested, net_worth, updated_at)
@@ -76,15 +88,15 @@ export async function onRequestPost(context) {
                         invested = excluded.invested,
                         net_worth = excluded.net_worth,
                         updated_at = excluded.updated_at
-                `).bind(dateStr, String(acc.account_id), Number(accTotalInvested), Number(accNetWorth), String(kstDateTimeStr))
+                `).bind(dateStr, String(acc.account_id), Number(val.native.totalAssetInvested), Number(val.native.netWorth), String(kstDateTimeStr))
             );
 
-            // (B) 해당 계정주(user_id)의 총합 누적
+            // (B) 해당 계정주(user_id)의 원화(KRW) 환산 총합 누적
             if (!userSummaryMap[userId]) {
                 userSummaryMap[userId] = { invested: 0, net_worth: 0 };
             }
-            userSummaryMap[userId].invested += accTotalInvested;
-            userSummaryMap[userId].net_worth += accNetWorth;
+            userSummaryMap[userId].invested += val.krw.totalAssetInvested;
+            userSummaryMap[userId].net_worth += val.krw.netWorth;
         }
 
         // 4. 모든 사용자(antmaster84, workerant01 등)별 고유 전체 종합 스냅샷 생성 ({user_id}_ALL 단일 표준)
@@ -99,7 +111,7 @@ export async function onRequestPost(context) {
                         invested = excluded.invested,
                         net_worth = excluded.net_worth,
                         updated_at = excluded.updated_at
-                `).bind(dateStr, userTotalKey, Number(summary.invested), Number(summary.net_worth), String(kstDateTimeStr))
+                `).bind(dateStr, userTotalKey, Math.round(summary.invested), Math.round(summary.net_worth), String(kstDateTimeStr))
             );
         }
 
@@ -112,6 +124,7 @@ export async function onRequestPost(context) {
             message: `${dateStr} 사용자별 {user_id}_ALL 독립 일별 자산 스냅샷 집계 완료`,
             date: dateStr,
             updatedAt: kstDateTimeStr,
+            fxRate,
             users: Object.keys(userSummaryMap)
         }), {
             headers: { "Content-Type": "application/json; charset=UTF-8", "Cache-Control": "no-cache" }

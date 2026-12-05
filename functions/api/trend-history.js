@@ -1,5 +1,6 @@
 // functions/api/trend-history.js
 // 상세 자산 변동 장부 조회 전용 (1W / 1M / 3M / ALL - 일간 스냅샷 기반)
+import { getKstDateParts, refreshUserTodayAllSnapshot } from '../_utils/valuation.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -28,20 +29,27 @@ export async function onRequestGet(context) {
         const db = env.DB;
 
         // 1. 전체 계좌 목록 및 한글명 맵핑
-        const accountsResult = await db.prepare("SELECT account_id, account_name, account_type FROM accounts WHERE user_id = ? ORDER BY account_id ASC").bind(sessionUser).all();
+        const accountsResult = await db.prepare(
+            "SELECT account_id, account_name, account_type FROM accounts WHERE user_id = ? OR (user_id IS NULL AND ? = 'antmaster84') ORDER BY account_id ASC"
+        ).bind(sessionUser, sessionUser).all();
         const accounts = accountsResult.results || [];
-        const accountNameMap = { 'ALL': '전체 계좌 종합' };
-        const accountCurrencyMap = { 'ALL': 'KRW' };
+        const accountNameMap = { 'ALL': '전체 계좌 종합', [`${sessionUser}_ALL`]: '전체 계좌 종합' };
+        const accountCurrencyMap = { 'ALL': 'KRW', [`${sessionUser}_ALL`]: 'KRW' };
         accounts.forEach(a => {
             accountNameMap[a.account_id] = a.account_name;
             const rawType = String(a.account_type || '').trim();
             accountCurrencyMap[a.account_id] = (rawType === '해외주식' || rawType === '해외주식계좌') ? 'USD' : 'KRW';
         });
 
-        // 2. 전체 계좌 종합 조회 시 {sessionUser}_ALL 단일 표준 키 적용
+        // 2. 전체 계좌 종합 조회 시 {sessionUser}_ALL 단일 표준 키 적용 (+ 오늘 KST 스냅샷 최신화, 과거 이력 보존)
         let targetKey = accountFilter;
         if (accountFilter === 'ALL') {
             targetKey = `${sessionUser}_ALL`;
+            try {
+                await refreshUserTodayAllSnapshot(db, sessionUser, { ctx: context });
+            } catch (syncSnapErr) {
+                console.error("trend-history 오늘 ALL 스냅샷 갱신 예외:", syncSnapErr.message);
+            }
         }
 
         let query = `
@@ -52,15 +60,15 @@ export async function onRequestGet(context) {
         const params = [targetKey];
 
         if (period === '1W') {
-            const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const cutoff = getKstDateParts(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)).dateStr;
             query += " AND snapshot_date >= ?";
             params.push(cutoff);
         } else if (period === '1M') {
-            const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const cutoff = getKstDateParts(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).dateStr;
             query += " AND snapshot_date >= ?";
             params.push(cutoff);
         } else if (period === '3M') {
-            const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const cutoff = getKstDateParts(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)).dateStr;
             query += " AND snapshot_date >= ?";
             params.push(cutoff);
         }

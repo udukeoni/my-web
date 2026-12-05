@@ -1,5 +1,12 @@
 // functions/api/portfolio.js
-import { ensurePriceCacheTable, getUsdKrwRate } from '../_utils/quotes.js';
+import { DEFAULT_FALLBACK_USD_KRW, ensurePriceCacheTable, getUsdKrwRate } from '../_utils/quotes.js';
+import {
+    normalizeAccountType,
+    roundCurrency,
+    getKstDateParts,
+    computeSummaryValuation,
+    upsertUserTodayAllSnapshot
+} from '../_utils/valuation.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -36,13 +43,6 @@ export async function onRequestGet(context) {
         const accountsResult = await db.prepare(
             "SELECT * FROM accounts WHERE user_id = ? OR (user_id IS NULL AND ? = 'antmaster84') ORDER BY account_id ASC"
         ).bind(currentUserId, currentUserId).all();
-        const normalizeAccountType = (type) => {
-            const raw = String(type || '').trim();
-            if (raw === '일반위탁') return '일반계좌';
-            if (raw === 'ISA(절세)') return 'ISA';
-            if (raw === '해외주식계좌') return '해외주식';
-            return raw;
-        };
         const accounts = (accountsResult.results || []).map(acc => {
             const normalizedType = normalizeAccountType(acc.account_type);
             return {
@@ -255,13 +255,13 @@ export async function onRequestGet(context) {
             };
         });
 
-        // 6. 요약 금액 산출 (선택된 계좌 기준)
+        // 6. 요약 금액 산출 (공통 valuation 헬퍼 기반: 단일 계좌와 ALL 종합 간 원화 환산 1원 오차 제거)
         const isUsdView = accountFilter !== 'ALL' && accountCurrencyMap[accountFilter] === 'USD';
         const hasUsdAccount = accounts.some(a => a.currency === 'USD');
-        const roundMoney = (val) => isUsdView ? Number(Number(val || 0).toFixed(2)) : Math.round(Number(val || 0));
+        const roundMoney = (val) => roundCurrency(val, isUsdView ? 'USD' : 'KRW');
 
         let fxRateObj = null;
-        let fxRate = 1;
+        let fxRate = DEFAULT_FALLBACK_USD_KRW;
         if (hasUsdAccount && (accountFilter === 'ALL' || isUsdView)) {
             try {
                 fxRateObj = await getUsdKrwRate({ db, force: false, ttlSec: 60, ctx: context });
@@ -277,24 +277,22 @@ export async function onRequestGet(context) {
             return n;
         };
 
-        let targetCash = 0;
-        if (accountFilter === 'ALL') {
-            targetCash = accounts.reduce((acc, cur) => acc + toViewMoney(cur.cash_balance || 0, cur.currency), 0);
-        } else {
-            const foundAcc = accounts.find(a => a.account_id === accountFilter);
-            targetCash = foundAcc ? (foundAcc.cash_balance || 0) : 0;
-        }
-        targetCash = roundMoney(targetCash);
+        const summaryCalc = computeSummaryValuation({
+            accounts,
+            holdings,
+            accountFilter,
+            fxRate
+        });
 
-        const totalStockEval = roundMoney(holdings.reduce((acc, cur) => acc + toViewMoney(cur.eval_amount || 0, accountCurrencyMap[cur.account_id] || 'KRW'), 0));
-        const totalInvested = roundMoney(holdings.reduce((acc, cur) => acc + toViewMoney(cur.buy_amount || 0, accountCurrencyMap[cur.account_id] || 'KRW'), 0));
-        const totalProfit = roundMoney(totalStockEval - totalInvested);
-        const netWorth = roundMoney(totalStockEval + targetCash);
-
-        const stockProfitRate = totalInvested > 0 ? Number(((totalProfit / totalInvested) * 100).toFixed(2)) : 0;
-        const totalAssetInvested = totalInvested + targetCash;
-        const netProfitRate = totalAssetInvested > 0 ? Number(((totalProfit / totalAssetInvested) * 100).toFixed(2)) : 0;
-        const cashWeight = netWorth > 0 ? Number(((targetCash / netWorth) * 100).toFixed(1)) : 0;
+        const targetCash = summaryCalc.cashBalance;
+        const totalStockEval = summaryCalc.totalStockEval;
+        const totalInvested = summaryCalc.invested;
+        const totalProfit = summaryCalc.profitAmount;
+        const netWorth = summaryCalc.netWorth;
+        const stockProfitRate = summaryCalc.stockProfitRate;
+        const totalAssetInvested = summaryCalc.totalAssetInvested;
+        const netProfitRate = summaryCalc.netProfitRate;
+        const cashWeight = summaryCalc.cashWeight;
 
         // 7. 리밸런싱 설정 조회
         let rebalanceSettingsMap = new Map();
@@ -385,6 +383,20 @@ export async function onRequestGet(context) {
         let dailyHistory = [];
         try {
             if (accountFilter === 'ALL') {
+                // 오늘(KST) {currentUserId}_ALL 스냅샷만 현재 남은 계좌 기준으로 최신화 (과거 이력 보존)
+                const { dateStr, dateTimeStr } = getKstDateParts();
+                try {
+                    await upsertUserTodayAllSnapshot(db, currentUserId, {
+                        accountsCount: accounts.length,
+                        investedKrw: totalAssetInvested,
+                        netWorthKrw: netWorth,
+                        dateStr,
+                        dateTimeStr
+                    });
+                } catch (syncSnapErr) {
+                    console.error("오늘 ALL 스냅샷 갱신 예외:", syncSnapErr.message);
+                }
+
                 // 관리자와 일반 회원 모두 예외 없이 {currentUserId}_ALL 단일 키로만 조회
                 const userTotalKey = `${currentUserId}_ALL`;
                 const dailyStmt = db.prepare(
@@ -435,6 +447,7 @@ export async function onRequestGet(context) {
                 stockProfitRate,
                 netProfitRate,
                 cashWeight,
+                krw: summaryCalc.krw,
                 lastUpdated: serverSyncTime
             },
             accounts,

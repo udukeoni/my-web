@@ -1,4 +1,6 @@
 // functions/api/accounts.js
+import { refreshUserTodayAllSnapshot } from '../_utils/valuation.js';
+
 const ALLOWED_BROKERS = ['증권사', '은행', '저축은행'];
 
 const ACCOUNT_TYPES_BY_BROKER = {
@@ -349,6 +351,13 @@ export async function onRequestDelete(context) {
         ];
 
         await db.batch(statements);
+
+        // 계좌 삭제 직후 오늘(KST) {owner_user_id}_ALL 스냅샷을 남은 계좌 기준으로 재계산·갱신 (과거 이력 보존)
+        try {
+            await refreshUserTodayAllSnapshot(db, account.owner_user_id, { ctx: context });
+        } catch (snapErr) {
+            console.error('계좌 삭제 후 오늘 ALL 스냅샷 갱신 오류:', snapErr.message);
+        }
 
         return jsonResponse({
             success: true,

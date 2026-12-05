@@ -118,14 +118,12 @@
             <tr>
               <th class="py-2.5 px-3 sm:px-4 w-36 whitespace-nowrap">시각</th>
               <th class="py-2.5 px-3 w-28 whitespace-nowrap">사용자 ID</th>
-              <th class="py-2.5 px-3 text-center w-20 whitespace-nowrap">접속 상태</th>
-              <th class="py-2.5 px-2 w-16 text-center whitespace-nowrap">
-                <button type="button" id="btnToggleLogColumns" onclick="toggleLogColumns()"
+              <th onclick="toggleLogColumns()" class="py-2.5 px-3 text-center w-20 whitespace-nowrap cursor-pointer select-none">
+                <button type="button" id="thToggleLogColumnsBtn"
                         aria-expanded="false"
-                        title="접속 IP, 디바이스 / 브라우저 가로 펼치기"
-                        class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition cursor-pointer">
-                  <span id="logColumnsToggleLabel">상세</span>
-                  <svg id="logColumnsToggleIcon" class="w-3 h-3 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                        title="클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기"
+                        class="inline-flex items-center justify-center hover:text-slate-800 transition cursor-pointer focus:outline-none">
+                  <span>접속 상태</span>
                 </button>
               </th>
               <th id="thLogIpCol" class="hidden py-2.5 px-3 font-mono w-32 whitespace-nowrap">접속 IP</th>
@@ -134,7 +132,7 @@
           </thead>
           <tbody id="logTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="4" class="py-8 text-center text-slate-400">검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)</td>
+              <td colspan="3" class="py-8 text-center text-slate-400">검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)</td>
             </tr>
           </tbody>
         </table>
@@ -913,18 +911,14 @@
       isLogColumnsExpanded = !isLogColumnsExpanded;
       const thIp = document.getElementById('thLogIpCol');
       const thUa = document.getElementById('thLogUaCol');
-      const btn = document.getElementById('btnToggleLogColumns');
-      const label = document.getElementById('logColumnsToggleLabel');
-      const icon = document.getElementById('logColumnsToggleIcon');
+      const thBtn = document.getElementById('thToggleLogColumnsBtn');
 
       if (thIp) thIp.classList.toggle('hidden', !isLogColumnsExpanded);
       if (thUa) thUa.classList.toggle('hidden', !isLogColumnsExpanded);
-      if (btn) {
-        btn.setAttribute('aria-expanded', isLogColumnsExpanded ? 'true' : 'false');
-        btn.title = isLogColumnsExpanded ? '접속 IP, 디바이스 / 브라우저 접기' : '접속 IP, 디바이스 / 브라우저 가로 펼치기';
+      if (thBtn) {
+        thBtn.setAttribute('aria-expanded', isLogColumnsExpanded ? 'true' : 'false');
+        thBtn.title = isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기';
       }
-      if (label) label.textContent = isLogColumnsExpanded ? '접기' : '상세';
-      if (icon) icon.classList.toggle('rotate-180', isLogColumnsExpanded);
 
       renderPaginatedLogs();
     }
@@ -937,7 +931,7 @@
       const selectPage = document.getElementById('selectLogPage');
       const btnPrev = document.getElementById('btnPrevLogPage');
       const btnNext = document.getElementById('btnNextLogPage');
-      const colSpan = isLogColumnsExpanded ? 6 : 4;
+      const colSpan = isLogColumnsExpanded ? 5 : 3;
 
       if (!tbody) return;
 
@@ -1004,13 +998,12 @@
           <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
             <td class="py-2.5 px-3 sm:px-4 font-mono text-slate-600 whitespace-nowrap">${safeTime}</td>
             <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">${safeUserId}</td>
-            <td class="py-2.5 px-3 text-center whitespace-nowrap">${badgeHtml}</td>
-            <td class="py-2.5 px-2 text-center whitespace-nowrap">
-              <button type="button" onclick="toggleLogColumns()"
+            <td onclick="toggleLogColumns()" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
+              <button type="button"
                       aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
-                      title="${isLogColumnsExpanded ? '접속 IP, 디바이스 / 브라우저 접기' : '접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
-                      class="inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 transition cursor-pointer">
-                <svg class="w-3 h-3 transition-transform duration-150 ${isLogColumnsExpanded ? 'rotate-180' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                      title="${isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
+                      class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
+                ${badgeHtml}
               </button>
             </td>
             ${expandedCells}

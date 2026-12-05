@@ -65,9 +65,9 @@
       <!-- 좌측 메뉴바 -->
       <aside aria-label="사용자 관리 메뉴" class="w-full md:w-56 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
         <nav class="flex md:flex-col gap-1" role="tablist" aria-orientation="vertical">
-          <button type="button" id="menuBtnLogs" role="tab" aria-selected="true" aria-controls="sectionLoginLogs"
+          <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionLoginLogs"
                   onclick="switchAdminSection('logs')"
-                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-blue-50 text-blue-600 border border-blue-200 transition text-left cursor-pointer">
+                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             <span>로그인 기록</span>
           </button>
@@ -84,7 +84,7 @@
       <div class="flex-1 min-w-0 w-full space-y-4">
 
     <!-- 1. 로그인 기록 섹션 (기본 선택, 검색대 및 10건 페이징 탑재) -->
-    <section id="sectionLoginLogs" role="tabpanel" aria-labelledby="menuBtnLogs" class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <section id="sectionLoginLogs" role="tabpanel" aria-labelledby="menuBtnLogs" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -111,29 +111,33 @@
         </div>
       </div>
 
-      <!-- 데스크톱 로그인 기록 테이블 -->
-      <div class="hidden md:block overflow-x-auto">
+      <!-- 로그인 기록 테이블 (기본: 시각/사용자 ID/접속 상태, 토글 시 우측으로 접속 IP/디바이스·브라우저 가로 확장) -->
+      <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
             <tr>
-              <th class="py-2.5 px-4 w-36 whitespace-nowrap">시각</th>
+              <th class="py-2.5 px-3 sm:px-4 w-36 whitespace-nowrap">시각</th>
               <th class="py-2.5 px-3 w-28 whitespace-nowrap">사용자 ID</th>
               <th class="py-2.5 px-3 text-center w-20 whitespace-nowrap">접속 상태</th>
-              <th class="py-2.5 px-3 font-mono w-32 whitespace-nowrap">접속 IP</th>
-              <th class="py-2.5 px-4 text-slate-400 truncate max-w-xs">디바이스 / 브라우저</th>
+              <th class="py-2.5 px-2 w-16 text-center whitespace-nowrap">
+                <button type="button" id="btnToggleLogColumns" onclick="toggleLogColumns()"
+                        aria-expanded="false"
+                        title="접속 IP, 디바이스 / 브라우저 가로 펼치기"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition cursor-pointer">
+                  <span id="logColumnsToggleLabel">상세</span>
+                  <svg id="logColumnsToggleIcon" class="w-3 h-3 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </th>
+              <th id="thLogIpCol" class="hidden py-2.5 px-3 font-mono w-32 whitespace-nowrap">접속 IP</th>
+              <th id="thLogUaCol" class="hidden py-2.5 px-4 text-slate-400 whitespace-nowrap">디바이스 / 브라우저</th>
             </tr>
           </thead>
           <tbody id="logTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="5" class="py-8 text-center text-slate-400">검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요.</td>
+              <td colspan="4" class="py-8 text-center text-slate-400">검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)</td>
             </tr>
           </tbody>
         </table>
-      </div>
-
-      <!-- 모바일 로그인 기록 카드 뷰 (기본: 시각/사용자 ID/접속 상태, 클릭 시 IP/디바이스 확장) -->
-      <div id="logMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
-        <div class="py-8 text-center text-slate-400 text-xs">검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요.</div>
       </div>
 
       <div id="logPaginationBar" class="p-2.5 sm:p-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50/50">
@@ -499,6 +503,7 @@
     let filteredLogs = [];
     let currentLogPage = 1;
     let hasExecutedLogSearch = false;
+    let isLogColumnsExpanded = false;
     let isCurrentUserAdmin = false;
     let cachedModalAccounts = [];
     const logPageSize = 10;
@@ -530,6 +535,7 @@
         if (btnLogs) {
           btnLogs.className = activeCls;
           btnLogs.setAttribute('aria-selected', 'true');
+          btnLogs.removeAttribute('aria-hidden');
         }
         if (btnUsers) {
           btnUsers.className = inactiveCls;
@@ -539,8 +545,15 @@
         if (logsSection) logsSection.classList.add('hidden');
         if (usersSection) usersSection.classList.remove('hidden');
         if (btnLogs) {
-          btnLogs.className = inactiveCls;
-          btnLogs.setAttribute('aria-selected', 'false');
+          if (!isCurrentUserAdmin) {
+            btnLogs.className = inactiveCls + ' hidden';
+            btnLogs.setAttribute('aria-selected', 'false');
+            btnLogs.setAttribute('aria-hidden', 'true');
+          } else {
+            btnLogs.className = inactiveCls;
+            btnLogs.setAttribute('aria-selected', 'false');
+            btnLogs.removeAttribute('aria-hidden');
+          }
         }
         if (btnUsers) {
           btnUsers.className = activeCls;
@@ -578,7 +591,10 @@
 
       if (isAdmin) {
         document.title = '사용자 관리 - sleepingant 관리자';
-        if (menuBtnLogs) menuBtnLogs.classList.remove('hidden');
+        if (menuBtnLogs) {
+          menuBtnLogs.classList.remove('hidden');
+          menuBtnLogs.removeAttribute('aria-hidden');
+        }
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '회원관리';
         if (userSectionTitle) userSectionTitle.textContent = '회원 목록';
         if (logSectionTitle) logSectionTitle.textContent = '로그인 기록';
@@ -591,7 +607,10 @@
         switchAdminSection(activeAdminTab);
       } else {
         document.title = '내 계정 정보 - sleepingant';
-        if (menuBtnLogs) menuBtnLogs.classList.add('hidden');
+        if (menuBtnLogs) {
+          menuBtnLogs.classList.add('hidden');
+          menuBtnLogs.setAttribute('aria-hidden', 'true');
+        }
         if (logsSection) logsSection.classList.add('hidden');
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '내 계정';
         if (userSectionTitle) userSectionTitle.textContent = '내 계정 정보';
@@ -859,49 +878,66 @@
     }
 
     function applyLogSearch() {
-      const field = document.getElementById('logSearchField').value;
-      const keyword = document.getElementById('logSearchKeyword').value.trim().toLowerCase();
-      hasExecutedLogSearch = true;
+      const fieldEl = document.getElementById('logSearchField');
+      const keywordEl = document.getElementById('logSearchKeyword');
+      const field = (fieldEl ? fieldEl.value : '').trim();
+      const keyword = (keywordEl ? keywordEl.value : '').trim().toLowerCase();
 
-      if (!keyword) {
-        filteredLogs = [...cachedAllLogs];
-      } else {
-        filteredLogs = cachedAllLogs.filter(log => {
-          let targetVal = '';
-          if (field === 'user_id') targetVal = log.user_id || '';
-          else if (field === 'ip_address') targetVal = log.ip_address || '';
-          else if (field === 'user_agent') targetVal = log.user_agent || '';
-          else if (field === 'login_status') {
-            const isSuccess = log.login_status === 'SUCCESS';
-            targetVal = isSuccess ? '성공 success' : '실패 fail';
-          }
-          return String(targetVal).toLowerCase().includes(keyword);
-        });
+      if (!field || !keyword) {
+        hasExecutedLogSearch = false;
+        filteredLogs = [];
+        currentLogPage = 1;
+        renderPaginatedLogs();
+        if (keywordEl && !keyword) keywordEl.focus();
+        return;
       }
+
+      hasExecutedLogSearch = true;
+      filteredLogs = cachedAllLogs.filter(log => {
+        let targetVal = '';
+        if (field === 'user_id') targetVal = log.user_id || '';
+        else if (field === 'ip_address') targetVal = log.ip_address || '';
+        else if (field === 'user_agent') targetVal = log.user_agent || '';
+        else if (field === 'login_status') {
+          const isSuccess = log.login_status === 'SUCCESS';
+          targetVal = isSuccess ? '성공 success' : '실패 fail';
+        }
+        return String(targetVal).toLowerCase().includes(keyword);
+      });
 
       currentLogPage = 1;
       renderPaginatedLogs();
     }
 
-    function toggleMobileLogDetail(idx) {
-      const detailEl = document.getElementById(`mobileLogDetail_${idx}`);
-      const btnEl = document.getElementById(`mobileLogToggleBtn_${idx}`);
-      const chevronEl = document.getElementById(`mobileLogChevron_${idx}`);
-      if (!detailEl) return;
-      const isHidden = detailEl.classList.toggle('hidden');
-      if (btnEl) btnEl.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
-      if (chevronEl) chevronEl.classList.toggle('rotate-180', !isHidden);
+    function toggleLogColumns() {
+      isLogColumnsExpanded = !isLogColumnsExpanded;
+      const thIp = document.getElementById('thLogIpCol');
+      const thUa = document.getElementById('thLogUaCol');
+      const btn = document.getElementById('btnToggleLogColumns');
+      const label = document.getElementById('logColumnsToggleLabel');
+      const icon = document.getElementById('logColumnsToggleIcon');
+
+      if (thIp) thIp.classList.toggle('hidden', !isLogColumnsExpanded);
+      if (thUa) thUa.classList.toggle('hidden', !isLogColumnsExpanded);
+      if (btn) {
+        btn.setAttribute('aria-expanded', isLogColumnsExpanded ? 'true' : 'false');
+        btn.title = isLogColumnsExpanded ? '접속 IP, 디바이스 / 브라우저 접기' : '접속 IP, 디바이스 / 브라우저 가로 펼치기';
+      }
+      if (label) label.textContent = isLogColumnsExpanded ? '접기' : '상세';
+      if (icon) icon.classList.toggle('rotate-180', isLogColumnsExpanded);
+
+      renderPaginatedLogs();
     }
 
     function renderPaginatedLogs() {
       const tbody = document.getElementById('logTableBody');
-      const mobileList = document.getElementById('logMobileList');
       const badge = document.getElementById('logCountBadge');
       const pageInfo = document.getElementById('logPageInfo');
       const totalPageText = document.getElementById('totalLogPageText');
       const selectPage = document.getElementById('selectLogPage');
       const btnPrev = document.getElementById('btnPrevLogPage');
       const btnNext = document.getElementById('btnNextLogPage');
+      const colSpan = isLogColumnsExpanded ? 6 : 4;
 
       if (!tbody) return;
 
@@ -912,11 +948,8 @@
         if (selectPage) selectPage.innerHTML = '<option value="1">1</option>';
         if (btnPrev) btnPrev.disabled = true;
         if (btnNext) btnNext.disabled = true;
-        const promptMsg = '검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (전체 조회 시 빈칸으로 검색)';
-        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">${promptMsg}</td></tr>`;
-        if (mobileList) {
-          mobileList.innerHTML = `<div class="py-8 text-center text-slate-400 text-xs leading-relaxed">${promptMsg}</div>`;
-        }
+        const promptMsg = '검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)';
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">${promptMsg}</td></tr>`;
         return;
       }
 
@@ -949,10 +982,7 @@
       if (btnNext) btnNext.disabled = (currentLogPage >= totalPages);
 
       if (pageLogs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">조건에 일치하는 로그인 로그가 없습니다.</td></tr>';
-        if (mobileList) {
-          mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">조건에 일치하는 로그인 로그가 없습니다.</div>';
-        }
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">조건에 일치하는 로그인 로그가 없습니다.</td></tr>`;
         return;
       }
 
@@ -965,60 +995,28 @@
         const safeUserId = escapeHtml(l.user_id || '-');
         const safeIp = escapeHtml(l.ip_address || '-');
         const safeUa = escapeHtml(l.user_agent || '-');
+        const expandedCells = isLogColumnsExpanded
+          ? `<td class="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">${safeIp}</td>
+             <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>`
+          : '';
 
         return `
           <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
-            <td class="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">${safeTime}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-900">${safeUserId}</td>
-            <td class="py-2.5 px-3 text-center">${badgeHtml}</td>
-            <td class="py-2.5 px-3 font-mono text-slate-600">${safeIp}</td>
-            <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>
+            <td class="py-2.5 px-3 sm:px-4 font-mono text-slate-600 whitespace-nowrap">${safeTime}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">${safeUserId}</td>
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">${badgeHtml}</td>
+            <td class="py-2.5 px-2 text-center whitespace-nowrap">
+              <button type="button" onclick="toggleLogColumns()"
+                      aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
+                      title="${isLogColumnsExpanded ? '접속 IP, 디바이스 / 브라우저 접기' : '접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
+                      class="inline-flex items-center justify-center w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 transition cursor-pointer">
+                <svg class="w-3 h-3 transition-transform duration-150 ${isLogColumnsExpanded ? 'rotate-180' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </td>
+            ${expandedCells}
           </tr>
         `;
       }).join('');
-
-      if (mobileList) {
-        mobileList.innerHTML = pageLogs.map((l, idx) => {
-          const isSuccess = l.login_status === 'SUCCESS';
-          const badgeHtml = isSuccess
-            ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 shrink-0">성공</span>'
-            : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 shrink-0">실패</span>';
-          const safeTime = escapeHtml(l.attempt_time || '-');
-          const safeUserId = escapeHtml(l.user_id || '-');
-          const safeIp = escapeHtml(l.ip_address || '-');
-          const safeUa = escapeHtml(l.user_agent || '-');
-
-          return `
-            <div class="bg-white border-b border-slate-100 text-xs">
-              <button type="button"
-                      id="mobileLogToggleBtn_${idx}"
-                      aria-expanded="false"
-                      aria-controls="mobileLogDetail_${idx}"
-                      onclick="toggleMobileLogDetail(${idx})"
-                      class="w-full p-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition cursor-pointer">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="font-bold text-slate-900 truncate">${safeUserId}</span>
-                    ${badgeHtml}
-                  </div>
-                  <div class="font-mono text-[11px] text-slate-500 mt-0.5">${safeTime}</div>
-                </div>
-                <svg id="mobileLogChevron_${idx}" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-              <div id="mobileLogDetail_${idx}" class="hidden px-2.5 pb-2.5 pt-1 bg-slate-50/70 border-t border-slate-100 space-y-1 text-[11px]">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-400 shrink-0">접속 IP</span>
-                  <span class="font-mono text-slate-700 font-medium">${safeIp}</span>
-                </div>
-                <div class="space-y-0.5">
-                  <div class="text-slate-400">디바이스 / 브라우저</div>
-                  <div class="text-slate-600 break-all leading-relaxed">${safeUa}</div>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
     }
 
     function changeLogPage(delta) {

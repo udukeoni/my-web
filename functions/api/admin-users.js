@@ -142,7 +142,7 @@ export async function onRequestGet(context) {
             success: true,
             currentUser: currentUserId,
             isAdmin,
-            role: isAdmin ? 'ADMIN' : 'USER',
+            role: isAdmin ? 'ADMIN' : String(actor.user.role || 'USER').toUpperCase(),
             users: enrichedUsers,
             loginLogs: logsResult.results || []
         }), {
@@ -255,6 +255,26 @@ export async function onRequestPut(context) {
             } else {
                 updates.push("email = ?");
                 params.push(null);
+            }
+        }
+
+        if (isAdmin && role !== undefined && role !== null) {
+            const normalizedRole = String(role).trim().toUpperCase();
+            if (targetUser.user_id === 'antmaster84' || String(targetUser.role || '').toUpperCase() === 'ADMIN') {
+                if (normalizedRole !== 'ADMIN') {
+                    return new Response(JSON.stringify({ success: false, error: '관리자 계정의 권한은 변경할 수 없습니다.' }), {
+                        status: 403,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
+            } else if (normalizedRole === 'USER' || normalizedRole === 'MNG') {
+                updates.push("role = ?");
+                params.push(normalizedRole);
+            } else {
+                return new Response(JSON.stringify({ success: false, error: '유효하지 않은 권한입니다. (USER 또는 MNG만 선택 가능)' }), {
+                    status: 400,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
             }
         }
 

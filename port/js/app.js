@@ -619,11 +619,13 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
 function applyViewSwitching(holdingsData) {
     const overviewBox = document.getElementById('overviewContainer');
     const dividendTrendBox = document.getElementById('dividendTrendSection');
+    const interestTrendBox = document.getElementById('interestTrendSection');
     const tableBox = document.getElementById('tableContainer');
 
     if (currentView === 'OVERVIEW') {
         if (overviewBox) overviewBox.classList.remove('hidden');
         if (dividendTrendBox) dividendTrendBox.classList.add('hidden');
+        if (interestTrendBox) interestTrendBox.classList.add('hidden');
         if (tableBox) tableBox.classList.add('hidden');
     } else {
         if (overviewBox) overviewBox.classList.add('hidden');
@@ -637,6 +639,17 @@ function applyViewSwitching(holdingsData) {
                 }
             } else {
                 dividendTrendBox.classList.add('hidden');
+            }
+        }
+
+        if (interestTrendBox) {
+            if (currentView === 'TRANSFER') {
+                interestTrendBox.classList.remove('hidden');
+                if (typeof renderInterestTrendCard === 'function') {
+                    renderInterestTrendCard(cachedLogs);
+                }
+            } else {
+                interestTrendBox.classList.add('hidden');
             }
         }
 

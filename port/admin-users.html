@@ -59,56 +59,36 @@
       </nav>
     </header>
 
-    <!-- 1. 등록 회원 현황 섹션 -->
-    <section class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
-      <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-        <div class="flex items-center gap-2">
-          <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
-          <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
-        </div>
-        <button type="button" id="btnRefreshUsers" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
-          <svg id="refreshIcon" class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          <span>새로고침</span>
-        </button>
-      </div>
+    <!-- 상단 헤더 아래 본문 영역: PC 2단 가로 배치 (좌측 메뉴바 + 우측 상세 패널) -->
+    <div class="flex flex-col md:flex-row items-start gap-4">
 
-      <!-- 데스크톱 회원 테이블 -->
-      <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-            <tr>
-              <th id="thUserNoCol" class="py-3 px-4 text-center w-14">번호</th>
-              <th class="py-3 px-4">사용자 ID (클릭 시 수정)</th>
-              <th id="thMessageCol" class="py-3 px-3 text-center w-20">쪽지</th>
-              <th class="py-3 px-4">닉네임</th>
-              <th class="py-3 px-4">이메일</th>
-              <th class="py-3 px-3 text-center">권한</th>
-              <th class="py-3 px-3 text-center">계정 상태</th>
-              <th class="py-3 px-3 text-center">개설 계좌 수</th>
-              <th class="py-3 px-4 text-right">가입 일자</th>
-            </tr>
-          </thead>
-          <tbody id="userTableBody" class="divide-y divide-slate-100 font-medium">
-            <tr>
-              <td colspan="9" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <!-- 좌측 메뉴바 -->
+      <aside aria-label="사용자 관리 메뉴" class="w-full md:w-56 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
+        <nav class="flex md:flex-col gap-1" role="tablist" aria-orientation="vertical">
+          <button type="button" id="menuBtnLogs" role="tab" aria-selected="true" aria-controls="sectionLoginLogs"
+                  onclick="switchAdminSection('logs')"
+                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-blue-50 text-blue-600 border border-blue-200 transition text-left cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>로그인 기록</span>
+          </button>
+          <button type="button" id="menuBtnUsers" role="tab" aria-selected="false" aria-controls="sectionUsersList"
+                  onclick="switchAdminSection('users')"
+                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>등록 회원 목록</span>
+          </button>
+        </nav>
+      </aside>
 
-      <!-- 모바일 회원 카드 뷰 -->
-      <div id="userMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
-        <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
-      </div>
-    </section>
+      <!-- 우측 상세 패널 -->
+      <div class="flex-1 min-w-0 w-full space-y-4">
 
-    <!-- 2. 최근 로그인 감사 로그 섹션 (검색대 및 10건 페이징 탑재) -->
-    <section class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <!-- 1. 로그인 기록 섹션 (기본 선택, 검색대 및 10건 페이징 탑재) -->
+    <section id="sectionLoginLogs" role="tabpanel" aria-labelledby="menuBtnLogs" class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <h2 id="logSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">최근 로그인 감사 로그</h2>
+          <h2 id="logSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">로그인 기록</h2>
           <span id="logCountBadge" class="bg-emerald-50 text-emerald-700 text-xs font-semibold px-2 py-0.5 rounded-full">0건</span>
         </div>
 
@@ -177,6 +157,53 @@
         </div>
       </div>
     </section>
+
+    <!-- 2. 등록 회원 현황 섹션 -->
+    <section id="sectionUsersList" role="tabpanel" aria-labelledby="menuBtnUsers" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
+          <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
+        </div>
+        <button type="button" id="btnRefreshUsers" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
+          <svg id="refreshIcon" class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>새로고침</span>
+        </button>
+      </div>
+
+      <!-- 데스크톱 회원 테이블 -->
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+            <tr>
+              <th id="thUserNoCol" class="py-3 px-4 text-center w-14">번호</th>
+              <th class="py-3 px-4">사용자 ID (클릭 시 수정)</th>
+              <th id="thMessageCol" class="py-3 px-3 text-center w-20">쪽지</th>
+              <th class="py-3 px-4">닉네임</th>
+              <th class="py-3 px-4">이메일</th>
+              <th class="py-3 px-3 text-center">권한</th>
+              <th class="py-3 px-3 text-center">계정 상태</th>
+              <th class="py-3 px-3 text-center">개설 계좌 수</th>
+              <th class="py-3 px-4 text-right">가입 일자</th>
+            </tr>
+          </thead>
+          <tbody id="userTableBody" class="divide-y divide-slate-100 font-medium">
+            <tr>
+              <td colspan="9" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 모바일 회원 카드 뷰 -->
+      <div id="userMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
+        <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
+      </div>
+    </section>
+
+      </div>
+    </div>
 
     <!-- 하단 정책 안내 푸터 -->
     <footer class="pt-3 pb-2 border-t border-slate-200/70 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
@@ -437,6 +464,43 @@
         .replace(/'/g, '&#39;');
     }
 
+    let activeAdminTab = 'logs';
+
+    function switchAdminSection(tab) {
+      activeAdminTab = tab === 'users' ? 'users' : 'logs';
+      const logsSection = document.getElementById('sectionLoginLogs');
+      const usersSection = document.getElementById('sectionUsersList');
+      const btnLogs = document.getElementById('menuBtnLogs');
+      const btnUsers = document.getElementById('menuBtnUsers');
+
+      const activeCls = 'flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-blue-50 text-blue-600 border border-blue-200 transition text-left cursor-pointer';
+      const inactiveCls = 'flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer';
+
+      if (activeAdminTab === 'logs') {
+        if (logsSection) logsSection.classList.remove('hidden');
+        if (usersSection) usersSection.classList.add('hidden');
+        if (btnLogs) {
+          btnLogs.className = activeCls;
+          btnLogs.setAttribute('aria-selected', 'true');
+        }
+        if (btnUsers) {
+          btnUsers.className = inactiveCls;
+          btnUsers.setAttribute('aria-selected', 'false');
+        }
+      } else {
+        if (logsSection) logsSection.classList.add('hidden');
+        if (usersSection) usersSection.classList.remove('hidden');
+        if (btnLogs) {
+          btnLogs.className = inactiveCls;
+          btnLogs.setAttribute('aria-selected', 'false');
+        }
+        if (btnUsers) {
+          btnUsers.className = activeCls;
+          btnUsers.setAttribute('aria-selected', 'true');
+        }
+      }
+    }
+
     function applyRoleUI(isAdmin) {
       const headerBadge = document.getElementById('headerRoleBadge');
       const userSectionTitle = document.getElementById('userSectionTitle');
@@ -454,7 +518,7 @@
           headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200';
         }
         if (userSectionTitle) userSectionTitle.textContent = '등록 회원 목록';
-        if (logSectionTitle) logSectionTitle.textContent = '최근 로그인 감사 로그';
+        if (logSectionTitle) logSectionTitle.textContent = '로그인 기록';
         if (modalTitle) modalTitle.textContent = '회원 정보 관리';
         if (userCountBadge) userCountBadge.classList.remove('hidden');
         if (btnRefreshUsers) btnRefreshUsers.classList.remove('hidden');

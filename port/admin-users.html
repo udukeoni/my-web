@@ -167,8 +167,13 @@
           <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
         </div>
         <div id="userSearchBox" class="flex items-center gap-1.5 w-full md:w-auto">
+          <select id="userSearchField" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="user_id">사용자 ID</option>
+            <option value="nickname">닉네임</option>
+            <option value="email">이메일</option>
+          </select>
           <div class="relative flex-grow md:w-64">
-            <input type="text" id="userSearchKeyword" placeholder="ID, 닉네임, 이메일 검색..."
+            <input type="text" id="userSearchKeyword" placeholder="검색어 입력..."
                    class="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </div>
@@ -206,6 +211,33 @@
       <!-- 모바일 회원 카드 뷰 -->
       <div id="userMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
         <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
+      </div>
+
+      <div id="userPaginationBar" class="p-2.5 sm:p-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50/50">
+        <div class="text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+          <span id="userPageInfo">총 0</span>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button id="btnPrevUserPage" onclick="changeUserPage(-1)"
+                  class="px-2 sm:px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition text-xs flex items-center gap-0.5 sm:gap-1 active:scale-95 whitespace-nowrap shrink-0">
+            <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>이전</span>
+          </button>
+
+          <div class="flex items-center gap-1 font-semibold text-slate-700 text-xs whitespace-nowrap shrink-0">
+            <select id="selectUserPage" onchange="jumpToUserPage(this.value)"
+                    class="border border-slate-200 rounded px-1.5 py-1 bg-white font-medium text-xs focus:outline-none focus:ring-1 focus:ring-blue-500 shrink-0">
+              <option value="1">1</option>
+            </select>
+            <span id="totalUserPageText" class="whitespace-nowrap shrink-0">/ 1</span>
+          </div>
+
+          <button id="btnNextUserPage" onclick="changeUserPage(1)"
+                  class="px-2 sm:px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition text-xs flex items-center gap-0.5 sm:gap-1 active:scale-95 whitespace-nowrap shrink-0">
+            <span>다음</span>
+            <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -454,6 +486,9 @@
     })();
 
     let cachedUsersList = [];
+    let filteredUsers = [];
+    let currentUserPage = 1;
+    const userPageSize = 4;
     let cachedAllLogs = [];
     let filteredLogs = [];
     let currentLogPage = 1;
@@ -587,22 +622,24 @@
     }
 
     function applyUserSearch() {
+      const field = document.getElementById('userSearchField')?.value || 'user_id';
       const input = document.getElementById('userSearchKeyword');
       const keyword = input ? input.value.trim().toLowerCase() : '';
 
       if (!keyword) {
-        renderUsers(cachedUsersList);
-        return;
+        filteredUsers = [...cachedUsersList];
+      } else {
+        filteredUsers = cachedUsersList.filter(u => {
+          let targetVal = '';
+          if (field === 'user_id') targetVal = u.user_id || '';
+          else if (field === 'nickname') targetVal = u.nickname || '';
+          else if (field === 'email') targetVal = u.email || '';
+          return String(targetVal).toLowerCase().includes(keyword);
+        });
       }
 
-      const filteredUsers = cachedUsersList.filter(u => {
-        const userId = String(u.user_id || '').toLowerCase();
-        const nickname = String(u.nickname || '').toLowerCase();
-        const email = String(u.email || '').toLowerCase();
-        return userId.includes(keyword) || nickname.includes(keyword) || email.includes(keyword);
-      });
-
-      renderUsers(filteredUsers);
+      currentUserPage = 1;
+      renderUsers();
     }
 
     function clearUserSearch() {
@@ -611,14 +648,45 @@
       applyUserSearch();
     }
 
-    function renderUsers(users) {
+    function renderUsers() {
       const badge = document.getElementById('userCountBadge');
       const tbody = document.getElementById('userTableBody');
       const mobileList = document.getElementById('userMobileList');
+      const pageInfo = document.getElementById('userPageInfo');
+      const totalPageText = document.getElementById('totalUserPageText');
+      const selectPage = document.getElementById('selectUserPage');
+      const btnPrev = document.getElementById('btnPrevUserPage');
+      const btnNext = document.getElementById('btnNextUserPage');
 
-      if (badge) badge.textContent = `${users.length}명`;
+      const totalCount = filteredUsers.length;
+      if (badge) badge.textContent = `${totalCount}명`;
 
-      if (users.length === 0) {
+      const totalPages = Math.ceil(totalCount / userPageSize) || 1;
+      if (currentUserPage > totalPages) currentUserPage = totalPages;
+      if (currentUserPage < 1) currentUserPage = 1;
+
+      const startIdx = (currentUserPage - 1) * userPageSize;
+      const endIdx = Math.min(startIdx + userPageSize, totalCount);
+      const pageUsers = filteredUsers.slice(startIdx, endIdx);
+
+      if (pageInfo) pageInfo.textContent = `총 ${totalCount}`;
+      if (totalPageText) totalPageText.textContent = `/ ${totalPages}`;
+
+      if (selectPage) {
+        selectPage.innerHTML = '';
+        for (let i = 1; i <= totalPages; i++) {
+          const opt = document.createElement('option');
+          opt.value = i;
+          opt.textContent = i;
+          if (i === currentUserPage) opt.selected = true;
+          selectPage.appendChild(opt);
+        }
+      }
+
+      if (btnPrev) btnPrev.disabled = (currentUserPage <= 1);
+      if (btnNext) btnNext.disabled = (currentUserPage >= totalPages);
+
+      if (pageUsers.length === 0) {
         const colCount = isCurrentUserAdmin ? 9 : 7;
         const hasSearch = Boolean(document.getElementById('userSearchKeyword')?.value.trim());
         const emptyMsg = hasSearch ? '검색 조건에 일치하는 회원이 없습니다.' : '등록된 회원이 없습니다.';
@@ -665,7 +733,7 @@
       };
 
       if (tbody) {
-        tbody.innerHTML = users.map(u => {
+        tbody.innerHTML = pageUsers.map(u => {
           const isAdmin = u.role === 'ADMIN';
           const roleBadge = isAdmin
             ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
@@ -701,7 +769,7 @@
       }
 
       if (mobileList) {
-        mobileList.innerHTML = users.map(u => {
+        mobileList.innerHTML = pageUsers.map(u => {
           const isAdmin = u.role === 'ADMIN';
           const roleBadge = isAdmin
             ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
@@ -741,6 +809,20 @@
           `;
         }).join('');
       }
+    }
+
+    function changeUserPage(delta) {
+      const totalPages = Math.ceil(filteredUsers.length / userPageSize) || 1;
+      const newPage = currentUserPage + delta;
+      if (newPage >= 1 && newPage <= totalPages) {
+        currentUserPage = newPage;
+        renderUsers();
+      }
+    }
+
+    function jumpToUserPage(target) {
+      currentUserPage = Number(target) || 1;
+      renderUsers();
     }
 
     function applyLogSearch() {
@@ -1413,11 +1495,15 @@
       loadAdminData();
 
       const userSearchInput = document.getElementById('userSearchKeyword');
+      const userSearchField = document.getElementById('userSearchField');
       const searchInput = document.getElementById('logSearchKeyword');
       const searchField = document.getElementById('logSearchField');
 
       if (userSearchInput) {
         userSearchInput.addEventListener('input', applyUserSearch);
+      }
+      if (userSearchField) {
+        userSearchField.addEventListener('change', applyUserSearch);
       }
       if (searchInput) {
         searchInput.addEventListener('input', applyLogSearch);

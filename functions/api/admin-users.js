@@ -1,5 +1,6 @@
 // functions/api/admin-users.js
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
+import { getKstDateTimeString } from '../_utils/mail.js';
 
 // 로그인 세션 검증 공통 함수 (ADMIN / 일반 USER 공용)
 function verifySession(request) {
@@ -70,12 +71,12 @@ export async function onRequestGet(context) {
 
         const usersResult = isAdmin
             ? await db.prepare(`
-                SELECT user_no, user_id, nickname, email, google_id, auth_provider, role, status, failed_attempts, created_at
+                SELECT user_no, user_id, nickname, email, email_verified, google_id, auth_provider, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
                 FROM users
                 ORDER BY user_no ASC
             `).all()
             : await db.prepare(`
-                SELECT user_no, user_id, nickname, email, google_id, auth_provider, role, status, failed_attempts, created_at
+                SELECT user_no, user_id, nickname, email, email_verified, google_id, auth_provider, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
                 FROM users
                 WHERE user_id = ?
             `).bind(currentUserId).all();
@@ -257,14 +258,24 @@ export async function onRequestPut(context) {
             }
         }
 
-        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED' || status === 'LOCKED')) {
+        if (isAdmin && status && (status === 'ACTIVE' || status === 'PENDING' || status === 'BLOCKED' || status === 'LOCKED')) {
             updates.push("status = ?");
             params.push(status);
             if (status === 'ACTIVE') {
                 updates.push("failed_attempts = 0");
+                updates.push("is_locked = 0");
+                updates.push("locked_at = NULL");
+                updates.push("email_verified = 1");
+            } else if (status === 'LOCKED') {
+                updates.push("is_locked = 1");
+                updates.push("locked_at = ?");
+                params.push(getKstDateTimeString());
+            } else if (status === 'PENDING') {
+                updates.push("email_verified = 0");
             }
         }
 
+        let passwordChanged = false;
         if (password && String(password).trim().length > 0) {
             if ((targetUser.auth_provider || 'local') === 'google') {
                 return new Response(JSON.stringify({
@@ -285,6 +296,8 @@ export async function onRequestPut(context) {
             const hashed = await hashPassword(trimmedPw);
             updates.push("password_hash = ?");
             params.push(hashed);
+            updates.push("must_change_password = 0");
+            passwordChanged = true;
         }
 
         if (updates.length === 0) {
@@ -303,13 +316,15 @@ export async function onRequestPut(context) {
             'Cache-Control': 'no-cache'
         };
 
-        // 본인 계정 수정 시 세션 쿠키의 닉네임 동기화
+        // 본인 계정 수정 시 세션 쿠키의 닉네임·비밀번호 변경 상태 동기화
         if (user_id === actor.user.user_id) {
+            const nextMustChange = passwordChanged ? false : (Number(targetUser.must_change_password || 0) === 1);
             const refreshedPayload = JSON.stringify({
                 user_id: actor.user.user_id,
                 nickname: updatedNickname,
                 role: actor.user.role,
                 auth_provider: targetUser.auth_provider || 'local',
+                must_change_password: nextMustChange,
                 timestamp: Date.now()
             });
             const refreshedToken = btoa(unescape(encodeURIComponent(refreshedPayload)));
@@ -391,8 +406,9 @@ export async function onRequestDelete(context) {
             statements.push(db.prepare(`DELETE FROM daily_snapshots WHERE account_id IN (${placeholders})`).bind(...accIds));
         }
 
-        // 종합 스냅샷({USER_ID}_ALL) 삭제
+        // 종합 스냅샷({USER_ID}_ALL) 및 쪽지·계좌·회원 삭제
         statements.push(db.prepare("DELETE FROM daily_snapshots WHERE account_id IN (?, ?)").bind(`${targetUserId.toUpperCase()}_ALL`, `${targetUserId.toLowerCase()}_ALL`));
+        statements.push(db.prepare("DELETE FROM admin_messages WHERE user_id = ?").bind(targetUserId));
         statements.push(db.prepare("DELETE FROM accounts WHERE user_id = ?").bind(targetUserId));
         statements.push(db.prepare("DELETE FROM users WHERE user_id = ?").bind(targetUserId));
 

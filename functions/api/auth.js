@@ -1,20 +1,235 @@
 // functions/api/auth.js
-// 세션 상태 확인(GET) 및 로그아웃(DELETE) 엔드포인트
-// 모든 로그인 인증은 Google OAuth(/api/auth/google)로 통합되어 로컬 ID/PW POST 로그인은 비활성화됨
+// ID/PW 로그인(POST), 세션 상태 확인(GET), 로그아웃(DELETE) 엔드포인트
+// - 비밀번호 3회 실패 후 4회차 로그인 시도에서 계정 잠금(is_locked=1, status='LOCKED', locked_at KST) 및 관리자 잠금해제 요청 쪽지 자동 생성
+// - 이메일 미인증(email_verified=0 / status='PENDING') 계정 로그인 차단
+// - 임시 비밀번호 로그인 시 must_change_password 플래그 반환
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
+import { getKstDateTimeString } from '../_utils/mail.js';
 
-// 1. 로컬 ID/PW 로그인 비활성화 (POST)
-export async function onRequestPost() {
-    return new Response(JSON.stringify({
-        success: false,
-        deprecated: true,
-        error: '아이디/비밀번호 로그인은 종료되었습니다. Google 계정으로 로그인해 주세요.'
-    }), {
-        status: 410,
-        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': 'no-cache',
+            ...extraHeaders
+        }
     });
 }
 
-// 2. 현재 로그인 상태 및 내 정보 확인 (GET)
+async function insertLoginLog(db, userId, clientIP, userAgent, status, kstTime) {
+    try {
+        await db.prepare(`
+            INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
+            VALUES (?, ?, ?, ?, ?)
+        `).bind(userId, clientIP, userAgent, status, kstTime).run();
+    } catch (logErr) {
+        console.error('로그인 감사 로그 기록 예외:', logErr);
+    }
+}
+
+async function ensureUnlockRequestMessage(db, userId, kstTime) {
+    try {
+        const pending = await db.prepare(`
+            SELECT msg_id
+            FROM admin_messages
+            WHERE user_id = ? AND msg_type = 'UNLOCK_REQUEST' AND is_resolved = 0
+            ORDER BY msg_id DESC
+            LIMIT 1
+        `).bind(userId).first();
+
+        if (pending) {
+            return { created: false, msg_id: pending.msg_id };
+        }
+
+        const title = '계정 잠금 해제 및 임시 비밀번호 요청';
+        const content = `[${userId}] 회원이 비밀번호 3회 오류 후 4회차 시도로 계정이 자동 잠금되었습니다. (${kstTime} KST) 잠금 해제 및 임시 비밀번호 메일 발송을 확인해 주세요.`;
+
+        await db.prepare(`
+            INSERT INTO admin_messages (user_id, msg_type, title, content, is_read, is_resolved, created_at)
+            VALUES (?, 'UNLOCK_REQUEST', ?, ?, 0, 0, ?)
+        `).bind(userId, title, content, kstTime).run();
+
+        return { created: true };
+    } catch (msgErr) {
+        console.error('자동 잠금해제 요청 쪽지 생성 예외:', msgErr);
+        return { created: false, error: msgErr.message };
+    }
+}
+
+// 1. ID/PW 로그인 처리 (POST /api/auth)
+export async function onRequestPost(context) {
+    const { request, env } = context;
+    const clientIP = request.headers.get('CF-Connecting-IP') || request.headers.get('x-real-ip') || '127.0.0.1';
+    const userAgent = request.headers.get('User-Agent') || 'Unknown';
+    const kstTime = getKstDateTimeString();
+
+    try {
+        const db = env.DB;
+        const body = await request.json().catch(() => ({}));
+        const rawIdentifier = String(body.user_id || body.email || '').trim();
+        const password = body.password;
+
+        const isEmailInput = rawIdentifier.includes('@');
+        const idRegex = /^[a-zA-Z0-9]{4,16}$/;
+        if (!rawIdentifier || (!isEmailInput && !idRegex.test(rawIdentifier))) {
+            return jsonResponse({
+                success: false,
+                error: '아이디(영문/숫자 4~16자리)를 올바르게 입력해 주세요.'
+            }, 400);
+        }
+
+        const normalizedPassword = convertKorToEngKey(password);
+        if (!normalizedPassword) {
+            return jsonResponse({
+                success: false,
+                error: '비밀번호를 입력해 주세요.'
+            }, 400);
+        }
+
+        const hashedInputPw = await hashPassword(normalizedPassword);
+
+        // 1) DB에서 사용자 조회 (아이디 또는 이메일)
+        const user = isEmailInput
+            ? await db.prepare("SELECT * FROM users WHERE LOWER(email) = ?").bind(rawIdentifier.toLowerCase()).first()
+            : await db.prepare("SELECT * FROM users WHERE user_id = ?").bind(rawIdentifier).first();
+
+        if (!user) {
+            await insertLoginLog(db, rawIdentifier, clientIP, userAgent, 'FAIL', kstTime);
+            return jsonResponse({
+                success: false,
+                locked: false,
+                error: '아이디 또는 비밀번호가 일치하지 않습니다.'
+            }, 401);
+        }
+
+        const targetUserId = user.user_id;
+
+        // 2) 관리자 정지(BLOCKED) 상태 차단
+        if (user.status === 'BLOCKED') {
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+            return jsonResponse({
+                success: false,
+                locked: false,
+                error: '관리자에 의해 이용이 정지(차단)된 계정입니다. 관리자에게 문의하세요.'
+            }, 403);
+        }
+
+        // 3) 이메일 미인증(PENDING / email_verified = 0) 계정 로그인 차단
+        if (user.status === 'PENDING' || Number(user.email_verified ?? 1) === 0) {
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+            return jsonResponse({
+                success: false,
+                locked: false,
+                emailUnverified: true,
+                email: user.email || '',
+                error: '이메일 인증이 완료되지 않은 계정입니다. 이메일 인증을 완료한 후 로그인해 주세요.'
+            }, 403);
+        }
+
+        // 4) 이미 잠긴(LOCKED / is_locked = 1) 상태 차단
+        if (user.status === 'LOCKED' || Number(user.is_locked || 0) === 1) {
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+            await ensureUnlockRequestMessage(db, targetUserId, kstTime);
+            return jsonResponse({
+                success: false,
+                locked: true,
+                unlockRequestSent: true,
+                error: '계정이 잠겼습니다. 관리자에게 잠금해제 요청 쪽지가 전달되었으며, 관리자의 잠금해제 메일 발송 후 임시 비밀번호로 로그인해 주세요.'
+            }, 403);
+        }
+
+        // 5) Google 전용 플레이스홀더 계정 차단 안내
+        if (String(user.password_hash || '').startsWith('GOOGLE_OAUTH_ONLY:')) {
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+            return jsonResponse({
+                success: false,
+                locked: false,
+                error: 'Google 계정으로 연동된 회원입니다. Google 로그인 버튼을 이용해 주세요.'
+            }, 400);
+        }
+
+        // 6) 비밀번호 검증 및 3회 오류 후 4회차 잠금 처리
+        const currentFailCount = Number(user.failed_attempts || 0);
+        if (user.password_hash !== hashedInputPw) {
+            const nextFailCount = currentFailCount + 1;
+            const shouldLock = nextFailCount >= 4;
+
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+
+            if (shouldLock) {
+                await db.prepare(`
+                    UPDATE users
+                    SET failed_attempts = ?, status = 'LOCKED', is_locked = 1, locked_at = ?
+                    WHERE user_id = ?
+                `).bind(nextFailCount, kstTime, targetUserId).run();
+
+                await ensureUnlockRequestMessage(db, targetUserId, kstTime);
+
+                return jsonResponse({
+                    success: false,
+                    locked: true,
+                    unlockRequestSent: true,
+                    failedAttempts: nextFailCount,
+                    error: '비밀번호 3회 오류 후 4회차 시도로 계정이 잠겼습니다. 관리자에게 잠금해제 요청 쪽지가 자동 발송되었습니다.'
+                }, 403);
+            }
+
+            await db.prepare(
+                "UPDATE users SET failed_attempts = ? WHERE user_id = ?"
+            ).bind(nextFailCount, targetUserId).run();
+
+            return jsonResponse({
+                success: false,
+                locked: false,
+                failedAttempts: nextFailCount,
+                error: `아이디 또는 비밀번호가 일치하지 않습니다. (${nextFailCount}/3회 실패, 4회차 실패 시 계정 잠금)`
+            }, 401);
+        }
+
+        // 7) 로그인 성공 -> 실패 횟수 및 잠금 상태 초기화 + 감사 로그 기록
+        if (currentFailCount > 0 || Number(user.is_locked || 0) !== 0 || user.locked_at) {
+            await db.prepare(`
+                UPDATE users
+                SET failed_attempts = 0, is_locked = 0, locked_at = NULL
+                WHERE user_id = ?
+            `).bind(targetUserId).run();
+        }
+        await insertLoginLog(db, targetUserId, clientIP, userAgent, 'SUCCESS', kstTime);
+
+        const mustChangePassword = Number(user.must_change_password || 0) === 1;
+        const authProvider = user.auth_provider || 'local';
+
+        // 8) 보안 세션 쿠키 발급 (기존 규격 유지: 1시간, HttpOnly, Secure, SameSite=Lax)
+        const sessionPayload = JSON.stringify({
+            user_id: user.user_id,
+            nickname: user.nickname,
+            role: user.role,
+            auth_provider: authProvider,
+            must_change_password: mustChangePassword,
+            timestamp: Date.now()
+        });
+        const sessionToken = btoa(unescape(encodeURIComponent(sessionPayload)));
+        const cookieHeader = `auth_token=${sessionToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`;
+
+        return jsonResponse({
+            success: true,
+            mustChangePassword,
+            user: {
+                user_id: user.user_id,
+                nickname: user.nickname,
+                role: user.role,
+                auth_provider: authProvider,
+                must_change_password: mustChangePassword
+            }
+        }, 200, { 'Set-Cookie': cookieHeader });
+
+    } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+    }
+}
+
+// 2. 현재 로그인 상태 및 내 정보 확인 (GET /api/auth)
 export async function onRequestGet(context) {
     const { request, env } = context;
     const cookieHeader = request.headers.get('Cookie') || '';
@@ -28,60 +243,73 @@ export async function onRequestGet(context) {
 
     const token = cookies['auth_token'];
     if (!token) {
-        return new Response(JSON.stringify({ loggedIn: false }), {
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-        });
+        return jsonResponse({ loggedIn: false }, 200);
     }
 
     try {
         const decoded = decodeURIComponent(escape(atob(token)));
         const session = JSON.parse(decoded);
 
-        // 실시간 계정 정지 여부 확인
-        let authProvider = session.auth_provider || 'google';
+        let authProvider = session.auth_provider || 'local';
+        let mustChangePassword = Boolean(session.must_change_password);
+        let nickname = session.nickname;
+        let role = session.role;
+
         if (session && session.user_id) {
             const db = env.DB;
-            const currentUser = await db.prepare("SELECT status, auth_provider FROM users WHERE user_id = ?").bind(session.user_id).first();
-            if (currentUser && (currentUser.status === 'BLOCKED' || currentUser.status === 'LOCKED')) {
+            const currentUser = await db.prepare(`
+                SELECT nickname, role, status, auth_provider, email_verified, is_locked, must_change_password
+                FROM users
+                WHERE user_id = ?
+            `).bind(session.user_id).first();
+
+            if (!currentUser) {
                 const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
-                const errMsg = currentUser.status === 'LOCKED' ? '계정이 잠겼습니다.' : '계정이 정지되었습니다.';
-                return new Response(JSON.stringify({ loggedIn: false, error: errMsg }), {
-                    headers: {
-                        'Content-Type': 'application/json; charset=UTF-8',
-                        'Set-Cookie': expireCookie
-                    }
-                });
+                return jsonResponse({ loggedIn: false, error: '유효하지 않은 사용자입니다.' }, 200, { 'Set-Cookie': expireCookie });
             }
-            if (currentUser && currentUser.auth_provider) {
-                authProvider = currentUser.auth_provider;
+
+            if (
+                currentUser.status === 'BLOCKED' ||
+                currentUser.status === 'LOCKED' ||
+                Number(currentUser.is_locked || 0) === 1 ||
+                currentUser.status === 'PENDING' ||
+                Number(currentUser.email_verified ?? 1) === 0
+            ) {
+                const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
+                let errMsg = '접근이 제한된 계정입니다.';
+                if (currentUser.status === 'LOCKED' || Number(currentUser.is_locked || 0) === 1) {
+                    errMsg = '계정이 잠겼습니다.';
+                } else if (currentUser.status === 'BLOCKED') {
+                    errMsg = '계정이 정지되었습니다.';
+                } else {
+                    errMsg = '이메일 인증이 완료되지 않은 계정입니다.';
+                }
+                return jsonResponse({ loggedIn: false, error: errMsg }, 200, { 'Set-Cookie': expireCookie });
             }
+
+            if (currentUser.auth_provider) authProvider = currentUser.auth_provider;
+            if (currentUser.nickname) nickname = currentUser.nickname;
+            if (currentUser.role) role = currentUser.role;
+            mustChangePassword = Number(currentUser.must_change_password || 0) === 1;
         }
 
-        return new Response(JSON.stringify({
+        return jsonResponse({
             loggedIn: true,
             user: {
                 user_id: session.user_id,
-                nickname: session.nickname,
-                role: session.role,
-                auth_provider: authProvider
+                nickname,
+                role,
+                auth_provider: authProvider,
+                must_change_password: mustChangePassword
             }
-        }), {
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-        });
+        }, 200);
     } catch (_) {
-        return new Response(JSON.stringify({ loggedIn: false }), {
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-        });
+        return jsonResponse({ loggedIn: false }, 200);
     }
 }
 
-// 3. 로그아웃 처리 (DELETE) - 쿠키를 즉시 만료시켜 삭제
+// 3. 로그아웃 처리 (DELETE /api/auth) - 쿠키를 즉시 만료시켜 삭제
 export async function onRequestDelete() {
     const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
-    return new Response(JSON.stringify({ success: true, message: '로그아웃 되었습니다.' }), {
-        headers: {
-            'Content-Type': 'application/json; charset=UTF-8',
-            'Set-Cookie': expireCookie
-        }
-    });
+    return jsonResponse({ success: true, message: '로그아웃 되었습니다.' }, 200, { 'Set-Cookie': expireCookie });
 }

@@ -6,11 +6,15 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,              -- SHA-256 단방향 암호화 해시
     nickname TEXT NOT NULL,                   -- 닉네임 (기본: 일개미, 개미_001 등)
     email TEXT,                               -- 회원 이메일
+    email_verified INTEGER DEFAULT 1,         -- 이메일 인증 완료 여부 (0: 미인증, 1: 인증완료)
     google_id TEXT UNIQUE,                    -- Google OAuth 고유 식별자 (sub)
     auth_provider TEXT DEFAULT 'local',       -- 인증 방식: 'local' | 'google'
     role TEXT DEFAULT 'USER',                 -- 권한: 'ADMIN' | 'USER'
-    status TEXT DEFAULT 'ACTIVE',             -- 상태: 'ACTIVE' | 'BLOCKED' | 'LOCKED'
-    failed_attempts INTEGER DEFAULT 0,        -- 로그인 연속 실패 횟수 (4회 실패 시 LOCKED)
+    status TEXT DEFAULT 'ACTIVE',             -- 상태: 'ACTIVE' | 'PENDING' | 'BLOCKED' | 'LOCKED'
+    failed_attempts INTEGER DEFAULT 0,        -- 로그인 연속 실패 횟수 (3회 실패 후 4회차 잠금)
+    is_locked INTEGER DEFAULT 0,              -- 계정 잠금 여부 (0: 정상, 1: 잠금)
+    locked_at TEXT,                           -- 계정 잠금 시각 (KST: YYYY-MM-DD HH:mm:ss)
+    must_change_password INTEGER DEFAULT 0,   -- 임시 비밀번호 변경 필요 여부 (0: 불필요, 1: 변경필요)
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
 

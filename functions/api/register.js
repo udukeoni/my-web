@@ -1,13 +1,137 @@
 // functions/api/register.js
-// 기존 이메일 인증 기반 회원가입은 Google OAuth(/api/auth/google) 간편 가입으로 통합됨
+// ID/PW 회원가입 및 이메일 인증 검증 API
+import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
+import { getKstDateTimeString, isValidEmail } from '../_utils/mail.js';
 
-export async function onRequestPost() {
-    return new Response(JSON.stringify({
-        success: false,
-        deprecated: true,
-        error: '회원가입은 Google 계정 간편 가입으로 통합되었습니다. [Google 계정으로 시작하기] 버튼을 이용해 주세요.'
-    }), {
-        status: 410,
-        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+function jsonResponse(body, status = 200) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': 'no-cache'
+        }
     });
+}
+
+export async function onRequestPost(context) {
+    const { request, env } = context;
+
+    try {
+        const db = env.DB;
+        const body = await request.json().catch(() => ({}));
+        const user_id = String(body.user_id || '').trim();
+        const password = body.password;
+        const nickname = body.nickname;
+        const email = String(body.email || '').trim().toLowerCase();
+
+        // 1. 유효성 검사 (아이디: 영문/숫자 4~16자리)
+        const idRegex = /^[a-zA-Z0-9]{4,16}$/;
+        if (!user_id || !idRegex.test(user_id)) {
+            return jsonResponse({
+                success: false,
+                error: '아이디는 영문 및 숫자로만 4~16자리여야 합니다.'
+            }, 400);
+        }
+
+        const normalizedPassword = convertKorToEngKey(password);
+        if (!normalizedPassword || normalizedPassword.length < 4) {
+            return jsonResponse({
+                success: false,
+                error: '비밀번호는 최소 4자리 이상 입력해 주세요.'
+            }, 400);
+        }
+
+        if (!email || !isValidEmail(email)) {
+            return jsonResponse({
+                success: false,
+                error: '올바른 이메일 주소를 입력해 주세요.'
+            }, 400);
+        }
+
+        const userNickname = (nickname && String(nickname).trim())
+            ? String(nickname).trim().slice(0, 20)
+            : `개미_${user_id.slice(0, 4)}`;
+
+        // 2. 중복 아이디 및 중복 이메일 검사
+        const existing = await db.prepare("SELECT user_id FROM users WHERE user_id = ?").bind(user_id).first();
+        if (existing) {
+            return jsonResponse({
+                success: false,
+                error: '이미 사용 중인 아이디입니다. 다른 아이디를 입력해 주세요.'
+            }, 409);
+        }
+
+        const existingEmail = await db.prepare("SELECT user_id FROM users WHERE LOWER(email) = ?").bind(email).first();
+        if (existingEmail) {
+            return jsonResponse({
+                success: false,
+                error: '이미 가입된 이메일 주소입니다.'
+            }, 409);
+        }
+
+        // 3. 서버 측 이메일 5자리 인증 완료 여부 검증
+        const latestVerify = await db.prepare(`
+            SELECT verify_id, verified, expires_at
+            FROM email_verifications
+            WHERE LOWER(email) = ?
+            ORDER BY verify_id DESC
+            LIMIT 1
+        `).bind(email).first();
+
+        const nowKst = getKstDateTimeString(0);
+        const isPreVerified = Boolean(
+            latestVerify &&
+            Number(latestVerify.verified) === 1 &&
+            nowKst <= latestVerify.expires_at
+        );
+
+        // 기본 정책: 가입 전 이메일 5자리 인증 필수 (allow_unverified 명시 요청이 없는 한 차단)
+        if (!isPreVerified && body.allow_unverified !== true) {
+            const expired = Boolean(latestVerify && Number(latestVerify.verified) === 1 && nowKst > latestVerify.expires_at);
+            return jsonResponse({
+                success: false,
+                error: expired
+                    ? '이메일 인증 유효시간이 만료되었습니다. 다시 인증해 주세요.'
+                    : '이메일 5자리 인증을 완료해 주세요.'
+            }, 400);
+        }
+
+        // 4. 비밀번호 SHA-256 해싱 (한글 입력 시 표준 영문 키 변환 후 해싱)
+        const hashedPassword = await hashPassword(normalizedPassword);
+
+        // 5. D1 users 테이블에 신규 로컬 일반 회원(USER) 등록 (KST 타임스탬프 준수)
+        const accountStatus = isPreVerified ? 'ACTIVE' : 'PENDING';
+        const emailVerifiedFlag = isPreVerified ? 1 : 0;
+
+        await db.prepare(`
+            INSERT INTO users (
+                user_id, password_hash, nickname, email, email_verified,
+                auth_provider, role, status, failed_attempts, is_locked,
+                locked_at, must_change_password, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'local', 'USER', ?, 0, 0, NULL, 0, ?)
+        `).bind(
+            user_id,
+            hashedPassword,
+            userNickname,
+            email,
+            emailVerifiedFlag,
+            accountStatus,
+            nowKst
+        ).run();
+
+        return jsonResponse({
+            success: true,
+            email_verified: isPreVerified,
+            message: isPreVerified
+                ? '회원가입이 완료되었습니다. 로그인해 주세요!'
+                : '회원가입이 접수되었습니다. 이메일 인증을 완료한 후 로그인해 주세요.'
+        }, 200);
+
+    } catch (err) {
+        return jsonResponse({
+            success: false,
+            error: '회원가입 처리 중 오류: ' + err.message
+        }, 500);
+    }
 }

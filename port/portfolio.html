@@ -380,8 +380,49 @@
     </div>
   </div>
 
+  <!-- 임시 비밀번호 로그인 시 비밀번호 변경 안내 모달 -->
+  <div id="forcePasswordChangeModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-amber-50/80">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-xs">
+            <i class="fa-solid fa-key"></i>
+          </span>
+          <h3 class="font-bold text-slate-800 text-sm">임시 비밀번호 변경 필요</h3>
+        </div>
+      </div>
+      <form id="forcePasswordChangeForm" onsubmit="handlePortfolioPasswordChange(event)" class="p-5 space-y-3.5 text-xs">
+        <div class="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 leading-relaxed">
+          임시 비밀번호로 로그인된 상태입니다.<br>
+          보안을 위해 <strong>새 비밀번호</strong>로 변경한 뒤 서비스를 이용해 주세요.
+        </div>
+        <div>
+          <label for="portCurrPw" class="block font-semibold text-slate-700 mb-1">현재(임시) 비밀번호</label>
+          <input type="password" id="portCurrPw" required autocomplete="current-password" placeholder="임시 비밀번호 입력"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+        <div>
+          <label for="portNewPw" class="block font-semibold text-slate-700 mb-1">새 비밀번호 (4자 이상)</label>
+          <input type="password" id="portNewPw" required autocomplete="new-password" placeholder="새 비밀번호 입력"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label for="portConfirmPw" class="block font-semibold text-slate-700 mb-1">새 비밀번호 확인</label>
+          <input type="password" id="portConfirmPw" required autocomplete="new-password" placeholder="새 비밀번호 다시 입력"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div id="portChangePwError" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
+        <div id="portChangePwSuccess" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
+        <div class="flex items-center gap-2 pt-1">
+          <button type="button" onclick="handleAppLogout()" class="px-3 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-medium transition text-xs">로그아웃</button>
+          <button type="submit" id="btnPortChangePwSubmit" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition text-xs">비밀번호 변경 완료</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
-    // 💡 관리자 권한 확인 후 [사용자관리] 메뉴 노출
+    // 💡 관리자 권한 확인 후 [사용자관리] 메뉴 노출 및 임시 비밀번호 변경 강제 안내
     async function checkAdminStatus() {
       try {
         const res = await fetch('/api/auth');
@@ -391,8 +432,61 @@
             const adminNav = document.getElementById('navAdminUsers');
             if (adminNav) adminNav.classList.remove('hidden');
           }
+          if (data.user.must_change_password) {
+            const modal = document.getElementById('forcePasswordChangeModal');
+            if (modal) modal.classList.remove('hidden');
+          }
         }
       } catch (_) {}
+    }
+
+    async function handlePortfolioPasswordChange(e) {
+      e.preventDefault();
+      const currEl = document.getElementById('portCurrPw');
+      const newEl = document.getElementById('portNewPw');
+      const confEl = document.getElementById('portConfirmPw');
+      const errBox = document.getElementById('portChangePwError');
+      const succBox = document.getElementById('portChangePwSuccess');
+      const btn = document.getElementById('btnPortChangePwSubmit');
+
+      if (errBox) errBox.classList.add('hidden');
+      if (succBox) succBox.classList.add('hidden');
+
+      const current_password = (currEl?.value || '').trim();
+      const new_password = (newEl?.value || '').trim();
+      const confirm_password = (confEl?.value || '').trim();
+
+      if (new_password.length < 4) {
+        if (errBox) { errBox.textContent = '새 비밀번호는 4자 이상 입력해 주세요.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+      if (new_password !== confirm_password) {
+        if (errBox) { errBox.textContent = '새 비밀번호와 비밀번호 확인이 일치하지 않습니다.'; errBox.classList.remove('hidden'); }
+        return;
+      }
+
+      if (btn) { btn.disabled = true; btn.textContent = '변경 중...'; }
+      try {
+        const res = await fetch('/api/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password, new_password, confirm_password })
+        });
+        const result = await res.json();
+        if (result.success) {
+          if (succBox) { succBox.textContent = result.message || '비밀번호가 변경되었습니다.'; succBox.classList.remove('hidden'); }
+          setTimeout(() => {
+            document.getElementById('forcePasswordChangeModal')?.classList.add('hidden');
+          }, 800);
+        } else if (errBox) {
+          errBox.textContent = result.error || '비밀번호 변경 실패';
+          errBox.classList.remove('hidden');
+        }
+      } catch (err) {
+        if (errBox) { errBox.textContent = '서버 통신 오류: ' + err.message; errBox.classList.remove('hidden'); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '비밀번호 변경 완료'; }
+      }
     }
 
     async function handleAppLogout(e) {

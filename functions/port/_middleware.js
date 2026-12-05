@@ -15,9 +15,9 @@ export async function onRequest(context) {
 
     const token = cookies['auth_token'];
 
-    // 1. 토큰이 아예 없는 경우 -> 로그인 페이지로 즉시 강제 튕겨내기(리다이렉트)
+    // 1. 토큰이 아예 없는 경우 -> 메인(로그인 모달 자동 오픈)으로 리다이렉트
     if (!token) {
-        return Response.redirect(new URL('/login.html', request.url), 302);
+        return Response.redirect(new URL('/?login=1', request.url), 302);
     }
 
     try {
@@ -26,14 +26,14 @@ export async function onRequest(context) {
         const session = JSON.parse(decoded);
 
         if (!session || !session.user_id) {
-            return Response.redirect(new URL('/login.html', request.url), 302);
+            return Response.redirect(new URL('/?login=1', request.url), 302);
         }
 
         // 정상 로그인된 사용자 -> 원래 보려던 포트폴리오 페이지 통과
         return await next();
 
     } catch (e) {
-        // 위조되거나 손상된 세션 토큰인 경우 로그인 화면으로 이동
-        return Response.redirect(new URL('/login.html', request.url), 302);
+        // 위조되거나 손상된 세션 토큰인 경우 메인 로그인 화면으로 이동
+        return Response.redirect(new URL('/?login=1', request.url), 302);
     }
 }

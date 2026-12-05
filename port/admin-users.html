@@ -23,7 +23,7 @@
         <h1 class="font-bold text-sm sm:text-xl text-slate-900 tracking-tight">
           사용자 관리
         </h1>
-        <span id="headerRoleBadge" class="text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">
+        <span id="headerRoleBadge" class="hidden text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">
           관리자
         </span>
       </div>
@@ -75,7 +75,7 @@
                   onclick="switchAdminSection('users')"
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>등록 회원 목록</span>
+            <span id="menuBtnUsersLabel">회원관리</span>
           </button>
         </nav>
       </aside>
@@ -163,7 +163,7 @@
       <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">등록 회원 목록</h2>
+          <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">회원 목록</h2>
           <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
         </div>
         <button type="button" id="btnRefreshUsers" onclick="loadAdminData()" class="px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg border border-slate-200 transition active:scale-95 flex items-center gap-1">
@@ -206,8 +206,7 @@
     </div>
 
     <!-- 하단 정책 안내 푸터 -->
-    <footer class="pt-3 pb-2 border-t border-slate-200/70 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
-      <p>sleepingant 자산 관리 시스템 · 계정 보안 및 개인정보 처리 기준을 준수합니다.</p>
+    <footer class="pt-3 pb-2 border-t border-slate-200/70 flex items-center justify-end gap-2 text-[11px] text-slate-400">
       <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
         <a href="policy.html" class="hover:text-blue-600 transition">이용약관 · 개인정보 · 면책</a>
         <span class="text-slate-300">|</span>
@@ -501,8 +500,9 @@
       }
     }
 
-    function applyRoleUI(isAdmin) {
+    function applyRoleUI(isAdmin, userRole) {
       const headerBadge = document.getElementById('headerRoleBadge');
+      const menuBtnUsersLabel = document.getElementById('menuBtnUsersLabel');
       const userSectionTitle = document.getElementById('userSectionTitle');
       const logSectionTitle = document.getElementById('logSectionTitle');
       const modalTitle = document.getElementById('modalTitle');
@@ -510,14 +510,24 @@
       const btnRefreshUsers = document.getElementById('btnRefreshUsers');
       const thUserNoCol = document.getElementById('thUserNoCol');
       const thMessageCol = document.getElementById('thMessageCol');
+      const normalizedRole = String(userRole || (isAdmin ? 'ADMIN' : 'USER')).toUpperCase();
+
+      if (headerBadge) {
+        if (normalizedRole === 'ADMIN' || isAdmin) {
+          headerBadge.textContent = '관리자';
+          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200';
+        } else if (normalizedRole === 'MNG') {
+          headerBadge.textContent = '매니저';
+          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200';
+        } else {
+          headerBadge.className = 'hidden';
+        }
+      }
 
       if (isAdmin) {
         document.title = '사용자 관리 - sleepingant 관리자';
-        if (headerBadge) {
-          headerBadge.textContent = '관리자';
-          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200';
-        }
-        if (userSectionTitle) userSectionTitle.textContent = '등록 회원 목록';
+        if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '회원관리';
+        if (userSectionTitle) userSectionTitle.textContent = '회원 목록';
         if (logSectionTitle) logSectionTitle.textContent = '로그인 기록';
         if (modalTitle) modalTitle.textContent = '회원 정보 관리';
         if (userCountBadge) userCountBadge.classList.remove('hidden');
@@ -526,10 +536,7 @@
         if (thMessageCol) thMessageCol.classList.remove('hidden');
       } else {
         document.title = '내 계정 정보 - sleepingant';
-        if (headerBadge) {
-          headerBadge.textContent = '일반 회원';
-          headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
-        }
+        if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '내 계정';
         if (userSectionTitle) userSectionTitle.textContent = '내 계정 정보';
         if (logSectionTitle) logSectionTitle.textContent = '내 로그인 기록';
         if (modalTitle) modalTitle.textContent = '내 계정 정보 수정';
@@ -562,7 +569,8 @@
         if (!data.success) throw new Error(data.error);
 
         isCurrentUserAdmin = Boolean(data.isAdmin);
-        applyRoleUI(isCurrentUserAdmin);
+        const currentUserRole = data.role || data.userRole || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].role : '');
+        applyRoleUI(isCurrentUserAdmin, currentUserRole);
 
         cachedUsersList = data.users || [];
         cachedAllLogs = data.loginLogs || [];
@@ -602,9 +610,9 @@
           return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">미인증</span>`;
         }
         const tempBadge = Number(u.must_change_password || 0) === 1
-          ? ` <span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">임시비번</span>`
+          ? `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">임시비번</span>`
           : '';
-        return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">정상</span>${tempBadge}`;
+        return tempBadge;
       };
 
       const getMessageIconHtml = (u) => {
@@ -635,9 +643,6 @@
             : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
           const statusBadge = getStatusBadge(u, false);
-          const providerBadge = (u.auth_provider || 'local') === 'google'
-            ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-200">Google</span>'
-            : '';
           const userNoCell = isCurrentUserAdmin
             ? `<td class="py-3 px-4 text-center font-mono text-slate-400">${u.user_no}</td>`
             : '';
@@ -647,7 +652,7 @@
             <tr class="hover:bg-blue-50/40 transition border-b border-slate-100">
               ${userNoCell}
               <td class="py-3 px-4 font-bold text-blue-600 hover:text-blue-800 underline underline-offset-4 cursor-pointer" onclick="openEditUserModal('${u.user_id}')">
-                <span class="inline-flex items-center gap-1"><svg class="w-3 h-3 opacity-70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>${u.user_id}</span>${providerBadge}
+                <span class="inline-flex items-center gap-1"><svg class="w-3 h-3 opacity-70 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>${u.user_id}</span>
               </td>
               ${msgCell}
               <td class="py-3 px-4 text-slate-700">${u.nickname || '-'}</td>
@@ -674,24 +679,20 @@
             : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
 
           const statusBadge = getStatusBadge(u, true);
-          const providerBadge = (u.auth_provider || 'local') === 'google'
-            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-200">Google</span>'
-            : '';
           const msgBtn = isCurrentUserAdmin ? getMessageIconHtml(u) : '';
 
           return `
             <div class="p-3 bg-white border-b border-slate-100 text-xs">
-              <div class="flex justify-between items-center mb-1">
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="openEditUserModal('${u.user_id}')" class="flex items-center gap-1.5 font-bold text-blue-600 hover:underline">
+              <div class="flex justify-between items-center gap-2 mb-1">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <button type="button" onclick="openEditUserModal('${u.user_id}')" class="flex items-center gap-1.5 font-bold text-blue-600 hover:underline min-w-0 truncate">
                     <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                    <span>${u.user_id}</span>
-                    <span class="text-slate-500 font-normal">(${u.nickname || '닉네임 없음'})</span>
+                    <span class="truncate">${u.user_id}</span>
+                    <span class="text-slate-500 font-normal truncate">(${u.nickname || '닉네임 없음'})</span>
                   </button>
-                  ${providerBadge}
                   ${msgBtn}
                 </div>
-                <div class="flex items-center gap-1">
+                <div class="flex items-center gap-1 shrink-0">
                   ${roleBadge}
                   ${statusBadge}
                 </div>

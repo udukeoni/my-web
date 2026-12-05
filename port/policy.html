@@ -29,7 +29,7 @@
 </head>
 <body class="text-slate-800 antialiased">
 
-  <!-- 상단 고정 헤더 -->
+  <!-- 상단 고정 헤더 (독립 정책 안내 페이지) -->
   <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-40">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
@@ -43,19 +43,7 @@
           <p class="text-[11px] text-slate-500 truncate">이용약관 · 개인정보 처리방침 · 투자 및 시세 면책</p>
         </div>
       </div>
-
-      <nav class="flex items-center gap-1.5 text-xs font-semibold shrink-0">
-        <a href="../index.html"
-           class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-slate-100 transition flex items-center gap-1.5">
-          <i class="fa-solid fa-gauge-high text-[11px]"></i>
-          <span class="hidden sm:inline">공포탐욕지수</span>
-        </a>
-        <a href="portfolio.html"
-           class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 transition flex items-center gap-1.5">
-          <i class="fa-solid fa-chart-pie text-[11px]"></i>
-          <span>포트폴리오</span>
-        </a>
-      </nav>
+      <span class="text-[11px] font-semibold text-slate-400 whitespace-nowrap shrink-0">시행일 2026-12-05</span>
     </div>
   </header>
 
@@ -107,7 +95,7 @@
           </li>
           <li class="bg-white rounded-lg p-3 border border-slate-100 flex items-start gap-2">
             <span class="text-indigo-600 mt-0.5 shrink-0"><i class="fa-solid fa-lock"></i></span>
-            <span><strong>계정 보호 정책:</strong> 비밀번호 해시 저장, 3회 오류 후 4회차 자동 잠금·임시비번 변경 절차, 테스트 2계정 한정 Google OAuth 정책을 적용합니다.</span>
+            <span><strong>계정 보호 정책:</strong> 비밀번호의 안전한 암호화 처리, 3회 오류 후 4회차 자동 잠금 및 임시 비밀번호 변경 절차, 사전에 허용된 일부 테스트 계정 한정 Google 로그인 정책을 적용합니다.</span>
           </li>
         </ul>
       </div>
@@ -169,9 +157,9 @@
 
       <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
         <ul class="list-disc pl-5 space-y-1.5">
-          <li><strong>지연 및 캐싱:</strong> 외부 시세·환율·지수 API 연동 및 서버 캐싱 정책에 따라 실제 시장가 대비 수 분 이상 지연되거나 직전 동기화 시점의 값이 표시될 수 있습니다.</li>
-          <li><strong>오차·반올림·누락 가능성:</strong> 통화 환산(USD↔KRW), 소수점 반올림, 배당락·액면분할·티커 변경, 거래 수수료 및 제세금 반영 방식, 또는 외부 데이터 제공처의 장애로 인해 실제 증권사 평가금액과 차이가 발생하거나 일부 데이터가 누락될 수 있습니다.</li>
-          <li><strong>일별 스냅샷 및 OCR 입력:</strong> 자동·수동 기록된 일별 스냅샷과 이미지 텍스트 인식(OCR) 보조 기능의 결과는 오인식·누락 가능성이 있으므로, 이용자가 반드시 직접 검수하고 수정해야 합니다.</li>
+          <li><strong>지연 및 캐싱:</strong> 외부 시세·환율·지수 데이터 연동 및 서버 캐싱 정책에 따라 실제 시장가 대비 수 분 이상 지연되거나 직전 동기화 시점의 값이 표시될 수 있습니다.</li>
+          <li><strong>오차·반올림·누락 가능성:</strong> 통화 환산(USD↔KRW), 소수점 반올림, 배당락·액면분할·종목코드 변경, 거래 수수료 및 제세금 반영 방식, 또는 외부 데이터 제공처의 장애로 인해 실제 증권사 평가금액과 차이가 발생하거나 일부 데이터가 누락될 수 있습니다.</li>
+          <li><strong>일별 스냅샷 및 이미지 문자 인식 입력:</strong> 자동·수동 기록된 일별 스냅샷과 이미지 문자 인식 보조 기능의 결과는 오인식·누락 가능성이 있으므로, 이용자가 반드시 직접 검수하고 수정해야 합니다.</li>
           <li><strong>책임 제한:</strong> 실제 매매 주문, 세금 신고, 금융 의사결정 시에는 반드시 이용 중인 증권사·은행·공식 거래소의 확정 데이터를 기준으로 확인하시기 바랍니다. 시세·환율·지수 오차나 서비스 장애로 발생한 직·간접적 투자 손실에 대해 운영자는 법적 책임을 지지 않습니다.</li>
         </ul>
       </div>
@@ -189,7 +177,7 @@
           <h4 class="font-bold text-slate-800 text-sm">3-1. 최소 수집 원칙 (과도한 식별정보 미수집)</h4>
           <p>
             sleepingant는 서비스 제공에 꼭 필요한 최소한의 계정 정보만 처리합니다.
-            <strong>실명, 주민등록번호, 전화번호, 생년월일, 자택 주소, 실제 증권계좌번호·공인인증서·HTS 비밀번호 등 과도한 개인식별정보나 금융 보안정보를 요구하거나 수집하지 않습니다.</strong>
+            <strong>실명, 주민등록번호, 전화번호, 생년월일, 자택 주소, 실제 증권계좌번호·금융인증서·증권사 비밀번호 등 과도한 개인식별정보나 금융 보안정보를 요구하거나 수집하지 않습니다.</strong>
           </p>
         </div>
 
@@ -207,22 +195,22 @@
               <tbody class="divide-y divide-slate-100 text-slate-600">
                 <tr>
                   <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">일반 회원가입 (ID/PW)</td>
-                  <td class="py-2.5 px-3">아이디, 비밀번호(SHA-256 단방향 해시), 닉네임(선택), 이메일 주소, 약관 동의 여부·일시·버전</td>
-                  <td class="py-2.5 px-3">회원 식별, 계정별 포트폴리오 데이터 격리, <strong>회원가입 5자리 이메일 본인 인증 및 계정 보안(잠금 해제·임시 비밀번호 발급)</strong></td>
+                  <td class="py-2.5 px-3">아이디, 비밀번호(안전한 단방향 암호화 처리), 닉네임(선택), 이메일 주소, 약관 동의 여부·일시·버전</td>
+                  <td class="py-2.5 px-3">회원 식별, 계정별 포트폴리오 데이터 분리 관리, <strong>회원가입 5자리 이메일 본인 인증 및 계정 보안(잠금 해제·임시 비밀번호 발급)</strong></td>
                 </tr>
                 <tr>
-                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">Google OAuth (테스트 2계정 한정)</td>
-                  <td class="py-2.5 px-3">Google 고유 식별자(<code>sub</code>), 인증된 이메일 주소, 인증 방식(<code>auth_provider</code>)</td>
-                  <td class="py-2.5 px-3">사전 등록·허용된 테스트 2계정(<code>antmaster84</code>, <code>workerant01</code>)의 기존 계정 연동 및 로그인 인증 (일반 회원의 Google 신규 자동 가입은 제한)</td>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">Google 로그인 (일부 테스트 계정 한정)</td>
+                  <td class="py-2.5 px-3">Google 계정 식별 정보, 인증된 이메일 주소, 연동 상태</td>
+                  <td class="py-2.5 px-3">사전에 허용된 일부 테스트 계정의 기존 계정 연동 및 로그인 인증 (일반 회원의 Google 신규 자동 가입은 제한)</td>
                 </tr>
                 <tr>
-                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">로그인 감사 로그 (<code>login_logs</code>)</td>
-                  <td class="py-2.5 px-3">사용자 ID(또는 시도 식별자), 접속 IP, 브라우저/기기 정보(User-Agent), 성공/실패 여부, 시도 시각(KST)</td>
-                  <td class="py-2.5 px-3">무단 접근·무차별 대입 시도 탐지, 계정 보안 감사 및 오류 대응</td>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">로그인 보안 기록</td>
+                  <td class="py-2.5 px-3">로그인 시도 계정, 접속 IP, 브라우저/기기 환경 정보, 성공/실패 여부, 시도 시각(KST)</td>
+                  <td class="py-2.5 px-3">무단 접근·비정상 로그인 시도 탐지, 계정 보안 점검 및 오류 대응</td>
                 </tr>
                 <tr>
-                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">잠금 해제 요청 (<code>admin_messages</code>)</td>
-                  <td class="py-2.5 px-3">사용자 ID, 요청 유형·제목·내용, 확인·처리 상태, 작성 시각(KST)</td>
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">잠금 해제 및 문의 요청</td>
+                  <td class="py-2.5 px-3">요청 계정, 요청 유형·제목·내용, 확인·처리 상태, 작성 시각(KST)</td>
                   <td class="py-2.5 px-3">계정 잠금 해제 확인, 임시 비밀번호 발급 및 관리자 지원 처리</td>
                 </tr>
                 <tr>
@@ -241,18 +229,18 @@
         <div class="space-y-1.5">
           <h4 class="font-bold text-slate-800 text-sm">3-3. 비밀번호 보호, 계정 잠금 및 임시 비밀번호 보안 절차</h4>
           <ul class="list-disc pl-5 space-y-1">
-            <li><strong>비밀번호 단방향 해시 저장:</strong> 이용자의 비밀번호 및 발급되는 임시 비밀번호는 평문으로 저장하지 않고 단방향 암호화 해시(SHA-256)로 변환하여 저장합니다.</li>
-            <li><strong>3회 오류 후 4회차 자동 잠금:</strong> 비밀번호가 3회 연속 틀린 뒤 4회차 로그인 시도에서도 일치하지 않으면 계정이 자동 잠금(<code>is_locked = 1</code>, <code>LOCKED</code>)되며, 관리자에게 잠금해제 요청 쪽지(<code>UNLOCK_REQUEST</code>)가 자동 전달됩니다.</li>
-            <li><strong>임시 비밀번호 변경 의무(<code>must_change_password</code>):</strong> 관리자가 잠금을 해제하며 이메일로 임시 비밀번호를 발송한 경우, 해당 임시 비밀번호로 로그인 직후 반드시 본인만 아는 새 비밀번호로 변경해야 포트폴리오를 정상 이용할 수 있습니다.</li>
-            <li><strong>세션 쿠키:</strong> 로그인 유지용 세션 쿠키(<code>auth_token</code>)는 <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code> 속성으로 발급되며 유효기간(1시간) 만료 또는 로그아웃 시 삭제됩니다.</li>
+            <li><strong>비밀번호 암호화 보관:</strong> 이용자의 비밀번호 및 발급되는 임시 비밀번호는 원문 그대로 저장하지 않고 복원이 불가능한 안전한 암호화 처리를 거쳐 보관합니다.</li>
+            <li><strong>3회 오류 후 4회차 자동 잠금:</strong> 비밀번호가 3회 연속 틀린 뒤 4회차 로그인 시도에서도 일치하지 않으면 계정이 자동 잠금 처리되며, 관리자에게 잠금 해제 요청이 자동 전달됩니다.</li>
+            <li><strong>임시 비밀번호 변경 절차:</strong> 관리자가 잠금을 해제하며 이메일로 임시 비밀번호를 발송한 경우, 해당 임시 비밀번호로 로그인 직후 반드시 본인만 아는 새 비밀번호로 변경해야 서비스를 정상 이용할 수 있습니다.</li>
+            <li><strong>보안 세션 관리:</strong> 로그인 유지를 위해 보안 속성이 적용된 세션이 발급되며, 일정 시간 경과 또는 로그아웃 시 안전하게 만료·삭제됩니다.</li>
           </ul>
         </div>
 
         <div class="space-y-1.5">
-          <h4 class="font-bold text-slate-800 text-sm">3-4. 보관·파기 및 국외 처리(클라우드 인프라) 안내</h4>
+          <h4 class="font-bold text-slate-800 text-sm">3-4. 보관·파기 및 국외 처리 안내</h4>
           <ul class="list-disc pl-5 space-y-1">
-            <li><strong>인프라 및 국외 처리:</strong> 본 서비스는 <strong>Cloudflare Pages, Cloudflare Functions 및 Cloudflare D1(<code>portfolio-db</code>)</strong> 글로벌 엣지 인프라에서 구동되며, 이메일 인증·임시 비밀번호 발송을 위해 외부 메일 중계 서비스(Webhook / Resend 등)를 경유할 수 있습니다. 이에 따라 데이터가 대한민국 외 해외 리전 서버에서 처리·보관될 수 있습니다.</li>
-            <li><strong>보관 기간 및 파기:</strong> 회원 정보 및 자산 기록은 회원 탈퇴(삭제) 시 또는 처리 목적 달성 시 지체 없이 D1 데이터베이스에서 영구 삭제합니다. 회원가입 5자리 이메일 인증 코드는 발급 시점부터 10분간 유효하며 만료 시 효력이 상실됩니다.</li>
+            <li><strong>클라우드 및 국외 처리:</strong> 본 서비스는 안정적인 웹 서비스 제공과 인증 메일 발송을 위해 외부 클라우드 서버 및 메일 발송 시스템을 이용하며, 이 과정에서 데이터가 대한민국 외 해외 서버에서 처리·보관될 수 있습니다.</li>
+            <li><strong>보관 기간 및 파기:</strong> 회원 정보 및 자산 기록은 회원 탈퇴(삭제) 시 또는 처리 목적 달성 시 지체 없이 영구 삭제합니다. 회원가입 5자리 이메일 인증 코드는 발급 시점부터 10분간 유효하며 만료 시 효력이 상실됩니다.</li>
             <li><strong>이용자 권리:</strong> 이용자는 로그인 후 회원 정보 관리 또는 관리자 문의를 통해 본인의 닉네임·이메일·계좌 정보를 수정하거나 계정 및 연관 데이터 전체 삭제를 요청할 수 있습니다.</li>
           </ul>
         </div>
@@ -276,10 +264,10 @@
             <strong>약관의 효력 및 변경:</strong> 본 약관은 회원가입 시 동의 절차를 거치거나 서비스를 이용함으로써 효력이 발생합니다. 운영자는 관련 법령을 위반하지 않는 범위에서 약관을 개정할 수 있으며, 개정 시 본 페이지 상단의 시행일·최종 개정일을 갱신하여 공지합니다.
           </li>
           <li>
-            <strong>계정 관리 책임:</strong> 아이디와 비밀번호 관리 책임은 이용자 본인에게 있으며, 계정을 타인에게 양도·대여·공유해서는 안 됩니다. 테스트 2계정(<code>antmaster84</code>, <code>workerant01</code>) 외 일반 회원은 아이디/비밀번호 및 이메일 인증 방식으로 가입·로그인합니다.
+            <strong>계정 관리 책임:</strong> 아이디와 비밀번호 관리 책임은 이용자 본인에게 있으며, 계정을 타인에게 양도·대여·공유해서는 안 됩니다. 사전에 허용된 일부 테스트 계정을 제외한 일반 회원은 아이디/비밀번호 및 이메일 인증 방식으로 가입·로그인합니다.
           </li>
           <li>
-            <strong>금지 행위:</strong> 이용자는 다음 행위를 해서는 안 되며, 위반 시 계정 정지(<code>BLOCKED</code>) 또는 삭제 조치를 받을 수 있습니다.
+            <strong>금지 행위:</strong> 이용자는 다음 행위를 해서는 안 되며, 위반 시 계정 이용 정지 또는 삭제 조치를 받을 수 있습니다.
             <ul class="list-disc pl-5 mt-1 space-y-1 text-slate-500">
               <li>타인의 계정에 무단 접근하거나 비밀번호 무차별 대입, 취약점 악용, 비정상적 자동화 요청으로 서버에 과부하를 유발하는 행위</li>
               <li>타인의 이메일을 도용하여 허위 가입하거나 스팸성 인증 요청을 반복하는 행위</li>
@@ -287,7 +275,7 @@
             </ul>
           </li>
           <li>
-            <strong>서비스의 변경·중단 및 데이터 백업:</strong> 본 서비스는 개인·소규모 운영 웹 도구로서, 시스템 점검, 외부 API 정책 변경, 클라우드 장애, 운영상 필요에 따라 기능의 전부 또는 일부가 예고 없이 변경되거나 일시·영구 중단될 수 있습니다. 중요한 거래 기록은 이용자께서도 별도로 보관·백업하시기 바랍니다.
+            <strong>서비스의 변경·중단 및 데이터 백업:</strong> 본 서비스는 개인·소규모 운영 웹 도구로서, 시스템 점검, 외부 데이터 제공 정책 변경, 클라우드 장애, 운영상 필요에 따라 기능의 전부 또는 일부가 예고 없이 변경되거나 일시·영구 중단될 수 있습니다. 중요한 거래 기록은 이용자께서도 별도로 보관·백업하시기 바랍니다.
           </li>
           <li>
             <strong>준거법:</strong> 본 약관 및 서비스 이용과 관련한 사항은 대한민국 법령을 준거법으로 합니다.
@@ -304,13 +292,13 @@
       </div>
       <div class="text-xs sm:text-sm text-slate-600 space-y-2.5 leading-relaxed">
         <p>
-          현재 sleepingant는 공개 게시판 대신 계정 보안 및 운영 지원을 위한 <strong>관리자 쪽지함(잠금 해제 요청 등)</strong>을 중심으로 운영되고 있으며,
+          현재 sleepingant는 공개 게시판 대신 계정 보안 및 운영 지원을 위한 <strong>관리자 쪽지(잠금 해제 요청 등)</strong>를 중심으로 운영되고 있으며,
           향후 커뮤니티 또는 소통 기능이 추가되는 경우에도 아래 운영 기준을 동일하게 적용합니다.
         </p>
         <ul class="list-disc pl-5 space-y-1.5">
           <li><strong>정상 이용 범위:</strong> 계정 잠금 해제 요청, 서비스 오류 제보, 데이터·개인정보 관련 문의 등 정당한 이용 목적에 한해 쪽지 기능을 사용할 수 있습니다.</li>
           <li><strong>제한 대상 행위:</strong> 욕설·비방·허위사실 유포, 반복적인 도배성 잠금 해제 요청, 종목 추천·유료 리딩방 홍보·금전 요구·스팸 링크 전송 등은 엄격히 금지됩니다.</li>
-          <li><strong>조치 사항:</strong> 운영 기준을 위반한 메시지나 계정은 사전 통지 없이 삭제되거나 이용 정지(<code>BLOCKED</code>) 처리될 수 있습니다.</li>
+          <li><strong>조치 사항:</strong> 운영 기준을 위반한 메시지나 계정은 사전 통지 없이 삭제되거나 이용 정지 처리될 수 있습니다.</li>
         </ul>
       </div>
     </article>
@@ -332,7 +320,7 @@
               <span>계정 잠금 해제 · 일반 문의</span>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">
-              비밀번호 4회차 오류로 계정이 잠긴 경우, 로그인 화면의 <strong>관리자에게 잠금해제 재요청하기</strong> 버튼을 통해 관리자 쪽지로 즉시 접수할 수 있습니다.
+              비밀번호 4회차 오류로 계정이 잠긴 경우, 로그인 화면의 <strong>관리자에게 잠금해제 재요청하기</strong> 기능을 통해 관리자 쪽지로 즉시 접수할 수 있습니다.
             </p>
           </div>
           <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
@@ -341,7 +329,7 @@
               <span>개인정보 및 데이터 관리</span>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">
-              로그인 후 <strong>포트폴리오 &gt; 사용자관리</strong> 화면에서 본인 정보를 확인·수정하거나, 가입 시 인증한 이메일을 기준으로 관리자에게 계정 삭제를 요청할 수 있습니다.
+              로그인 후 회원 정보 관리 화면에서 본인 정보를 확인·수정하거나, 가입 시 인증한 이메일을 기준으로 관리자에게 계정 삭제를 요청할 수 있습니다.
             </p>
           </div>
         </div>
@@ -351,16 +339,16 @@
       </div>
     </article>
 
-    <!-- 하단 푸터 -->
+    <!-- 하단 푸터 (외부/타 화면 이동 링크 제거, 최소 안내만 유지) -->
     <footer class="pt-2 pb-6 text-center text-[11px] text-slate-400 space-y-2">
-      <div class="flex flex-wrap items-center justify-center gap-2 text-slate-500 font-medium">
-        <a href="../index.html" class="hover:text-blue-600 transition">공포탐욕지수</a>
-        <span class="text-slate-300">·</span>
-        <a href="portfolio.html" class="hover:text-blue-600 transition">포트폴리오</a>
-        <span class="text-slate-300">·</span>
-        <a href="#top" onclick="window.scrollTo({ top: 0, behavior: 'smooth' }); return false;" class="hover:text-blue-600 transition">맨 위로</a>
+      <div>
+        <a href="#top" onclick="window.scrollTo({ top: 0, behavior: 'smooth' }); return false;"
+           class="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600 font-medium transition">
+          <i class="fa-solid fa-arrow-up text-[10px]"></i>
+          <span>맨 위로</span>
+        </a>
       </div>
-      <p>sleepingant 자산 관리 시스템 · 최종 개정일 2026-12-05</p>
+      <p>sleepingant 자산 관리 시스템 · 이용약관 · 개인정보 처리방침 · 면책 (시행일 2026-12-05)</p>
     </footer>
 
   </main>

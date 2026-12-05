@@ -104,14 +104,15 @@
                    class="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </div>
-          <button type="button" onclick="clearLogSearch()" title="검색 초기화"
-                  class="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 text-slate-500 text-xs font-medium transition active:scale-95 whitespace-nowrap">
-            초기화
+          <button type="button" onclick="applyLogSearch()" title="로그인 기록 검색"
+                  class="px-3 py-1.5 border border-blue-600 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 whitespace-nowrap shadow-sm cursor-pointer">
+            검색
           </button>
         </div>
       </div>
 
-      <div class="overflow-x-auto">
+      <!-- 데스크톱 로그인 기록 테이블 -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
             <tr>
@@ -124,10 +125,15 @@
           </thead>
           <tbody id="logTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="5" class="py-6 text-center text-slate-400">로그를 불러오는 중입니다...</td>
+              <td colspan="5" class="py-8 text-center text-slate-400">검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요.</td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- 모바일 로그인 기록 카드 뷰 (기본: 시각/사용자 ID/접속 상태, 클릭 시 IP/디바이스 확장) -->
+      <div id="logMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
+        <div class="py-8 text-center text-slate-400 text-xs">검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요.</div>
       </div>
 
       <div id="logPaginationBar" class="p-2.5 sm:p-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50/50">
@@ -492,6 +498,7 @@
     let cachedAllLogs = [];
     let filteredLogs = [];
     let currentLogPage = 1;
+    let hasExecutedLogSearch = false;
     let isCurrentUserAdmin = false;
     let cachedModalAccounts = [];
     const logPageSize = 10;
@@ -508,7 +515,7 @@
     let activeAdminTab = 'logs';
 
     function switchAdminSection(tab) {
-      activeAdminTab = tab === 'users' ? 'users' : 'logs';
+      activeAdminTab = (!isCurrentUserAdmin || tab === 'users') ? 'users' : 'logs';
       const logsSection = document.getElementById('sectionLoginLogs');
       const usersSection = document.getElementById('sectionUsersList');
       const btnLogs = document.getElementById('menuBtnLogs');
@@ -544,12 +551,15 @@
 
     function applyRoleUI(isAdmin, userRole) {
       const headerBadge = document.getElementById('headerRoleBadge');
+      const menuBtnLogs = document.getElementById('menuBtnLogs');
+      const logsSection = document.getElementById('sectionLoginLogs');
       const menuBtnUsersLabel = document.getElementById('menuBtnUsersLabel');
       const userSectionTitle = document.getElementById('userSectionTitle');
       const logSectionTitle = document.getElementById('logSectionTitle');
       const modalTitle = document.getElementById('modalTitle');
       const userCountBadge = document.getElementById('userCountBadge');
       const userSearchBox = document.getElementById('userSearchBox');
+      const userPaginationBar = document.getElementById('userPaginationBar');
       const thUserNoCol = document.getElementById('thUserNoCol');
       const thMessageCol = document.getElementById('thMessageCol');
       const normalizedRole = String(userRole || (isAdmin ? 'ADMIN' : 'USER')).toUpperCase();
@@ -559,7 +569,7 @@
           headerBadge.textContent = '관리자';
           headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200';
         } else if (normalizedRole === 'MNG') {
-          headerBadge.textContent = '매니저';
+          headerBadge.textContent = '매니저(MNG)';
           headerBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200';
         } else {
           headerBadge.className = 'hidden';
@@ -568,24 +578,31 @@
 
       if (isAdmin) {
         document.title = '사용자 관리 - sleepingant 관리자';
+        if (menuBtnLogs) menuBtnLogs.classList.remove('hidden');
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '회원관리';
         if (userSectionTitle) userSectionTitle.textContent = '회원 목록';
         if (logSectionTitle) logSectionTitle.textContent = '로그인 기록';
         if (modalTitle) modalTitle.textContent = '회원 정보 관리';
         if (userCountBadge) userCountBadge.classList.remove('hidden');
         if (userSearchBox) userSearchBox.classList.remove('hidden');
+        if (userPaginationBar) userPaginationBar.classList.remove('hidden');
         if (thUserNoCol) thUserNoCol.classList.remove('hidden');
         if (thMessageCol) thMessageCol.classList.remove('hidden');
+        switchAdminSection(activeAdminTab);
       } else {
         document.title = '내 계정 정보 - sleepingant';
+        if (menuBtnLogs) menuBtnLogs.classList.add('hidden');
+        if (logsSection) logsSection.classList.add('hidden');
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '내 계정';
         if (userSectionTitle) userSectionTitle.textContent = '내 계정 정보';
         if (logSectionTitle) logSectionTitle.textContent = '내 로그인 기록';
         if (modalTitle) modalTitle.textContent = '내 계정 정보 수정';
         if (userCountBadge) userCountBadge.classList.add('hidden');
         if (userSearchBox) userSearchBox.classList.add('hidden');
+        if (userPaginationBar) userPaginationBar.classList.add('hidden');
         if (thUserNoCol) thUserNoCol.classList.add('hidden');
         if (thMessageCol) thMessageCol.classList.add('hidden');
+        switchAdminSection('users');
       }
     }
 
@@ -615,7 +632,13 @@
         cachedAllLogs = data.loginLogs || [];
         
         applyUserSearch();
-        applyLogSearch();
+        if (isCurrentUserAdmin) {
+          if (hasExecutedLogSearch) {
+            applyLogSearch();
+          } else {
+            renderPaginatedLogs();
+          }
+        }
       } catch (err) {
         alert('데이터 로드 실패: ' + err.message);
       }
@@ -667,7 +690,11 @@
 
       const startIdx = (currentUserPage - 1) * userPageSize;
       const endIdx = Math.min(startIdx + userPageSize, totalCount);
-      const pageUsers = filteredUsers.slice(startIdx, endIdx);
+      const pageUsers = isCurrentUserAdmin ? filteredUsers.slice(startIdx, endIdx) : filteredUsers;
+      const paginationBar = document.getElementById('userPaginationBar');
+      if (paginationBar) {
+        paginationBar.classList.toggle('hidden', !isCurrentUserAdmin);
+      }
 
       if (pageInfo) pageInfo.textContent = `총 ${totalCount}`;
       if (totalPageText) totalPageText.textContent = `/ ${totalPages}`;
@@ -732,12 +759,21 @@
         `;
       };
 
+      const getRoleBadgeHtml = (role, mobile = false) => {
+        const pad = mobile ? 'px-1.5' : 'px-2';
+        const normalizedRole = String(role || 'USER').toUpperCase();
+        if (normalizedRole === 'ADMIN') {
+          return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>`;
+        }
+        if (normalizedRole === 'MNG') {
+          return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">매니저(MNG)</span>`;
+        }
+        return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>`;
+      };
+
       if (tbody) {
         tbody.innerHTML = pageUsers.map(u => {
-          const isAdmin = u.role === 'ADMIN';
-          const roleBadge = isAdmin
-            ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
-            : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
+          const roleBadge = getRoleBadgeHtml(u.role, false);
 
           const statusBadge = getStatusBadge(u, false);
           const userNoCell = isCurrentUserAdmin
@@ -770,10 +806,7 @@
 
       if (mobileList) {
         mobileList.innerHTML = pageUsers.map(u => {
-          const isAdmin = u.role === 'ADMIN';
-          const roleBadge = isAdmin
-            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">ADMIN</span>'
-            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">USER</span>';
+          const roleBadge = getRoleBadgeHtml(u.role, true);
 
           const statusBadge = getStatusBadge(u, true);
           const msgBtn = isCurrentUserAdmin ? getMessageIconHtml(u) : '';
@@ -828,6 +861,7 @@
     function applyLogSearch() {
       const field = document.getElementById('logSearchField').value;
       const keyword = document.getElementById('logSearchKeyword').value.trim().toLowerCase();
+      hasExecutedLogSearch = true;
 
       if (!keyword) {
         filteredLogs = [...cachedAllLogs];
@@ -849,14 +883,19 @@
       renderPaginatedLogs();
     }
 
-    function clearLogSearch() {
-      const input = document.getElementById('logSearchKeyword');
-      if (input) input.value = '';
-      applyLogSearch();
+    function toggleMobileLogDetail(idx) {
+      const detailEl = document.getElementById(`mobileLogDetail_${idx}`);
+      const btnEl = document.getElementById(`mobileLogToggleBtn_${idx}`);
+      const chevronEl = document.getElementById(`mobileLogChevron_${idx}`);
+      if (!detailEl) return;
+      const isHidden = detailEl.classList.toggle('hidden');
+      if (btnEl) btnEl.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+      if (chevronEl) chevronEl.classList.toggle('rotate-180', !isHidden);
     }
 
     function renderPaginatedLogs() {
       const tbody = document.getElementById('logTableBody');
+      const mobileList = document.getElementById('logMobileList');
       const badge = document.getElementById('logCountBadge');
       const pageInfo = document.getElementById('logPageInfo');
       const totalPageText = document.getElementById('totalLogPageText');
@@ -865,6 +904,21 @@
       const btnNext = document.getElementById('btnNextLogPage');
 
       if (!tbody) return;
+
+      if (!hasExecutedLogSearch) {
+        if (badge) badge.textContent = '0건';
+        if (pageInfo) pageInfo.textContent = '총 0';
+        if (totalPageText) totalPageText.textContent = '/ 1';
+        if (selectPage) selectPage.innerHTML = '<option value="1">1</option>';
+        if (btnPrev) btnPrev.disabled = true;
+        if (btnNext) btnNext.disabled = true;
+        const promptMsg = '검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (전체 조회 시 빈칸으로 검색)';
+        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">${promptMsg}</td></tr>`;
+        if (mobileList) {
+          mobileList.innerHTML = `<div class="py-8 text-center text-slate-400 text-xs leading-relaxed">${promptMsg}</div>`;
+        }
+        return;
+      }
 
       const totalCount = filteredLogs.length;
       if (badge) badge.textContent = `${totalCount}건`;
@@ -896,6 +950,9 @@
 
       if (pageLogs.length === 0) {
         tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">조건에 일치하는 로그인 로그가 없습니다.</td></tr>';
+        if (mobileList) {
+          mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">조건에 일치하는 로그인 로그가 없습니다.</div>';
+        }
         return;
       }
 
@@ -904,17 +961,64 @@
         const badgeHtml = isSuccess
           ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">성공</span>'
           : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">실패</span>';
+        const safeTime = escapeHtml(l.attempt_time || '-');
+        const safeUserId = escapeHtml(l.user_id || '-');
+        const safeIp = escapeHtml(l.ip_address || '-');
+        const safeUa = escapeHtml(l.user_agent || '-');
 
         return `
           <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
-            <td class="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">${l.attempt_time}</td>
-            <td class="py-2.5 px-3 font-bold text-slate-900">${l.user_id}</td>
+            <td class="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">${safeTime}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-900">${safeUserId}</td>
             <td class="py-2.5 px-3 text-center">${badgeHtml}</td>
-            <td class="py-2.5 px-3 font-mono text-slate-600">${l.ip_address}</td>
-            <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${l.user_agent}">${l.user_agent}</td>
+            <td class="py-2.5 px-3 font-mono text-slate-600">${safeIp}</td>
+            <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>
           </tr>
         `;
       }).join('');
+
+      if (mobileList) {
+        mobileList.innerHTML = pageLogs.map((l, idx) => {
+          const isSuccess = l.login_status === 'SUCCESS';
+          const badgeHtml = isSuccess
+            ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 shrink-0">성공</span>'
+            : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 shrink-0">실패</span>';
+          const safeTime = escapeHtml(l.attempt_time || '-');
+          const safeUserId = escapeHtml(l.user_id || '-');
+          const safeIp = escapeHtml(l.ip_address || '-');
+          const safeUa = escapeHtml(l.user_agent || '-');
+
+          return `
+            <div class="bg-white border-b border-slate-100 text-xs">
+              <button type="button"
+                      id="mobileLogToggleBtn_${idx}"
+                      aria-expanded="false"
+                      aria-controls="mobileLogDetail_${idx}"
+                      onclick="toggleMobileLogDetail(${idx})"
+                      class="w-full p-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition cursor-pointer">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-900 truncate">${safeUserId}</span>
+                    ${badgeHtml}
+                  </div>
+                  <div class="font-mono text-[11px] text-slate-500 mt-0.5">${safeTime}</div>
+                </div>
+                <svg id="mobileLogChevron_${idx}" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="mobileLogDetail_${idx}" class="hidden px-2.5 pb-2.5 pt-1 bg-slate-50/70 border-t border-slate-100 space-y-1 text-[11px]">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-400 shrink-0">접속 IP</span>
+                  <span class="font-mono text-slate-700 font-medium">${safeIp}</span>
+                </div>
+                <div class="space-y-0.5">
+                  <div class="text-slate-400">디바이스 / 브라우저</div>
+                  <div class="text-slate-600 break-all leading-relaxed">${safeUa}</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
     }
 
     function changeLogPage(delta) {
@@ -1497,7 +1601,6 @@
       const userSearchInput = document.getElementById('userSearchKeyword');
       const userSearchField = document.getElementById('userSearchField');
       const searchInput = document.getElementById('logSearchKeyword');
-      const searchField = document.getElementById('logSearchField');
 
       if (userSearchInput) {
         userSearchInput.addEventListener('input', applyUserSearch);
@@ -1506,10 +1609,12 @@
         userSearchField.addEventListener('change', applyUserSearch);
       }
       if (searchInput) {
-        searchInput.addEventListener('input', applyLogSearch);
-      }
-      if (searchField) {
-        searchField.addEventListener('change', applyLogSearch);
+        searchInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            applyLogSearch();
+          }
+        });
       }
     });
   </script>

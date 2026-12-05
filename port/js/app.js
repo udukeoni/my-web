@@ -1542,6 +1542,10 @@ function setupSyncPriceButton() {
 
     btn.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (!isTooltipVisible) {
+            showTooltip();
+            return;
+        }
         await executeSyncAction();
     });
 

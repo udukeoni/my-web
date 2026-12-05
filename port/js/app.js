@@ -958,6 +958,7 @@ function setupTxModal() {
 
     if (btnModalOcr && fileInput) {
         btnModalOcr.addEventListener('click', () => {
+            if (!window.isAdminUser) return;
             fileInput.click();
         });
     }
@@ -983,7 +984,7 @@ function setupTxModal() {
             if (modalTitle) modalTitle.textContent = '거래내역 직접 입력';
             if (submitBtn) submitBtn.textContent = '내역 저장';
             if (btnDelete) btnDelete.classList.add('hidden');
-            if (btnModalOcr) btnModalOcr.classList.remove('hidden');
+            if (btnModalOcr) btnModalOcr.classList.toggle('hidden', !window.isAdminUser);
             updateTxModalCurrencyUI();
             toggleQtyAndPriceFields();
             if (modal) modal.classList.remove('hidden');
@@ -1463,9 +1464,35 @@ function setupSyncPriceButton() {
 
     updateTooltipText();
 
+    const positionTooltip = () => {
+        const parent = tooltip.offsetParent;
+        if (!parent) return;
+
+        const btnRect = btn.getBoundingClientRect();
+        const parentRect = parent.getBoundingClientRect();
+        const tooltipWidth = tooltip.offsetWidth;
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const edgePadding = 12;
+
+        const btnCenterX = btnRect.left + (btnRect.width / 2);
+        const maxLeft = Math.max(edgePadding, viewportWidth - tooltipWidth - edgePadding);
+        const clampedLeft = Math.min(Math.max(btnCenterX - (tooltipWidth / 2), edgePadding), maxLeft);
+
+        tooltip.style.left = `${clampedLeft - parentRect.left}px`;
+        tooltip.style.transform = 'translateX(0)';
+
+        const arrow = document.getElementById('syncTooltipArrow');
+        if (arrow && tooltipWidth > 0) {
+            const arrowCenter = Math.max(14, Math.min(tooltipWidth - 14, btnCenterX - clampedLeft));
+            arrow.style.marginLeft = `${arrowCenter - 5}px`;
+            arrow.style.marginRight = '0';
+        }
+    };
+
     const showTooltip = () => {
         updateTooltipText();
         tooltip.classList.remove('hidden');
+        positionTooltip();
         isTooltipVisible = true;
 
         if (tooltipTimeout) clearTimeout(tooltipTimeout);
@@ -1552,6 +1579,12 @@ function setupSyncPriceButton() {
     document.addEventListener('click', (e) => {
         if (!btn.contains(e.target) && !tooltip.contains(e.target)) {
             hideTooltip();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (isTooltipVisible) {
+            positionTooltip();
         }
     });
 }

@@ -97,8 +97,8 @@
             <span id="fxLiveSyncText">환율 확인 중</span>
           </span>
 
-          <div id="syncTooltip" class="hidden absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 pointer-events-none select-none transition-all duration-150">
-            <div class="w-2.5 h-2.5 bg-slate-900 rotate-45 mx-auto -mb-1.5"></div>
+          <div id="syncTooltip" class="hidden absolute top-full left-0 mt-2 z-50 pointer-events-none select-none transition-opacity duration-150">
+            <div id="syncTooltipArrow" class="w-2.5 h-2.5 bg-slate-900 rotate-45 -mb-1.5"></div>
             <div class="bg-slate-900 text-white text-[11px] font-mono py-1.5 px-3 rounded-full shadow-xl whitespace-nowrap border border-slate-800 flex items-center gap-1.5">
               <span class="text-slate-400 font-sans text-[10px]">동기화 :</span>
               <span id="syncTooltipTime" class="font-bold text-amber-300">확인 중...</span>
@@ -321,7 +321,7 @@
 
         <div class="pt-3 flex items-center justify-between border-t border-slate-100">
           <div class="flex items-center gap-2">
-            <button type="button" id="btnModalOcrUpload" class="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold transition text-xs flex items-center gap-1.5 active:scale-95 shadow-sm">
+            <button type="button" id="btnModalOcrUpload" class="hidden px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold transition text-xs flex items-center gap-1.5 active:scale-95 shadow-sm">
               <i class="fa-solid fa-camera text-emerald-600"></i>
               <span>이미지 업로드</span>
             </button>
@@ -431,15 +431,24 @@
   </div>
 
   <script>
+    window.isAdminUser = false;
+
     // 💡 관리자 권한 확인 후 [사용자관리] 메뉴 노출 및 임시 비밀번호 변경 강제 안내
     async function checkAdminStatus() {
       try {
         const res = await fetch('/api/auth');
         const data = await res.json();
         if (data && data.loggedIn && data.user) {
-          if (data.user.role === 'ADMIN' || data.user.user_id === 'antmaster84') {
+          const isAdmin = data.user.role === 'ADMIN' || data.user.user_id === 'antmaster84';
+          window.isAdminUser = isAdmin;
+          if (isAdmin) {
             const adminNav = document.getElementById('navAdminUsers');
             if (adminNav) adminNav.classList.remove('hidden');
+          }
+          const ocrBtn = document.getElementById('btnModalOcrUpload');
+          const txIdInput = document.getElementById('txId');
+          if (ocrBtn && (!txIdInput || !txIdInput.value)) {
+            ocrBtn.classList.toggle('hidden', !isAdmin);
           }
           if (data.user.must_change_password) {
             const modal = document.getElementById('forcePasswordChangeModal');

@@ -965,6 +965,7 @@ function setupTxModal() {
 
     const closeModal = () => {
         if (modal) modal.classList.add('hidden');
+        if (selectAcc) selectAcc.disabled = false;
         const searchPanel = document.getElementById('stockSearchPanel');
         if (searchPanel) searchPanel.classList.add('hidden');
     };
@@ -978,8 +979,12 @@ function setupTxModal() {
             if (hiddenStockName) hiddenStockName.value = '';
             if (inputDate) inputDate.value = new Date().toISOString().split('T')[0];
             if (inputTax) inputTax.value = '0';
-            if (selectAcc && currentAccount && currentAccount !== 'ALL') {
-                selectAcc.value = currentAccount;
+            const isFixedAccount = Boolean(currentAccount && currentAccount !== 'ALL');
+            if (selectAcc) {
+                selectAcc.disabled = isFixedAccount;
+                if (isFixedAccount) {
+                    selectAcc.value = currentAccount;
+                }
             }
             if (modalTitle) modalTitle.textContent = '거래내역 직접 입력';
             if (submitBtn) submitBtn.textContent = '내역 저장';
@@ -999,7 +1004,10 @@ function setupTxModal() {
                 if (inputId) inputId.value = item.trade_id;
                 if (hiddenStockName) hiddenStockName.value = item.display_asset_name || '';
                 if (inputDate) inputDate.value = item.trade_date || '';
-                if (selectAcc) selectAcc.value = item.account_id || '';
+                if (selectAcc) {
+                    selectAcc.disabled = false;
+                    selectAcc.value = item.account_id || '';
+                }
                 if (selectType) selectType.value = item.trade_type || '매수';
                 if (selectStock) {
                     if (item.ticker && !Array.from(selectStock.options).some(o => o.value === item.ticker)) {
@@ -1594,6 +1602,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (select) {
         select.addEventListener('change', (e) => {
             currentAccount = e.target.value;
+            const txAcc = document.getElementById('txAccount');
+            if (txAcc) {
+                const isFixed = Boolean(currentAccount && currentAccount !== 'ALL');
+                txAcc.disabled = isFixed;
+                if (isFixed) {
+                    txAcc.value = currentAccount;
+                }
+            }
             fetchD1Portfolio();
         });
     }

@@ -53,7 +53,7 @@ export async function onRequestPost(context) {
         const confirmPasswordRaw = body.confirm_password;
 
         const user = await db.prepare(
-            "SELECT user_id, nickname, role, status, auth_provider, password_hash, is_locked, must_change_password FROM users WHERE user_id = ?"
+            "SELECT user_id, nickname, role, status, password_hash, is_locked, must_change_password FROM users WHERE user_id = ?"
         ).bind(auth.session.user_id).first();
 
         if (!user) {
@@ -62,13 +62,6 @@ export async function onRequestPost(context) {
 
         if (user.status === 'BLOCKED' || user.status === 'LOCKED' || Number(user.is_locked || 0) === 1) {
             return jsonResponse({ success: false, error: '정지 또는 잠금 상태인 계정은 비밀번호를 변경할 수 없습니다.' }, 403);
-        }
-
-        if ((user.auth_provider || 'local') === 'google' && String(user.password_hash || '').startsWith('GOOGLE_OAUTH_ONLY:')) {
-            return jsonResponse({
-                success: false,
-                error: 'Google 전용 연동 계정은 자체 비밀번호를 변경할 수 없습니다.'
-            }, 400);
         }
 
         // 현재(임시) 비밀번호 확인
@@ -112,7 +105,6 @@ export async function onRequestPost(context) {
             user_id: user.user_id,
             nickname: user.nickname,
             role: user.role,
-            auth_provider: user.auth_provider || 'local',
             must_change_password: false,
             timestamp: Date.now()
         });

@@ -101,8 +101,8 @@ export async function onRequestPost(context) {
         }
 
         const targetUser = isEmailInput
-            ? await db.prepare("SELECT user_id, nickname, status, is_locked, email, auth_provider FROM users WHERE LOWER(email) = ?").bind(rawIdentifier.toLowerCase()).first()
-            : await db.prepare("SELECT user_id, nickname, status, is_locked, email, auth_provider FROM users WHERE user_id = ?").bind(rawIdentifier).first();
+            ? await db.prepare("SELECT user_id, nickname, status, is_locked, email FROM users WHERE LOWER(email) = ?").bind(rawIdentifier.toLowerCase()).first()
+            : await db.prepare("SELECT user_id, nickname, status, is_locked, email FROM users WHERE user_id = ?").bind(rawIdentifier).first();
 
         if (!targetUser) {
             return jsonResponse({
@@ -112,13 +112,6 @@ export async function onRequestPost(context) {
         }
 
         const userId = targetUser.user_id;
-
-        if ((targetUser.auth_provider || 'local') === 'google') {
-            return jsonResponse({
-                success: false,
-                error: '구글 계정으로 로그인 중입니다. 구글 연동 계정은 임시 비밀번호 발급 대상이 아닙니다.'
-            }, 400);
-        }
 
         if (targetUser.status === 'BLOCKED') {
             return jsonResponse({
@@ -258,18 +251,11 @@ export async function onRequestPut(context) {
         }
 
         const targetUser = await db.prepare(
-            "SELECT user_id, email, auth_provider FROM users WHERE user_id = ?"
+            "SELECT user_id, email FROM users WHERE user_id = ?"
         ).bind(userId).first();
 
         if (!targetUser) {
             return jsonResponse({ success: false, error: '존재하지 않는 회원입니다.' }, 404);
-        }
-
-        if ((targetUser.auth_provider || 'local') === 'google') {
-            return jsonResponse({
-                success: false,
-                error: '구글 계정으로 로그인 중입니다. 임시 비밀번호 발송 대상이 아니므로 개인 이메일 발송을 진행하지 않습니다.'
-            }, 400);
         }
 
         const targetEmail = String(targetUser.email || '').trim().toLowerCase();

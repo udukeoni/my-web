@@ -71,12 +71,12 @@ export async function onRequestGet(context) {
 
         const usersResult = isAdmin
             ? await db.prepare(`
-                SELECT user_no, user_id, nickname, email, email_verified, google_id, auth_provider, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
+                SELECT user_no, user_id, nickname, email, email_verified, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
                 FROM users
                 ORDER BY user_no ASC
             `).all()
             : await db.prepare(`
-                SELECT user_no, user_id, nickname, email, email_verified, google_id, auth_provider, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
+                SELECT user_no, user_id, nickname, email, email_verified, role, status, failed_attempts, is_locked, locked_at, must_change_password, created_at
                 FROM users
                 WHERE user_id = ?
             `).bind(currentUserId).all();
@@ -297,15 +297,6 @@ export async function onRequestPut(context) {
 
         let passwordChanged = false;
         if (password && String(password).trim().length > 0) {
-            if ((targetUser.auth_provider || 'local') === 'google') {
-                return new Response(JSON.stringify({
-                    success: false,
-                    error: '구글 계정으로 로그인 중입니다. 구글 연동 계정은 자체 비밀번호를 변경할 수 없습니다.'
-                }), {
-                    status: 400,
-                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-                });
-            }
             const trimmedPw = convertKorToEngKey(String(password).trim());
             if (trimmedPw.length < 4) {
                 return new Response(JSON.stringify({ success: false, error: '비밀번호는 4자 이상이어야 합니다.' }), {
@@ -343,7 +334,6 @@ export async function onRequestPut(context) {
                 user_id: actor.user.user_id,
                 nickname: updatedNickname,
                 role: actor.user.role,
-                auth_provider: targetUser.auth_provider || 'local',
                 must_change_password: nextMustChange,
                 timestamp: Date.now()
             });

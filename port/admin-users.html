@@ -305,10 +305,6 @@
                    class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <span class="text-[10px] text-slate-400 mt-0.5 block">* 빈칸으로 두면 기존 비밀번호가 그대로 유지됩니다.</span>
           </div>
-          <div id="modalGooglePasswordNotice" class="hidden rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-[11px] text-blue-700 font-medium leading-relaxed">
-            <i class="fa-brands fa-google mr-1"></i>
-            구글 계정으로 로그인 중입니다. 자체 비밀번호 변경은 비활성화되며 Google 계정 보안 설정을 따릅니다.
-          </div>
         </div>
 
         <div id="modalRoleGroup">
@@ -387,10 +383,6 @@
                     class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow-sm active:scale-95 whitespace-nowrap">
               잠금해제 메일 발송
             </button>
-          </div>
-          <div id="unlockGoogleNotice" class="hidden rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-[11px] text-blue-700 font-medium leading-relaxed">
-            <i class="fa-brands fa-google mr-1"></i>
-            구글 계정으로 로그인 중입니다. 임시 비밀번호 발급 및 개인 이메일 발송 대상이 아닙니다.
           </div>
           <div id="inboxError" class="hidden text-red-500 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
           <div id="inboxSuccess" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
@@ -1063,17 +1055,8 @@
       if (selectStatus) selectStatus.value = user.status || 'ACTIVE';
 
       const pwInputWrap = document.getElementById('modalPasswordInputWrap');
-      const googlePwNotice = document.getElementById('modalGooglePasswordNotice');
-      const isGoogleUser = (user.auth_provider || 'local') === 'google';
-      if (isGoogleUser) {
-        if (pwInputWrap) pwInputWrap.classList.add('hidden');
-        if (googlePwNotice) googlePwNotice.classList.remove('hidden');
-        if (inputPw) inputPw.disabled = true;
-      } else {
-        if (pwInputWrap) pwInputWrap.classList.remove('hidden');
-        if (googlePwNotice) googlePwNotice.classList.add('hidden');
-        if (inputPw) inputPw.disabled = false;
-      }
+      if (pwInputWrap) pwInputWrap.classList.remove('hidden');
+      if (inputPw) inputPw.disabled = false;
 
       if (!isCurrentUserAdmin) {
         if (roleGroup) roleGroup.classList.add('hidden');
@@ -1261,16 +1244,7 @@
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
       const unlockWrap = document.getElementById('unlockAccountActionWrap');
-      const unlockGoogleNotice = document.getElementById('unlockGoogleNotice');
-      const targetUser = cachedUsersList.find(u => u.user_id === userId);
-      const isGoogleUser = targetUser && (targetUser.auth_provider || 'local') === 'google';
-      if (isGoogleUser) {
-        if (unlockWrap) unlockWrap.classList.add('hidden');
-        if (unlockGoogleNotice) unlockGoogleNotice.classList.remove('hidden');
-      } else {
-        if (unlockWrap) unlockWrap.classList.remove('hidden');
-        if (unlockGoogleNotice) unlockGoogleNotice.classList.add('hidden');
-      }
+      if (unlockWrap) unlockWrap.classList.remove('hidden');
 
       if (modal) modal.classList.remove('hidden');
 

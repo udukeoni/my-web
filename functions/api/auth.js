@@ -139,17 +139,7 @@ export async function onRequestPost(context) {
             }, 403);
         }
 
-        // 5) Google 전용 플레이스홀더 계정 차단 안내
-        if (String(user.password_hash || '').startsWith('GOOGLE_OAUTH_ONLY:')) {
-            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
-            return jsonResponse({
-                success: false,
-                locked: false,
-                error: 'Google 계정으로 연동된 회원입니다. Google 로그인 버튼을 이용해 주세요.'
-            }, 400);
-        }
-
-        // 6) 비밀번호 검증 및 3회 오류 후 4회차 잠금 처리
+        // 5) 비밀번호 검증 및 3회 오류 후 4회차 잠금 처리
         const currentFailCount = Number(user.failed_attempts || 0);
         if (user.password_hash !== hashedInputPw) {
             const nextFailCount = currentFailCount + 1;
@@ -187,7 +177,7 @@ export async function onRequestPost(context) {
             }, 401);
         }
 
-        // 7) 로그인 성공 -> 실패 횟수 및 잠금 상태 초기화 + 감사 로그 기록
+        // 6) 로그인 성공 -> 실패 횟수 및 잠금 상태 초기화 + 감사 로그 기록
         if (currentFailCount > 0 || Number(user.is_locked || 0) !== 0 || user.locked_at) {
             await db.prepare(`
                 UPDATE users
@@ -198,14 +188,12 @@ export async function onRequestPost(context) {
         await insertLoginLog(db, targetUserId, clientIP, userAgent, 'SUCCESS', kstTime);
 
         const mustChangePassword = Number(user.must_change_password || 0) === 1;
-        const authProvider = user.auth_provider || 'local';
 
-        // 8) 보안 세션 쿠키 발급 (기존 규격 유지: 1시간, HttpOnly, Secure, SameSite=Lax)
+        // 7) 보안 세션 쿠키 발급 (기존 규격 유지: 1시간, HttpOnly, Secure, SameSite=Lax)
         const sessionPayload = JSON.stringify({
             user_id: user.user_id,
             nickname: user.nickname,
             role: user.role,
-            auth_provider: authProvider,
             must_change_password: mustChangePassword,
             timestamp: Date.now()
         });
@@ -219,7 +207,6 @@ export async function onRequestPost(context) {
                 user_id: user.user_id,
                 nickname: user.nickname,
                 role: user.role,
-                auth_provider: authProvider,
                 must_change_password: mustChangePassword
             }
         }, 200, { 'Set-Cookie': cookieHeader });
@@ -250,7 +237,6 @@ export async function onRequestGet(context) {
         const decoded = decodeURIComponent(escape(atob(token)));
         const session = JSON.parse(decoded);
 
-        let authProvider = session.auth_provider || 'local';
         let mustChangePassword = Boolean(session.must_change_password);
         let nickname = session.nickname;
         let role = session.role;
@@ -258,7 +244,7 @@ export async function onRequestGet(context) {
         if (session && session.user_id) {
             const db = env.DB;
             const currentUser = await db.prepare(`
-                SELECT nickname, role, status, auth_provider, email_verified, is_locked, must_change_password
+                SELECT nickname, role, status, email_verified, is_locked, must_change_password
                 FROM users
                 WHERE user_id = ?
             `).bind(session.user_id).first();
@@ -287,7 +273,6 @@ export async function onRequestGet(context) {
                 return jsonResponse({ loggedIn: false, error: errMsg }, 200, { 'Set-Cookie': expireCookie });
             }
 
-            if (currentUser.auth_provider) authProvider = currentUser.auth_provider;
             if (currentUser.nickname) nickname = currentUser.nickname;
             if (currentUser.role) role = currentUser.role;
             mustChangePassword = Number(currentUser.must_change_password || 0) === 1;
@@ -299,7 +284,6 @@ export async function onRequestGet(context) {
                 user_id: session.user_id,
                 nickname,
                 role,
-                auth_provider: authProvider,
                 must_change_password: mustChangePassword
             }
         }, 200);

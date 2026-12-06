@@ -46,7 +46,7 @@ async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
               AND attempt_time >= ?
         `).bind(clientIP, fiveMinutesAgo).first();
 
-        if (Number(failStats?.fail_count || 0) < 10) {
+        if (Number(failStats?.fail_count || 0) < 5) {
             return;
         }
 
@@ -64,7 +64,7 @@ async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
                 clientIP,
                 userId || null,
                 kstTime,
-                '5분 내 로그인 10회 이상 실패로 자동 차단',
+                '5분 내 로그인 5회 이상 실패로 자동 차단',
                 'SYSTEM_AUTO',
                 kstTime
             ).run();

@@ -569,6 +569,69 @@ export async function onRequestPatch(context) {
 
         await ensureSuggestionsTables(db);
         const body = await request.json().catch(() => ({}));
+        const action = String(body.action || '').trim().toLowerCase();
+
+        if (action === 'restore_post' || action === 'restore_comment') {
+            if (!actor.user.isAdmin) {
+                return jsonResponse({ success: false, error: '관리자(ADMIN)만 삭제된 항목을 복원할 수 있습니다.' }, 403);
+            }
+
+            const nowKst = getKstDateTimeString();
+
+            if (action === 'restore_comment') {
+                const commentId = Number(body.comment_id);
+                if (!Number.isInteger(commentId) || commentId <= 0) {
+                    return jsonResponse({ success: false, error: '올바른 댓글 번호가 아닙니다.' }, 400);
+                }
+
+                const commentRow = await db.prepare(
+                    'SELECT comment_id, post_id, is_deleted FROM suggestion_comments WHERE comment_id = ?'
+                ).bind(commentId).first();
+                if (!commentRow) {
+                    return jsonResponse({ success: false, error: '댓글을 찾을 수 없습니다.' }, 404);
+                }
+                if (Number(commentRow.is_deleted || 0) !== 1) {
+                    return jsonResponse({ success: false, error: '삭제된 댓글만 복원할 수 있습니다.' }, 400);
+                }
+
+                await db.prepare(
+                    'UPDATE suggestion_comments SET is_deleted = 0, deleted_at = NULL, deleted_by_role = NULL WHERE comment_id = ?'
+                ).bind(commentId).run();
+
+                return jsonResponse({
+                    success: true,
+                    message: '댓글이 복원되었습니다.',
+                    comment_id: commentId,
+                    post_id: Number(commentRow.post_id)
+                });
+            }
+
+            const postId = Number(body.post_id);
+            if (!Number.isInteger(postId) || postId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
+            }
+
+            const postRow = await db.prepare(
+                'SELECT post_id, is_deleted FROM suggestion_posts WHERE post_id = ?'
+            ).bind(postId).first();
+            if (!postRow) {
+                return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
+            }
+            if (Number(postRow.is_deleted || 0) !== 1) {
+                return jsonResponse({ success: false, error: '삭제된 게시글만 복원할 수 있습니다.' }, 400);
+            }
+
+            await db.prepare(
+                'UPDATE suggestion_posts SET is_deleted = 0, deleted_at = NULL, deleted_by_role = NULL, updated_at = ? WHERE post_id = ?'
+            ).bind(nowKst, postId).run();
+
+            return jsonResponse({
+                success: true,
+                message: '게시글이 복원되었습니다.',
+                post_id: postId
+            });
+        }
+
         const postId = Number(body.post_id);
         const nextStatus = String(body.status || '').trim().toUpperCase();
 

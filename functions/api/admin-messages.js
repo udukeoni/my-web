@@ -653,76 +653,10 @@ export async function onRequestPut(context) {
     }
 }
 
-// 5. 쪽지 소프트 삭제 (DELETE - 보낸/받은 쪽지함에서 삭제 시 DB 보존 및 관리자 작성자삭제 표시)
-export async function onRequestDelete(context) {
-    const { request, env } = context;
-
-    try {
-        const db = env.DB;
-        const auth = verifySession(request);
-        if (!auth.valid) {
-            return jsonResponse({ success: false, error: auth.error }, auth.status);
-        }
-
-        const actor = await resolveActiveUser(db, auth.session);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
-
-        await ensureMessagesSchema(db);
-        const url = new URL(request.url);
-        const msgId = Number(url.searchParams.get('msg_id'));
-        const box = String(url.searchParams.get('box') || 'received').trim().toLowerCase() === 'sent' ? 'sent' : 'received';
-
-        if (!Number.isInteger(msgId) || msgId <= 0) {
-            return jsonResponse({ success: false, error: '올바른 쪽지 번호가 아닙니다.' }, 400);
-        }
-
-        const msgRow = await db.prepare(`
-            SELECT msg_id, msg_type, sender_user_id, recipient_user_id
-            FROM admin_messages
-            WHERE msg_id = ?
-        `).bind(msgId).first();
-
-        if (!msgRow) {
-            return jsonResponse({ success: false, error: '쪽지를 찾을 수 없습니다.' }, 404);
-        }
-
-        const isSender = msgRow.sender_user_id === actor.user.user_id;
-        const isRecipient = msgRow.recipient_user_id === actor.user.user_id
-            || (actor.user.isAdmin && msgRow.msg_type === 'UNLOCK_REQUEST' && !msgRow.recipient_user_id);
-
-        if (box === 'sent') {
-            if (!isSender && !actor.user.isAdmin) {
-                return jsonResponse({ success: false, error: '본인이 보낸 쪽지만 삭제할 수 있습니다.' }, 403);
-            }
-            const kstTime = getKstDateTimeString();
-            await db.prepare(`
-                UPDATE admin_messages
-                SET sender_deleted_at = COALESCE(sender_deleted_at, ?),
-                    is_deleted = 1,
-                    deleted_at = COALESCE(deleted_at, ?)
-                WHERE msg_id = ?
-            `).bind(kstTime, kstTime, msgId).run();
-        } else {
-            if (!isRecipient && !actor.user.isAdmin) {
-                return jsonResponse({ success: false, error: '본인이 받은 쪽지만 삭제할 수 있습니다.' }, 403);
-            }
-            const kstTime = getKstDateTimeString();
-            await db.prepare(`
-                UPDATE admin_messages
-                SET recipient_deleted_at = COALESCE(recipient_deleted_at, ?),
-                    is_deleted = 1,
-                    deleted_at = COALESCE(deleted_at, ?)
-                WHERE msg_id = ?
-            `).bind(kstTime, kstTime, msgId).run();
-        }
-
-        return jsonResponse({
-            success: true,
-            message: '쪽지가 삭제되었습니다.'
-        }, 200);
-    } catch (err) {
-        return jsonResponse({ success: false, error: '쪽지 삭제 실패: ' + err.message }, 500);
-    }
+// 5. 쪽지 삭제 비활성화 (DELETE - 쪽지 삭제 불가)
+export async function onRequestDelete() {
+    return jsonResponse({
+        success: false,
+        error: '쪽지 삭제 기능은 비활성화되어 있습니다.'
+    }, 405);
 }

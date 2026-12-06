@@ -344,12 +344,11 @@
                 <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
                 <th id="thMyMsgPeerCol" class="py-2.5 px-3 text-center whitespace-nowrap w-32">보낸사람</th>
                 <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">날짜</th>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-16">삭제</th>
               </tr>
             </thead>
             <tbody id="myMessagesTableBody" class="divide-y divide-slate-100">
               <tr>
-                <td colspan="5" class="py-10 text-center text-slate-400 text-xs">쪽지를 불러오는 중입니다...</td>
+                <td colspan="4" class="py-10 text-center text-slate-400 text-xs">쪽지를 불러오는 중입니다...</td>
               </tr>
             </tbody>
           </table>
@@ -378,32 +377,37 @@
             <span>←</span>
             <span>목록으로</span>
           </button>
-          <button type="button" id="btnDeleteMyMsgDetail" onclick="deleteCurrentMyMessage()"
-                  class="hidden px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition cursor-pointer">
-            삭제
-          </button>
         </div>
 
-        <article class="space-y-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span id="myMsgDetailPrefix" class="hidden text-[11px] font-bold px-2 py-0.5 rounded"></span>
-            <span id="myMsgDetailDeletedBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">작성자삭제</span>
-            <h3 id="myMsgDetailTitle" class="text-sm sm:text-base font-bold text-slate-900 break-words"></h3>
-          </div>
-          <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span id="myMsgDetailPeerLabel" class="font-medium text-slate-500">보낸사람</span>
-            <span id="myMsgDetailPeerNickname" class="font-semibold text-slate-800"></span>
-            <span aria-hidden="true">·</span>
-            <time id="myMsgDetailDate" class="text-slate-400"></time>
-          </div>
-          <div id="myMsgDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words"></div>
-        </article>
+        <div id="myMessageReadView" class="space-y-4">
+          <article class="space-y-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="myMsgDetailPrefix" class="hidden text-[11px] font-bold px-2 py-0.5 rounded"></span>
+              <span id="myMsgDetailDeletedBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">작성자삭제</span>
+              <h3 id="myMsgDetailTitle" class="text-sm sm:text-base font-bold text-slate-900 break-words"></h3>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+              <span id="myMsgDetailPeerLabel" class="font-medium text-slate-500">보낸사람</span>
+              <span id="myMsgDetailPeerNickname" class="font-semibold text-slate-800"></span>
+              <span aria-hidden="true">·</span>
+              <time id="myMsgDetailDate" class="text-slate-400"></time>
+            </div>
+            <div id="myMsgDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words"></div>
+          </article>
 
-        <!-- 회신 전용 폼 (받은 쪽지에서만 표시) -->
-        <div id="myMessageReplyWrap" class="hidden pt-4 border-t border-slate-200">
+          <div id="myMessageReplyActionWrap" class="hidden justify-end pt-1">
+            <button type="button" id="btnOpenReplyMyMsg" onclick="openMyMessageReplyView()"
+                    class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer">
+              답장
+            </button>
+          </div>
+        </div>
+
+        <!-- 회신 작성 화면 (답장 버튼 클릭 시 전환) -->
+        <div id="myMessageReplyWrap" class="hidden">
           <form id="myMessageReplyForm" onsubmit="submitReplyMessage(event)" class="space-y-3">
             <input type="hidden" id="replyParentMsgId">
-            <div class="text-xs font-bold text-slate-800">회신 보내기</div>
+            <div class="text-xs font-bold text-slate-800">회신 작성</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div class="flex flex-col gap-1">
                 <label for="replyMsgRecipient" class="text-[11px] font-semibold text-slate-600">받는사람</label>
@@ -427,14 +431,18 @@
             </div>
             <div class="flex flex-col gap-1">
               <label for="replyMsgContent" class="text-[11px] font-semibold text-slate-600">내용</label>
-              <textarea id="replyMsgContent" rows="3" maxlength="2000" required placeholder="회신 내용을 입력해 주세요."
+              <textarea id="replyMsgContent" rows="4" maxlength="2000" required placeholder="회신 내용을 입력해 주세요."
                         class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
             </div>
             <div id="replyMsgStatus" class="hidden rounded-lg px-3 py-2 text-xs font-medium" role="status" aria-live="polite"></div>
-            <div class="flex justify-end">
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" onclick="cancelMyMessageReplyView()"
+                      class="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                취소
+              </button>
               <button type="submit" id="btnReplyMsgSend"
                       class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50 cursor-pointer">
-                회신 발송
+                전송
               </button>
             </div>
           </form>
@@ -596,6 +604,10 @@
             <button type="button" id="btnDeleteSuggestionPost" onclick="deleteCurrentSuggestionPost()"
                     class="hidden px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition cursor-pointer">
               글 삭제
+            </button>
+            <button type="button" id="btnRestoreSuggestionPost" onclick="restoreCurrentSuggestionPost()"
+                    class="hidden px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition cursor-pointer">
+              복원
             </button>
           </div>
         </div>
@@ -3232,7 +3244,7 @@
         listEl.textContent = '';
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 4;
         td.className = 'py-10 text-center text-slate-400 text-xs';
         td.textContent = '건의 게시판 글을 불러오는 중입니다...';
         tr.appendChild(td);
@@ -3277,7 +3289,7 @@
           listEl.textContent = '';
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 5;
+          td.colSpan = 4;
           td.className = 'py-10 text-center text-red-500 text-xs';
           td.textContent = err.message || '목록을 불러오지 못했습니다.';
           tr.appendChild(td);
@@ -3580,6 +3592,7 @@
         const statusSelect = document.getElementById('suggestionStatusSelect');
         const btnEditPost = document.getElementById('btnEditSuggestionPost');
         const btnDelPost = document.getElementById('btnDeleteSuggestionPost');
+        const btnRestorePost = document.getElementById('btnRestoreSuggestionPost');
 
         if (catEl) catEl.textContent = post.category || '건의';
         if (statusEl) {
@@ -3629,6 +3642,8 @@
         const canModifyPost = (post.is_mine || isCurrentUserAdmin) && !post.is_deleted;
         if (btnEditPost) btnEditPost.classList.toggle('hidden', !canModifyPost);
         if (btnDelPost) btnDelPost.classList.toggle('hidden', !canModifyPost);
+        const canRestorePost = isCurrentUserAdmin && Boolean(post.is_deleted);
+        if (btnRestorePost) btnRestorePost.classList.toggle('hidden', !canRestorePost);
 
         renderSuggestionComments(comments);
         switchSuggestionSubView('detail');
@@ -3726,6 +3741,23 @@
           actionWrap.appendChild(editBtn);
           actionWrap.appendChild(delBtn);
           header.appendChild(actionWrap);
+        } else if (isCurrentUserAdmin && isDeleted) {
+          const actionWrap = document.createElement('div');
+          actionWrap.className = 'flex items-center gap-2 shrink-0';
+
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold transition cursor-pointer';
+          restoreBtn.textContent = '복원';
+          restoreBtn.addEventListener('click', () => restoreSuggestionComment(c.comment_id));
+
+          actionWrap.appendChild(restoreBtn);
+          header.appendChild(actionWrap);
+        }
+
+        if ((c.is_mine || isCurrentUserAdmin) && !isDeleted) {
+          const actionWrap = header.lastElementChild;
+          const editBtn = actionWrap?.firstElementChild;
 
           editBtn.addEventListener('click', () => {
             if (card.querySelector('.comment-inline-edit-form')) return;
@@ -3938,6 +3970,52 @@
         await openSuggestionDetail(activeSuggestionPostId);
       } catch (err) {
         alert(err.message || '댓글 삭제 중 오류가 발생했습니다.');
+      }
+    }
+
+    async function restoreCurrentSuggestionPost() {
+      if (!activeSuggestionPostId || !isCurrentUserAdmin) return;
+      if (!confirm('이 삭제된 게시글을 복원하시겠습니까?')) return;
+
+      try {
+        const res = await fetch('/api/suggestions', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'restore_post',
+            post_id: activeSuggestionPostId
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '게시글 복원에 실패했습니다.');
+        }
+        await openSuggestionDetail(activeSuggestionPostId);
+      } catch (err) {
+        alert(err.message || '게시글 복원 중 오류가 발생했습니다.');
+      }
+    }
+
+    async function restoreSuggestionComment(commentId) {
+      if (!commentId || !isCurrentUserAdmin) return;
+      if (!confirm('이 삭제된 댓글을 복원하시겠습니까?')) return;
+
+      try {
+        const res = await fetch('/api/suggestions', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'restore_comment',
+            comment_id: commentId
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '댓글 복원에 실패했습니다.');
+        }
+        await openSuggestionDetail(activeSuggestionPostId);
+      } catch (err) {
+        alert(err.message || '댓글 복원 중 오류가 발생했습니다.');
       }
     }
 
@@ -4206,7 +4284,7 @@
         tbody.textContent = '';
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 4;
         td.className = 'py-10 text-center text-slate-400 text-xs';
         td.textContent = '쪽지를 불러오는 중입니다...';
         tr.appendChild(td);
@@ -4246,7 +4324,7 @@
           tbody.textContent = '';
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 5;
+          td.colSpan = 4;
           td.className = 'py-10 text-center text-red-500 text-xs';
           td.textContent = err.message || '쪽지 조회 중 오류가 발생했습니다.';
           tr.appendChild(td);
@@ -4276,7 +4354,7 @@
       if (!messages.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 4;
         td.className = 'py-12 text-center text-slate-400 text-xs';
         td.textContent = activeMessageBoxTab === 'sent' ? '보낸 쪽지가 없습니다.' : '받은 쪽지가 없습니다.';
         tr.appendChild(td);
@@ -4287,9 +4365,6 @@
       messages.forEach((m) => {
         const isUnread = activeMessageBoxTab === 'received' && Number(m.is_read) === 0;
         const isDeleted = Boolean(m.is_deleted);
-        const isDeletedInCurrentBox = activeMessageBoxTab === 'sent'
-          ? Boolean(m.sender_deleted_at)
-          : Boolean(m.recipient_deleted_at);
 
         const tr = document.createElement('tr');
         tr.className = isDeleted
@@ -4346,42 +4421,49 @@
         tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
         tdDate.textContent = m.created_at || '';
 
-        // 5. 삭제
-        const tdDel = document.createElement('td');
-        tdDel.className = 'py-2.5 px-3 text-center whitespace-nowrap';
-        if (isDeletedInCurrentBox) {
-          const deletedLabel = document.createElement('span');
-          deletedLabel.className = 'text-[11px] font-semibold text-rose-500';
-          deletedLabel.textContent = '삭제됨';
-          tdDel.appendChild(deletedLabel);
-        } else {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'px-2 py-0.5 rounded border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold transition cursor-pointer';
-          delBtn.textContent = '삭제';
-          delBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            deleteMyMessage(m.msg_id);
-          });
-          tdDel.appendChild(delBtn);
-        }
-
         tr.appendChild(tdPrefix);
         tr.appendChild(tdTitle);
         tr.appendChild(tdPeer);
         tr.appendChild(tdDate);
-        tr.appendChild(tdDel);
         tbody.appendChild(tr);
       });
+    }
+
+    function openMyMessageReplyView() {
+      if (!activeMyMessageDetail || activeMessageBoxTab !== 'received' || !activeMyMessageDetail.can_reply) return;
+      const readView = document.getElementById('myMessageReadView');
+      const replyWrap = document.getElementById('myMessageReplyWrap');
+      const replyStatusEl = document.getElementById('replyMsgStatus');
+      const replyContentEl = document.getElementById('replyMsgContent');
+      if (replyStatusEl) {
+        replyStatusEl.classList.add('hidden');
+        replyStatusEl.textContent = '';
+      }
+      if (readView) readView.classList.add('hidden');
+      if (replyWrap) replyWrap.classList.remove('hidden');
+      if (replyContentEl) replyContentEl.focus();
+    }
+
+    function cancelMyMessageReplyView() {
+      const readView = document.getElementById('myMessageReadView');
+      const replyWrap = document.getElementById('myMessageReplyWrap');
+      const replyStatusEl = document.getElementById('replyMsgStatus');
+      if (replyStatusEl) {
+        replyStatusEl.classList.add('hidden');
+        replyStatusEl.textContent = '';
+      }
+      if (replyWrap) replyWrap.classList.add('hidden');
+      if (readView) readView.classList.remove('hidden');
     }
 
     async function openMyMessageDetail(msg) {
       activeMyMessageDetail = msg;
       showMyMessagesNotice('', true);
 
+      const readView = document.getElementById('myMessageReadView');
+      const replyActionWrap = document.getElementById('myMessageReplyActionWrap');
       const prefixEl = document.getElementById('myMsgDetailPrefix');
       const deletedBadgeEl = document.getElementById('myMsgDetailDeletedBadge');
-      const btnDeleteDetail = document.getElementById('btnDeleteMyMsgDetail');
       const titleEl = document.getElementById('myMsgDetailTitle');
       const peerLabelEl = document.getElementById('myMsgDetailPeerLabel');
       const peerNickEl = document.getElementById('myMsgDetailPeerNickname');
@@ -4412,12 +4494,6 @@
         deletedBadgeEl.classList.toggle('hidden', !isDel);
         deletedBadgeEl.textContent = msg.deleted_at ? `작성자삭제 (${msg.deleted_at})` : '작성자삭제';
       }
-      if (btnDeleteDetail) {
-        const isDeletedInCurrentBox = activeMessageBoxTab === 'sent'
-          ? Boolean(msg.sender_deleted_at)
-          : Boolean(msg.recipient_deleted_at);
-        btnDeleteDetail.classList.toggle('hidden', isDeletedInCurrentBox);
-      }
       if (titleEl) titleEl.textContent = msg.title || '';
       if (peerLabelEl) peerLabelEl.textContent = activeMessageBoxTab === 'sent' ? '받는사람' : '보낸사람';
       if (peerNickEl) {
@@ -4429,7 +4505,12 @@
       if (contentEl) contentEl.textContent = msg.content || '';
 
       const canReply = activeMessageBoxTab === 'received' && Boolean(msg.can_reply);
-      if (replyWrap) replyWrap.classList.toggle('hidden', !canReply);
+      if (readView) readView.classList.remove('hidden');
+      if (replyWrap) replyWrap.classList.add('hidden');
+      if (replyActionWrap) {
+        replyActionWrap.classList.toggle('hidden', !canReply);
+        replyActionWrap.classList.toggle('flex', canReply);
+      }
       if (canReply) {
         if (replyParentIdEl) replyParentIdEl.value = String(msg.msg_id);
         if (replyRecipientEl) replyRecipientEl.value = msg.sender_nickname || '익명개미';
@@ -4516,40 +4597,16 @@
 
         const contentEl = document.getElementById('replyMsgContent');
         if (contentEl) contentEl.value = '';
-        showReplyStatus(data.message || '회신 쪽지를 발송했습니다.', true);
+        cancelMyMessageReplyView();
+        showMyMessagesNotice(data.message || '회신 쪽지를 발송했습니다.', true);
       } catch (err) {
         showReplyStatus(err.message || '회신 발송 중 오류가 발생했습니다.', false);
       } finally {
         if (btnSend) {
           btnSend.disabled = false;
-          btnSend.textContent = '회신 발송';
+          btnSend.textContent = '전송';
         }
       }
-    }
-
-    async function deleteMyMessage(msgId) {
-      if (!msgId) return;
-      if (!confirm('이 쪽지를 삭제하시겠습니까?')) return;
-      try {
-        const res = await fetch(`/api/admin-messages?msg_id=${encodeURIComponent(msgId)}&box=${encodeURIComponent(activeMessageBoxTab)}`, {
-          method: 'DELETE'
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || '쪽지 삭제에 실패했습니다.');
-        }
-        activeMyMessageDetail = null;
-        await loadMyMessages(activeMessageBoxTab);
-        loadMyMessagesUnreadBadge();
-        showMyMessagesNotice(data.message || '쪽지가 삭제되었습니다.', true);
-      } catch (err) {
-        showMyMessagesNotice(err.message || '쪽지 삭제 중 오류가 발생했습니다.', false);
-      }
-    }
-
-    function deleteCurrentMyMessage() {
-      if (!activeMyMessageDetail?.msg_id) return;
-      deleteMyMessage(activeMyMessageDetail.msg_id);
     }
   </script>
 </body>

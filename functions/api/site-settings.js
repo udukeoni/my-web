@@ -1,0 +1,171 @@
+// functions/api/site-settings.js
+// 사이트 전역 설정 조회(GET: 공개) 및 관리자 수정(PUT: ADMIN 전용)
+import { getKstDateTimeString } from '../_utils/mail.js';
+
+const DEFAULT_SETTINGS = {
+    signup_enabled: true
+};
+
+function jsonResponse(body, status = 200) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': 'no-cache'
+        }
+    });
+}
+
+function verifySession(request) {
+    const cookieHeader = request.headers.get('Cookie') || '';
+    const cookies = Object.fromEntries(
+        cookieHeader.split(';').map(c => {
+            const [k, ...v] = c.trim().split('=');
+            return [k, v.join('=')];
+        })
+    );
+
+    const token = cookies['auth_token'];
+    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
+
+    try {
+        const decoded = decodeURIComponent(escape(atob(token)));
+        const session = JSON.parse(decoded);
+        if (!session || !session.user_id) {
+            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
+        }
+        return { valid: true, session };
+    } catch (_) {
+        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
+    }
+}
+
+async function resolveAdminUser(db, session) {
+    const dbUser = await db.prepare(
+        'SELECT user_id, role, status FROM users WHERE user_id = ?'
+    ).bind(session.user_id).first();
+
+    if (!dbUser) {
+        return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
+    }
+    if (dbUser.status === 'BLOCKED') {
+        return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
+    }
+
+    const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
+    if (!isAdmin) {
+        return { ok: false, status: 403, error: '관리자만 권한 설정을 변경할 수 있습니다.' };
+    }
+
+    return { ok: true, user: dbUser };
+}
+
+async function ensureSettingsTable(db) {
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS site_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL,
+            updated_by TEXT,
+            updated_at TEXT
+        )
+    `).run();
+}
+
+function parseBoolSetting(rawValue, fallback = true) {
+    if (rawValue === undefined || rawValue === null) return fallback;
+    const normalized = String(rawValue).trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0' || normalized === 'off') return false;
+    if (normalized === 'true' || normalized === '1' || normalized === 'on') return true;
+    return fallback;
+}
+
+async function readAllSettings(db) {
+    await ensureSettingsTable(db);
+    const result = await db.prepare(
+        'SELECT setting_key, setting_value, updated_by, updated_at FROM site_settings'
+    ).all();
+
+    const settings = { ...DEFAULT_SETTINGS };
+    const meta = {};
+
+    (result.results || []).forEach(row => {
+        if (row.setting_key === 'signup_enabled') {
+            settings.signup_enabled = parseBoolSetting(row.setting_value, true);
+        }
+        meta[row.setting_key] = {
+            updated_by: row.updated_by || null,
+            updated_at: row.updated_at || null
+        };
+    });
+
+    return { settings, meta };
+}
+
+export async function onRequestGet(context) {
+    try {
+        const db = context.env.DB;
+        const { settings, meta } = await readAllSettings(db);
+        return jsonResponse({
+            success: true,
+            settings,
+            meta
+        });
+    } catch (err) {
+        return jsonResponse({
+            success: false,
+            error: '설정 조회 실패: ' + err.message
+        }, 500);
+    }
+}
+
+export async function onRequestPut(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    try {
+        const db = env.DB;
+        const adminCheck = await resolveAdminUser(db, auth.session);
+        if (!adminCheck.ok) {
+            return jsonResponse({ success: false, error: adminCheck.error }, adminCheck.status);
+        }
+
+        const body = await request.json().catch(() => ({}));
+        if (typeof body.signup_enabled !== 'boolean') {
+            return jsonResponse({
+                success: false,
+                error: 'signup_enabled(boolean) 값이 필요합니다.'
+            }, 400);
+        }
+
+        await ensureSettingsTable(db);
+        const kstNow = getKstDateTimeString();
+        const valueStr = body.signup_enabled ? 'true' : 'false';
+
+        await db.prepare(`
+            INSERT INTO site_settings (setting_key, setting_value, updated_by, updated_at)
+            VALUES ('signup_enabled', ?, ?, ?)
+            ON CONFLICT(setting_key) DO UPDATE SET
+                setting_value = excluded.setting_value,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+        `).bind(valueStr, adminCheck.user.user_id, kstNow).run();
+
+        const { settings, meta } = await readAllSettings(db);
+        return jsonResponse({
+            success: true,
+            message: body.signup_enabled
+                ? '홈페이지 회원가입 메뉴가 정상화(표시)되었습니다.'
+                : '홈페이지 회원가입 메뉴가 중지(숨김)되었습니다.',
+            settings,
+            meta
+        });
+    } catch (err) {
+        return jsonResponse({
+            success: false,
+            error: '설정 저장 실패: ' + err.message
+        }, 500);
+    }
+}

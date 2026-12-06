@@ -507,6 +507,40 @@
     let isAccountLockedMode = false;
     let isEmailVerified = false;
     let verifiedEmailValue = '';
+    let isSignupEnabled = true;
+
+    function applySignupAvailability(enabled) {
+      isSignupEnabled = enabled !== false;
+      const tabReg = document.getElementById('tab-btn-register');
+      const formReg = document.getElementById('register-form');
+
+      if (tabReg) {
+        tabReg.classList.toggle('hidden', !isSignupEnabled);
+        tabReg.disabled = !isSignupEnabled;
+        if (isSignupEnabled) {
+          tabReg.removeAttribute('aria-hidden');
+        } else {
+          tabReg.setAttribute('aria-hidden', 'true');
+        }
+      }
+
+      if (!isSignupEnabled && formReg && !formReg.classList.contains('hidden')) {
+        switchAuthTab('LOGIN');
+      }
+    }
+
+    async function syncSiteSettings() {
+      try {
+        const res = await fetch(`/api/site-settings?t=${Date.now()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.success && data.settings) {
+          applySignupAvailability(data.settings.signup_enabled !== false);
+        }
+      } catch (_) {
+        // 설정 조회 실패 시 기본값(표시) 유지
+      }
+    }
 
     function setLoginLockedMode(locked) {
       isAccountLockedMode = Boolean(locked);
@@ -548,6 +582,7 @@
     }
 
     function switchAuthTab(mode) {
+      const targetMode = (mode === 'REGISTER' && isSignupEnabled) ? 'REGISTER' : 'LOGIN';
       const tabLogin = document.getElementById('tab-btn-login');
       const tabReg = document.getElementById('tab-btn-register');
       const formLogin = document.getElementById('login-form');
@@ -562,9 +597,13 @@
       if (errReg) errReg.classList.add('hidden');
       if (succReg) succReg.classList.add('hidden');
 
-      if (mode === 'LOGIN') {
+      if (targetMode === 'LOGIN') {
         tabLogin.className = 'px-3 py-1 rounded-lg bg-white text-blue-600 shadow-sm transition';
-        tabReg.className = 'px-3 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition';
+        if (tabReg) {
+          tabReg.className = isSignupEnabled
+            ? 'px-3 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition'
+            : 'px-3 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition hidden';
+        }
         formLogin.classList.remove('hidden');
         formReg.classList.add('hidden');
         setTimeout(() => document.getElementById('login-id')?.focus(), 50);
@@ -584,6 +623,8 @@
       const modal = document.getElementById('login-modal');
       loginModalMouseDownOnBackdrop = false;
       if (modal) {
+        applySignupAvailability(isSignupEnabled);
+        syncSiteSettings();
         setLoginLockedMode(false);
         modal.classList.remove('hidden');
         switchAuthTab('LOGIN');
@@ -921,6 +962,14 @@
       const succBox = document.getElementById('register-success');
       const btnSubmit = document.getElementById('btn-register-submit');
 
+      if (!isSignupEnabled) {
+        if (errBox) {
+          errBox.textContent = '현재 회원가입이 일시 중지되었습니다.';
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+
       const user_id = idInput.value.trim();
       const password = syncConvertedPasswordInput(pwInput);
       const nickname = nickInput.value.trim();
@@ -1082,6 +1131,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       fetchData();
+      syncSiteSettings();
       setupPasswordAutoConverter();
 
       const params = new URLSearchParams(window.location.search);

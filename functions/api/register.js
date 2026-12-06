@@ -18,6 +18,22 @@ export async function onRequestPost(context) {
 
     try {
         const db = env.DB;
+
+        // -1. 사이트 권한 설정 확인 (회원가입 중지 상태일 때 차단)
+        try {
+            const signupSetting = await db.prepare(
+                "SELECT setting_value FROM site_settings WHERE setting_key = 'signup_enabled'"
+            ).first();
+            if (signupSetting && String(signupSetting.setting_value).trim().toLowerCase() === 'false') {
+                return jsonResponse({
+                    success: false,
+                    error: '현재 회원가입이 일시 중지되었습니다.'
+                }, 403);
+            }
+        } catch (_) {
+            // site_settings 테이블이 아직 생성되지 않은 초기 상태는 정상화(허용)로 간주
+        }
+
         const body = await request.json().catch(() => ({}));
         const user_id = String(body.user_id || '').trim();
         const password = body.password;

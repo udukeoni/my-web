@@ -85,10 +85,7 @@
         </div>
 
         <div class="relative inline-flex items-center gap-1 shrink-0 overflow-visible">
-          <button id="btnSyncPrices" type="button" class="text-slate-400 hover:text-blue-600 p-1 transition active:scale-90 focus:outline-none cursor-pointer flex items-center justify-center shrink-0">
-            <svg id="syncIcon" class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          </button>
-          <span id="liveStatusBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 whitespace-nowrap select-none">
+          <span id="liveStatusBadge" role="button" tabindex="0" aria-label="마지막 동기화 시간 보기" class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 whitespace-nowrap select-none cursor-pointer">
             <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span><span>대기</span>
           </span>
           <!-- 해외주식 계좌 전용: 실시간 동기화 상태 옆 간결 환율 -->

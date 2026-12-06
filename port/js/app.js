@@ -63,6 +63,9 @@ function updateSyncTooltipDisplay(serverTime) {
     } else {
         timeEl.textContent = localStorage.getItem('PORTFOLIO_LAST_SYNC') || '확인 중...';
     }
+    if (typeof LivePrice !== 'undefined' && typeof LivePrice.setLastUpdatedKst === 'function') {
+        LivePrice.setLastUpdatedKst(timeEl.textContent);
+    }
 }
 
 // ------------------------------------------------------------------
@@ -597,14 +600,6 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
 
         if (isCurrentAccountUsd()) {
             ensureFxRateLoaded();
-        }
-
-        // 최초 진입 또는 아직 시세를 받지 않은 종목이 생기면(계좌 전환 등) 즉시 시세 조회
-        if (!skipPriceRefresh && typeof LivePrice !== 'undefined') {
-            const missing = getLiveTickers().some(t => !livePriceMap[t]);
-            if (!hasInitialPriceLoad || missing || (needsFxSync() && getActiveUsdKrwRate() <= 0)) {
-                LivePrice.refresh(hasInitialPriceLoad ? 'tickers-changed' : 'initial');
-            }
         }
 
     } catch (err) {
@@ -1469,49 +1464,43 @@ function populateFieldsFromOcr(rawText) {
     toggleQtyAndPriceFields();
 }
 
-function setupSyncPriceButton() {
-    const btn = document.getElementById('btnSyncPrices');
-    const icon = document.getElementById('syncIcon');
+function setupLiveStatusTooltip() {
+    const badge = document.getElementById('liveStatusBadge');
     const tooltip = document.getElementById('syncTooltip');
-    const timeEl = document.getElementById('syncTooltipTime');
-    if (!btn || !tooltip) return;
+    if (!badge || !tooltip) return;
 
     let tooltipTimeout = null;
     let isTooltipVisible = false;
 
-    const updateTooltipText = (savedTime) => {
-        updateSyncTooltipDisplay(savedTime);
-    };
-
-    updateTooltipText();
+    updateSyncTooltipDisplay();
 
     const positionTooltip = () => {
         const parent = tooltip.offsetParent;
         if (!parent) return;
 
-        const btnRect = btn.getBoundingClientRect();
+        const badgeRect = badge.getBoundingClientRect();
         const parentRect = parent.getBoundingClientRect();
         const tooltipWidth = tooltip.offsetWidth;
         const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
         const edgePadding = 12;
 
-        const btnCenterX = btnRect.left + (btnRect.width / 2);
+        const badgeCenterX = badgeRect.left + (badgeRect.width / 2);
         const maxLeft = Math.max(edgePadding, viewportWidth - tooltipWidth - edgePadding);
-        const clampedLeft = Math.min(Math.max(btnCenterX - (tooltipWidth / 2), edgePadding), maxLeft);
+        const clampedLeft = Math.min(Math.max(badgeCenterX - (tooltipWidth / 2), edgePadding), maxLeft);
 
         tooltip.style.left = `${clampedLeft - parentRect.left}px`;
         tooltip.style.transform = 'translateX(0)';
 
         const arrow = document.getElementById('syncTooltipArrow');
         if (arrow && tooltipWidth > 0) {
-            const arrowCenter = Math.max(14, Math.min(tooltipWidth - 14, btnCenterX - clampedLeft));
+            const arrowCenter = Math.max(14, Math.min(tooltipWidth - 14, badgeCenterX - clampedLeft));
             arrow.style.marginLeft = `${arrowCenter - 5}px`;
             arrow.style.marginRight = '0';
         }
     };
 
     const showTooltip = () => {
-        updateTooltipText();
+        updateSyncTooltipDisplay();
         tooltip.classList.remove('hidden');
         positionTooltip();
         isTooltipVisible = true;
@@ -1519,7 +1508,7 @@ function setupSyncPriceButton() {
         if (tooltipTimeout) clearTimeout(tooltipTimeout);
         tooltipTimeout = setTimeout(() => {
             hideTooltip();
-        }, 2000);
+        }, 2500);
     };
 
     const hideTooltip = () => {
@@ -1531,74 +1520,34 @@ function setupSyncPriceButton() {
         }
     };
 
-    const executeSyncAction = async () => {
-        if (btn.disabled) return;
-        btn.disabled = true;
-        if (icon) icon.classList.add('fa-spin', 'text-blue-500');
-        const spinStart = Date.now();
-
-        try {
-            const tickers = getLiveTickers();
-            if (typeof LivePrice !== 'undefined' && (tickers.length > 0 || isCurrentAccountUsd())) {
-                const resData = await LivePrice.refresh('manual', { force: true });
-                fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
-                await fetchD1Portfolio({ skipPriceRefresh: true });
-                if (resData && resData.updatedAtKst) {
-                    updateSyncTooltipDisplay(resData.updatedAtKst);
-                }
-                showTooltip();
-            } else {
-                const res = await fetch('/api/sync-prices', { method: 'POST' });
-                const result = await res.json();
-
-                fetch('/api/snapshot-daily', { method: 'POST' }).catch(() => {});
-
-                if (result.success) {
-                    if (result.dailyRates) {
-                        localStorage.setItem('DAILY_RATES_CACHE', JSON.stringify(result.dailyRates));
-                    }
-                    const currentSyncTime = formatKstDateTime(result.updatedAt);
-                    updateSyncTooltipDisplay(currentSyncTime);
-
-                    await fetchD1Portfolio({ skipPriceRefresh: true });
-                    showTooltip();
-                }
-            }
-        } catch (err) {
-            console.error("동기화 중 오류:", err);
-        } finally {
-            const elapsed = Date.now() - spinStart;
-            if (elapsed < 350) {
-                await new Promise(r => setTimeout(r, 350 - elapsed));
-            }
-            btn.disabled = false;
-            if (icon) icon.classList.remove('fa-spin', 'text-blue-500');
-        }
-    };
-
-    btn.addEventListener('mouseenter', () => {
+    badge.addEventListener('mouseenter', () => {
         if (!window.matchMedia('(pointer: coarse)').matches) {
             showTooltip();
         }
     });
 
-    btn.addEventListener('mouseleave', () => {
+    badge.addEventListener('mouseleave', () => {
         if (!window.matchMedia('(pointer: coarse)').matches) {
             hideTooltip();
         }
     });
 
-    btn.addEventListener('click', async (e) => {
+    badge.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!isTooltipVisible) {
-            showTooltip();
-            return;
+        if (isTooltipVisible) hideTooltip();
+        else showTooltip();
+    });
+
+    badge.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (isTooltipVisible) hideTooltip();
+            else showTooltip();
         }
-        await executeSyncAction();
     });
 
     document.addEventListener('click', (e) => {
-        if (!btn.contains(e.target) && !tooltip.contains(e.target)) {
+        if (!badge.contains(e.target) && !tooltip.contains(e.target)) {
             hideTooltip();
         }
     });
@@ -1629,7 +1578,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setupTabButtons();
     setupUsdCurrencyToggle();
-    setupSyncPriceButton();
+    setupLiveStatusTooltip();
     setupStockSearchEngine(); // 💡 네이버 실시간 종목 검색 엔진 유지
     setupTxModal();
     setupAddAccountModal();   // 💡 신규 계좌 직접 추가 모달 연동

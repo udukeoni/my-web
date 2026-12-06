@@ -65,11 +65,11 @@
       <!-- 좌측 메뉴바 -->
       <aside aria-label="사용자 관리 메뉴" class="w-full md:w-56 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
         <nav class="flex flex-wrap md:flex-col gap-1" role="tablist" aria-orientation="vertical">
-          <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionLoginLogs"
+          <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
                   onclick="switchAdminSection('logs')"
                   class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>로그인 기록</span>
+            <span>로그인 관리</span>
           </button>
           <button type="button" id="menuBtnUsers" role="tab" aria-selected="false" aria-controls="sectionUsersList"
                   onclick="switchAdminSection('users')"
@@ -89,20 +89,29 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>권한설정</span>
           </button>
-          <button type="button" id="menuBtnIpBlocks" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionIpBlocks"
-                  onclick="switchAdminSection('ipBlocks')"
-                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-            <span>IP 차단</span>
-          </button>
         </nav>
       </aside>
 
       <!-- 우측 상세 패널 -->
       <div class="flex-1 min-w-0 w-full space-y-4">
 
+    <!-- 로그인 관리 하위 서브 메뉴 (PC·모바일 공통, 관리자 전용) -->
+    <div id="loginManageSubNav" role="tablist" aria-label="로그인 관리 하위 메뉴"
+         class="hidden bg-white rounded-xl shadow-sm border border-slate-100 p-1.5 flex items-center gap-1.5">
+      <button type="button" id="subMenuBtnLogs" role="tab" aria-selected="true" aria-controls="sectionLoginLogs"
+              onclick="switchLoginManageSubTab('logs')"
+              class="flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap">
+        로그인 기록
+      </button>
+      <button type="button" id="subMenuBtnIpBlocks" role="tab" aria-selected="false" aria-controls="sectionIpBlocks"
+              onclick="switchLoginManageSubTab('ipBlocks')"
+              class="flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap">
+        IP 차단
+      </button>
+    </div>
+
     <!-- 1. 로그인 기록 섹션 (기본 선택, 검색대 및 10건 페이징 탑재) -->
-    <section id="sectionLoginLogs" role="tabpanel" aria-labelledby="menuBtnLogs" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <section id="sectionLoginLogs" role="tabpanel" aria-labelledby="subMenuBtnLogs" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -318,17 +327,13 @@
     </section>
 
     <!-- 5. IP 차단 관리 섹션 -->
-    <section id="sectionIpBlocks" role="tabpanel" aria-labelledby="menuBtnIpBlocks" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <section id="sectionIpBlocks" role="tabpanel" aria-labelledby="subMenuBtnIpBlocks" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">IP 차단</h2>
           <span id="ipBlockCountBadge" class="bg-rose-50 text-rose-700 text-xs font-semibold px-2 py-0.5 rounded-full">0개</span>
         </div>
-        <button type="button" onclick="loadIpBlocks()"
-                class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0">
-          새로고침
-        </button>
       </div>
 
       <div id="ipBlockMessage" class="hidden mx-4 mt-3 text-xs font-medium px-3 py-2 rounded-lg"></div>
@@ -702,17 +707,27 @@
     }
 
     let activeAdminTab = 'logs';
+    let activeLoginSubTab = 'logs';
     let draftSignupEnabled = true;
 
     const ADMIN_TABS = {
       logs: { sectionId: 'sectionLoginLogs', btnId: 'menuBtnLogs', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: true },
-      permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true },
-      ipBlocks: { sectionId: 'sectionIpBlocks', btnId: 'menuBtnIpBlocks', adminOnly: true }
+      permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
     };
 
+    function switchLoginManageSubTab(subTab) {
+      activeLoginSubTab = (subTab === 'ipBlocks') ? 'ipBlocks' : 'logs';
+      switchAdminSection('logs');
+    }
+
     function switchAdminSection(tab) {
+      if (tab === 'ipBlocks') {
+        activeLoginSubTab = 'ipBlocks';
+        tab = 'logs';
+      }
+
       const targetTab = (ADMIN_TABS[tab] && (isCurrentUserAdmin || !ADMIN_TABS[tab].adminOnly))
         ? tab
         : (isCurrentUserAdmin ? 'logs' : 'users');
@@ -727,7 +742,7 @@
         const isActive = key === activeAdminTab;
         const isHiddenForRole = cfg.adminOnly && !isCurrentUserAdmin;
 
-        if (section) {
+        if (section && key !== 'logs') {
           section.classList.toggle('hidden', !isActive || isHiddenForRole);
         }
         if (btn) {
@@ -743,7 +758,31 @@
         }
       });
 
-      if (activeAdminTab === 'ipBlocks' && isCurrentUserAdmin) {
+      const subNav = document.getElementById('loginManageSubNav');
+      const logsSection = document.getElementById('sectionLoginLogs');
+      const ipBlocksSection = document.getElementById('sectionIpBlocks');
+      const subBtnLogs = document.getElementById('subMenuBtnLogs');
+      const subBtnIpBlocks = document.getElementById('subMenuBtnIpBlocks');
+      const showLoginManage = isCurrentUserAdmin && activeAdminTab === 'logs';
+
+      if (subNav) subNav.classList.toggle('hidden', !showLoginManage);
+      if (logsSection) logsSection.classList.toggle('hidden', !(showLoginManage && activeLoginSubTab === 'logs'));
+      if (ipBlocksSection) ipBlocksSection.classList.toggle('hidden', !(showLoginManage && activeLoginSubTab === 'ipBlocks'));
+
+      const subActiveCls = 'flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap';
+      const subInactiveCls = 'flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap';
+      if (subBtnLogs) {
+        const isLogsSub = activeLoginSubTab === 'logs';
+        subBtnLogs.className = isLogsSub ? subActiveCls : subInactiveCls;
+        subBtnLogs.setAttribute('aria-selected', isLogsSub ? 'true' : 'false');
+      }
+      if (subBtnIpBlocks) {
+        const isIpSub = activeLoginSubTab === 'ipBlocks';
+        subBtnIpBlocks.className = isIpSub ? subActiveCls : subInactiveCls;
+        subBtnIpBlocks.setAttribute('aria-selected', isIpSub ? 'true' : 'false');
+      }
+
+      if (showLoginManage && activeLoginSubTab === 'ipBlocks') {
         loadIpBlocks();
       }
     }
@@ -1267,8 +1306,10 @@
       }
 
       tbody.innerHTML = pageLogs.map((l, idx) => {
-        const isSuccess = l.login_status === 'SUCCESS';
+        const statusUpper = String(l.login_status || '').trim().toUpperCase();
+        const isSuccess = statusUpper === 'SUCCESS' || l.login_status === '성공';
         const canBlockFailLog = !isSuccess && isCurrentUserAdmin;
+        const filteredIdx = startIdx + idx;
         const badgeHtml = isSuccess
           ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">성공</span>'
           : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">실패</span>';
@@ -1282,7 +1323,7 @@
           : '';
 
         const rowClickAttr = canBlockFailLog
-          ? `onclick="openFailLogBlockModal(${startIdx + idx})" title="클릭하여 로그인 실패 정보 확인 및 IP 차단"`
+          ? `data-fail-log-idx="${filteredIdx}" title="클릭하여 로그인 실패 정보 확인 및 IP 차단"`
           : '';
         const rowClass = canBlockFailLog
           ? 'hover:bg-rose-50/50 transition border-b border-slate-100 text-[11px] cursor-pointer'
@@ -1290,7 +1331,11 @@
 
         const statusCell = canBlockFailLog
           ? `<td class="py-2.5 px-3 text-center whitespace-nowrap">
-               <span class="inline-flex items-center justify-center rounded">${badgeHtml}</span>
+               <button type="button" data-fail-log-idx="${filteredIdx}"
+                       title="클릭하여 로그인 실패 정보 확인 및 IP 차단"
+                       class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
+                 ${badgeHtml}
+               </button>
              </td>`
           : `<td onclick="toggleLogColumns()" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
                <button type="button"
@@ -2178,19 +2223,22 @@
     function openFailLogBlockModal(filteredIdx) {
       if (!isCurrentUserAdmin) return;
       const log = filteredLogs[filteredIdx];
-      if (!log || log.login_status === 'SUCCESS') return;
+      const statusUpper = String(log?.login_status || '').trim().toUpperCase();
+      if (!log || statusUpper === 'SUCCESS' || log.login_status === '성공') return;
 
       selectedFailLogForBlock = log;
       const modal = document.getElementById('failLogBlockModal');
       const timeEl = document.getElementById('failLogModalTime');
       const userEl = document.getElementById('failLogModalUserId');
       const ipEl = document.getElementById('failLogModalIp');
+      const statusEl = document.getElementById('failLogModalStatus');
       const btnConfirm = document.getElementById('btnConfirmBlockIp');
 
       const ipAddr = String(log.ip_address || '').trim();
       if (timeEl) timeEl.textContent = log.attempt_time || '-';
       if (userEl) userEl.textContent = log.user_id || '-';
       if (ipEl) ipEl.textContent = ipAddr || '-';
+      if (statusEl) statusEl.textContent = '실패';
 
       const alreadyBlocked = ipAddr && cachedBlockedIps.some(item => String(item.ip_address || '').trim() === ipAddr);
       if (!ipAddr || ipAddr === '-') {
@@ -2298,6 +2346,18 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       loadAdminData();
+
+      const logTableBodyEl = document.getElementById('logTableBody');
+      if (logTableBodyEl) {
+        logTableBodyEl.addEventListener('click', (e) => {
+          const failTarget = e.target.closest('[data-fail-log-idx]');
+          if (!failTarget) return;
+          const idx = Number(failTarget.getAttribute('data-fail-log-idx'));
+          if (Number.isInteger(idx) && idx >= 0) {
+            openFailLogBlockModal(idx);
+          }
+        });
+      }
 
       const userSearchInput = document.getElementById('userSearchKeyword');
       const userSearchField = document.getElementById('userSearchField');

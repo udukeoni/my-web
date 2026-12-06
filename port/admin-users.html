@@ -89,6 +89,12 @@
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>권한설정</span>
           </button>
+          <button type="button" id="menuBtnIpBlocks" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionIpBlocks"
+                  onclick="switchAdminSection('ipBlocks')"
+                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+            <span>IP 차단</span>
+          </button>
         </nav>
       </aside>
 
@@ -101,7 +107,6 @@
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <h2 id="logSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">로그인 기록</h2>
-          <span id="logCountBadge" class="bg-emerald-50 text-emerald-700 text-xs font-semibold px-2 py-0.5 rounded-full">0건</span>
         </div>
 
         <div class="flex items-center gap-1.5 w-full md:w-auto">
@@ -312,6 +317,42 @@
       </div>
     </section>
 
+    <!-- 5. IP 차단 관리 섹션 -->
+    <section id="sectionIpBlocks" role="tabpanel" aria-labelledby="menuBtnIpBlocks" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          <h2 class="font-bold text-slate-800 text-sm sm:text-base">IP 차단</h2>
+          <span id="ipBlockCountBadge" class="bg-rose-50 text-rose-700 text-xs font-semibold px-2 py-0.5 rounded-full">0개</span>
+        </div>
+        <button type="button" onclick="loadIpBlocks()"
+                class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0">
+          새로고침
+        </button>
+      </div>
+
+      <div id="ipBlockMessage" class="hidden mx-4 mt-3 text-xs font-medium px-3 py-2 rounded-lg"></div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+            <tr>
+              <th class="py-2.5 px-3 sm:px-4 whitespace-nowrap">차단 IP</th>
+              <th class="py-2.5 px-3 whitespace-nowrap">관련 사용자 ID</th>
+              <th class="py-2.5 px-3 whitespace-nowrap">차단 시각</th>
+              <th class="py-2.5 px-3 whitespace-nowrap">사유</th>
+              <th class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap w-24">관리</th>
+            </tr>
+          </thead>
+          <tbody id="ipBlockTableBody" class="divide-y divide-slate-100 font-medium">
+            <tr>
+              <td colspan="5" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
       </div>
     </div>
 
@@ -510,6 +551,61 @@
     </div>
   </div>
 
+  <!-- 6. 실패 로그인 기록 IP 차단 확인 모달 -->
+  <div id="failLogBlockModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="failLogBlockModalTitle">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded-lg bg-rose-50 flex items-center justify-center text-rose-600 text-xs">
+            <i class="fa-solid fa-ban"></i>
+          </div>
+          <h3 id="failLogBlockModalTitle" class="font-bold text-slate-800 text-sm">로그인 실패 기록 확인</h3>
+        </div>
+        <button type="button" onclick="closeFailLogBlockModal()" class="text-slate-400 hover:text-slate-600 text-sm p-1 transition cursor-pointer" aria-label="닫기">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3.5 text-xs">
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500 font-medium">시각</span>
+            <span id="failLogModalTime" class="font-mono text-slate-800 font-semibold">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500 font-medium">사용자 ID</span>
+            <span id="failLogModalUserId" class="text-slate-900 font-bold">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500 font-medium">IP 주소</span>
+            <span id="failLogModalIp" class="font-mono text-rose-700 font-bold">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500 font-medium">접속 상태</span>
+            <span id="failLogModalStatus" class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">실패</span>
+          </div>
+        </div>
+
+        <p class="text-slate-700 font-bold text-center py-1">
+          이 IP를 차단하시겠습니까?
+        </p>
+
+        <div id="failLogBlockModalMsg" class="hidden text-[11px] font-medium p-2.5 rounded-lg"></div>
+
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeFailLogBlockModal()"
+                  class="px-3.5 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 transition font-medium cursor-pointer">
+            취소
+          </button>
+          <button type="button" id="btnConfirmBlockIp" onclick="confirmBlockFailLogIp()"
+                  class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+            IP 차단
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -592,6 +688,8 @@
     let isModalEmailVerified = false;
     let verifiedModalEmailValue = '';
     let cachedModalAccounts = [];
+    let cachedBlockedIps = [];
+    let selectedFailLogForBlock = null;
     const logPageSize = 10;
 
     function escapeHtml(str) {
@@ -610,7 +708,8 @@
       logs: { sectionId: 'sectionLoginLogs', btnId: 'menuBtnLogs', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: true },
-      permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
+      permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true },
+      ipBlocks: { sectionId: 'sectionIpBlocks', btnId: 'menuBtnIpBlocks', adminOnly: true }
     };
 
     function switchAdminSection(tab) {
@@ -643,6 +742,10 @@
           }
         }
       });
+
+      if (activeAdminTab === 'ipBlocks' && isCurrentUserAdmin) {
+        loadIpBlocks();
+      }
     }
 
     function applyRoleUI(isAdmin, userRole) {
@@ -828,6 +931,7 @@
         applyUserSearch();
         if (isCurrentUserAdmin) {
           loadPermissionSettings();
+          loadIpBlocks();
           if (hasExecutedLogSearch) {
             applyLogSearch();
           } else {
@@ -1110,7 +1214,6 @@
 
     function renderPaginatedLogs() {
       const tbody = document.getElementById('logTableBody');
-      const badge = document.getElementById('logCountBadge');
       const pageInfo = document.getElementById('logPageInfo');
       const totalPageText = document.getElementById('totalLogPageText');
       const selectPage = document.getElementById('selectLogPage');
@@ -1121,7 +1224,6 @@
       if (!tbody) return;
 
       if (!hasExecutedLogSearch) {
-        if (badge) badge.textContent = '0건';
         if (pageInfo) pageInfo.textContent = '총 0';
         if (totalPageText) totalPageText.textContent = '/ 1';
         if (selectPage) selectPage.innerHTML = '<option value="1">1</option>';
@@ -1133,7 +1235,6 @@
       }
 
       const totalCount = filteredLogs.length;
-      if (badge) badge.textContent = `${totalCount}건`;
 
       const totalPages = Math.ceil(totalCount / logPageSize) || 1;
       if (currentLogPage > totalPages) currentLogPage = totalPages;
@@ -1165,8 +1266,9 @@
         return;
       }
 
-      tbody.innerHTML = pageLogs.map(l => {
+      tbody.innerHTML = pageLogs.map((l, idx) => {
         const isSuccess = l.login_status === 'SUCCESS';
+        const canBlockFailLog = !isSuccess && isCurrentUserAdmin;
         const badgeHtml = isSuccess
           ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">성공</span>'
           : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">실패</span>';
@@ -1179,18 +1281,31 @@
              <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>`
           : '';
 
+        const rowClickAttr = canBlockFailLog
+          ? `onclick="openFailLogBlockModal(${startIdx + idx})" title="클릭하여 로그인 실패 정보 확인 및 IP 차단"`
+          : '';
+        const rowClass = canBlockFailLog
+          ? 'hover:bg-rose-50/50 transition border-b border-slate-100 text-[11px] cursor-pointer'
+          : 'hover:bg-slate-50 transition border-b border-slate-100 text-[11px]';
+
+        const statusCell = canBlockFailLog
+          ? `<td class="py-2.5 px-3 text-center whitespace-nowrap">
+               <span class="inline-flex items-center justify-center rounded">${badgeHtml}</span>
+             </td>`
+          : `<td onclick="toggleLogColumns()" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
+               <button type="button"
+                       aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
+                       title="${isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
+                       class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
+                 ${badgeHtml}
+               </button>
+             </td>`;
+
         return `
-          <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
+          <tr ${rowClickAttr} class="${rowClass}">
             <td class="py-2.5 px-3 sm:px-4 font-mono text-slate-600 whitespace-nowrap">${safeTime}</td>
             <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">${safeUserId}</td>
-            <td onclick="toggleLogColumns()" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
-              <button type="button"
-                      aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
-                      title="${isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
-                      class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
-                ${badgeHtml}
-              </button>
-            </td>
+            ${statusCell}
             ${expandedCells}
           </tr>
         `;
@@ -1960,6 +2075,199 @@
       }
     }
 
+    function showIpBlockMessage(text, isSuccess) {
+      const msgBox = document.getElementById('ipBlockMessage');
+      if (!msgBox) return;
+      if (!text) {
+        msgBox.textContent = '';
+        msgBox.classList.add('hidden');
+        return;
+      }
+      msgBox.textContent = text;
+      msgBox.className = isSuccess
+        ? 'mx-4 mt-3 text-xs font-medium px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200'
+        : 'mx-4 mt-3 text-xs font-medium px-3 py-2 rounded-lg bg-red-50 text-red-600 border border-red-200';
+      msgBox.classList.remove('hidden');
+    }
+
+    async function loadIpBlocks() {
+      if (!isCurrentUserAdmin) return;
+      try {
+        const res = await fetch(`/api/ip-blocks?t=${Date.now()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '차단 IP 목록을 불러오지 못했습니다.');
+        }
+        cachedBlockedIps = data.blockedIps || [];
+        renderIpBlocks();
+      } catch (err) {
+        showIpBlockMessage(err.message || '차단 IP 목록 조회 중 오류가 발생했습니다.', false);
+      }
+    }
+
+    function renderIpBlocks() {
+      const badge = document.getElementById('ipBlockCountBadge');
+      const tbody = document.getElementById('ipBlockTableBody');
+      if (badge) badge.textContent = `${cachedBlockedIps.length}개`;
+      if (!tbody) return;
+
+      if (cachedBlockedIps.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = cachedBlockedIps.map(item => {
+        const safeIp = escapeHtml(item.ip_address || '-');
+        const safeUserId = escapeHtml(item.user_id || '-');
+        const safeBlockedAt = escapeHtml(item.blocked_at || '-');
+        const safeReason = escapeHtml(item.reason || '-');
+        return `
+          <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
+            <td class="py-2.5 px-3 sm:px-4 font-mono font-bold text-rose-700 whitespace-nowrap">${safeIp}</td>
+            <td class="py-2.5 px-3 text-slate-800 font-semibold whitespace-nowrap">${safeUserId}</td>
+            <td class="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">${safeBlockedAt}</td>
+            <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${safeReason}</td>
+            <td class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap">
+              <button type="button" onclick="deleteBlockedIp(${Number(item.block_id)})"
+                      class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold border border-rose-200 transition active:scale-95 cursor-pointer">
+                삭제
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function deleteBlockedIp(blockId) {
+      const target = cachedBlockedIps.find(item => Number(item.block_id) === Number(blockId));
+      const ipLabel = target ? target.ip_address : String(blockId);
+      if (!confirm(`[${ipLabel}] IP 차단을 해제하고 목록에서 삭제하시겠습니까?\n삭제 후 해당 IP에서 다시 로그인할 수 있습니다.`)) {
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/ip-blocks?block_id=${encodeURIComponent(blockId)}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'IP 차단 해제에 실패했습니다.');
+        }
+        showIpBlockMessage(data.message || `[${ipLabel}] IP 차단이 해제되었습니다.`, true);
+        await loadIpBlocks();
+      } catch (err) {
+        showIpBlockMessage(err.message || 'IP 차단 해제 중 오류가 발생했습니다.', false);
+      }
+    }
+
+    function setFailLogBlockModalMsg(text, isSuccess) {
+      const msgEl = document.getElementById('failLogBlockModalMsg');
+      if (!msgEl) return;
+      if (!text) {
+        msgEl.textContent = '';
+        msgEl.classList.add('hidden');
+        return;
+      }
+      msgEl.textContent = text;
+      msgEl.className = isSuccess
+        ? 'text-[11px] font-medium p-2.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200'
+        : 'text-[11px] font-medium p-2.5 rounded-lg bg-red-50 text-red-600 border border-red-200';
+      msgEl.classList.remove('hidden');
+    }
+
+    function openFailLogBlockModal(filteredIdx) {
+      if (!isCurrentUserAdmin) return;
+      const log = filteredLogs[filteredIdx];
+      if (!log || log.login_status === 'SUCCESS') return;
+
+      selectedFailLogForBlock = log;
+      const modal = document.getElementById('failLogBlockModal');
+      const timeEl = document.getElementById('failLogModalTime');
+      const userEl = document.getElementById('failLogModalUserId');
+      const ipEl = document.getElementById('failLogModalIp');
+      const btnConfirm = document.getElementById('btnConfirmBlockIp');
+
+      const ipAddr = String(log.ip_address || '').trim();
+      if (timeEl) timeEl.textContent = log.attempt_time || '-';
+      if (userEl) userEl.textContent = log.user_id || '-';
+      if (ipEl) ipEl.textContent = ipAddr || '-';
+
+      const alreadyBlocked = ipAddr && cachedBlockedIps.some(item => String(item.ip_address || '').trim() === ipAddr);
+      if (!ipAddr || ipAddr === '-') {
+        if (btnConfirm) {
+          btnConfirm.disabled = true;
+          btnConfirm.textContent = 'IP 정보 없음';
+        }
+        setFailLogBlockModalMsg('해당 로그인 기록에 IP 주소 정보가 없어 차단할 수 없습니다.', false);
+      } else if (alreadyBlocked) {
+        if (btnConfirm) {
+          btnConfirm.disabled = true;
+          btnConfirm.textContent = '차단됨';
+        }
+        setFailLogBlockModalMsg(`[${ipAddr}] IP는 이미 차단 목록에 등록되어 있습니다.`, false);
+      } else {
+        if (btnConfirm) {
+          btnConfirm.disabled = false;
+          btnConfirm.textContent = 'IP 차단';
+        }
+        setFailLogBlockModalMsg('', false);
+      }
+
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeFailLogBlockModal() {
+      const modal = document.getElementById('failLogBlockModal');
+      if (modal) modal.classList.add('hidden');
+      selectedFailLogForBlock = null;
+    }
+
+    async function confirmBlockFailLogIp() {
+      if (!isCurrentUserAdmin || !selectedFailLogForBlock) return;
+      const ipAddress = String(selectedFailLogForBlock.ip_address || '').trim();
+      if (!ipAddress || ipAddress === '-') {
+        setFailLogBlockModalMsg('유효한 IP 주소가 없습니다.', false);
+        return;
+      }
+
+      const btnConfirm = document.getElementById('btnConfirmBlockIp');
+      if (btnConfirm) {
+        btnConfirm.disabled = true;
+        btnConfirm.textContent = '차단 중...';
+      }
+
+      try {
+        const res = await fetch('/api/ip-blocks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ip_address: ipAddress,
+            user_id: selectedFailLogForBlock.user_id || '',
+            attempt_time: selectedFailLogForBlock.attempt_time || '',
+            reason: '로그인 실패 기록에서 차단'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'IP 차단 등록에 실패했습니다.');
+        }
+
+        await loadIpBlocks();
+        setFailLogBlockModalMsg(data.message || `[${ipAddress}] IP가 차단되었습니다.`, true);
+        if (btnConfirm) {
+          btnConfirm.disabled = true;
+          btnConfirm.textContent = '차단됨';
+        }
+        showIpBlockMessage(data.message || `[${ipAddress}] IP가 차단 목록에 등록되었습니다.`, true);
+      } catch (err) {
+        setFailLogBlockModalMsg(err.message || 'IP 차단 처리 중 오류가 발생했습니다.', false);
+        if (btnConfirm) {
+          btnConfirm.disabled = false;
+          btnConfirm.textContent = 'IP 차단';
+        }
+      }
+    }
+
     document.addEventListener('click', (e) => {
       const modal = document.getElementById('editUserModal');
       if (modal && !modal.classList.contains('hidden') && e.target === modal) {
@@ -1973,6 +2281,10 @@
       if (accountModal && !accountModal.classList.contains('hidden') && e.target === accountModal) {
         closeAccountModal();
       }
+      const failLogModal = document.getElementById('failLogBlockModal');
+      if (failLogModal && !failLogModal.classList.contains('hidden') && e.target === failLogModal) {
+        closeFailLogBlockModal();
+      }
     });
 
     document.addEventListener('keydown', (e) => {
@@ -1980,6 +2292,7 @@
         closeEditUserModal();
         closeMessageModal();
         closeAccountModal();
+        closeFailLogBlockModal();
       }
     });
 

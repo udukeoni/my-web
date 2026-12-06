@@ -70,6 +70,27 @@ export async function onRequestPost(context) {
         const rawIdentifier = String(body.user_id || body.email || '').trim();
         const password = body.password;
 
+        // 0) 차단된 IP 확인
+        try {
+            const blockedIp = await db.prepare(
+                "SELECT block_id, ip_address FROM blocked_ips WHERE ip_address = ? LIMIT 1"
+            ).bind(clientIP).first();
+
+            if (blockedIp) {
+                await insertLoginLog(db, rawIdentifier || '(BLOCKED_IP)', clientIP, userAgent, 'FAIL', kstTime);
+                return jsonResponse({
+                    success: false,
+                    locked: false,
+                    ipBlocked: true,
+                    error: '차단된 IP 주소입니다. 로그인이 제한되었습니다. 관리자에게 문의하세요.'
+                }, 403);
+            }
+        } catch (ipCheckErr) {
+            if (!String(ipCheckErr?.message || '').includes('no such table')) {
+                console.error('IP 차단 조회 예외:', ipCheckErr);
+            }
+        }
+
         const isEmailInput = rawIdentifier.includes('@');
         const idRegex = /^[a-zA-Z0-9]{4,16}$/;
         if (!rawIdentifier || (!isEmailInput && !idRegex.test(rawIdentifier))) {

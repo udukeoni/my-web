@@ -4300,8 +4300,9 @@
           : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200';
       }
       if (btnUnlock) {
-        btnUnlock.disabled = false;
-        btnUnlock.textContent = isResolved ? '잠금해제 메일 재발송' : '잠금해제 메일 발송';
+        btnUnlock.classList.toggle('hidden', isResolved);
+        btnUnlock.disabled = isResolved;
+        btnUnlock.textContent = '잠금해제 메일 발송';
       }
     }
 
@@ -4320,7 +4321,7 @@
     async function handleUnlockFromMyMessage() {
       if (!isCurrentUserAdmin || !activeMyMessageDetail) return;
       const targetMsg = activeMyMessageDetail;
-      if (targetMsg.msg_type !== 'UNLOCK_REQUEST') return;
+      if (targetMsg.msg_type !== 'UNLOCK_REQUEST' || Number(targetMsg.is_resolved) === 1) return;
 
       const btnUnlock = document.getElementById('btnMyMsgUnlockSend');
       if (btnUnlock) {

@@ -580,9 +580,9 @@ export async function onRequestPut(context) {
         const parsedMsgId = Number(body.msg_id);
         let userId = String(body.user_id || '').trim();
 
-        if (!userId && Number.isInteger(parsedMsgId) && parsedMsgId > 0) {
+        if (Number.isInteger(parsedMsgId) && parsedMsgId > 0) {
             const msgRow = await db.prepare(
-                "SELECT msg_id, user_id, sender_user_id, msg_type FROM admin_messages WHERE msg_id = ?"
+                "SELECT msg_id, user_id, sender_user_id, msg_type, is_resolved FROM admin_messages WHERE msg_id = ?"
             ).bind(parsedMsgId).first();
 
             if (!msgRow) {
@@ -591,7 +591,15 @@ export async function onRequestPut(context) {
             if (String(msgRow.msg_type || '').toUpperCase() !== 'UNLOCK_REQUEST') {
                 return jsonResponse({ success: false, error: '잠금해제 신청 쪽지에 대해서만 잠금 해제를 실행할 수 있습니다.' }, 400);
             }
-            userId = String(msgRow.user_id || msgRow.sender_user_id || '').trim();
+            if (Number(msgRow.is_resolved || 0) === 1) {
+                return jsonResponse({ success: false, error: '이미 처리완료된 잠금해제 신청입니다.' }, 409);
+            }
+            const msgOwnerId = String(msgRow.user_id || msgRow.sender_user_id || '').trim();
+            if (!userId) {
+                userId = msgOwnerId;
+            } else if (msgOwnerId && userId !== msgOwnerId) {
+                return jsonResponse({ success: false, error: '쪽지 대상 사용자 정보가 일치하지 않습니다.' }, 400);
+            }
         }
 
         if (!userId) {
@@ -599,11 +607,21 @@ export async function onRequestPut(context) {
         }
 
         const targetUser = await db.prepare(
-            "SELECT user_id, email FROM users WHERE user_id = ?"
+            "SELECT user_id, email, status, is_locked FROM users WHERE user_id = ?"
         ).bind(userId).first();
 
         if (!targetUser) {
             return jsonResponse({ success: false, error: '존재하지 않는 회원입니다.' }, 404);
+        }
+
+        if (!Number.isInteger(parsedMsgId) || parsedMsgId <= 0) {
+            const latestUnlockMsg = await db.prepare(
+                "SELECT msg_id, is_resolved FROM admin_messages WHERE user_id = ? AND msg_type = 'UNLOCK_REQUEST' ORDER BY msg_id DESC LIMIT 1"
+            ).bind(userId).first();
+            const isUserLocked = targetUser.status === 'LOCKED' || Number(targetUser.is_locked || 0) === 1;
+            if (latestUnlockMsg && Number(latestUnlockMsg.is_resolved || 0) === 1 && !isUserLocked) {
+                return jsonResponse({ success: false, error: '이미 처리완료된 잠금해제 신청입니다.' }, 409);
+            }
         }
 
         const targetEmail = String(targetUser.email || '').trim().toLowerCase();

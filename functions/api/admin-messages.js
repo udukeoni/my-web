@@ -129,15 +129,16 @@ async function ensureMessagesSchema(db) {
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_messages_sender ON admin_messages(sender_user_id, msg_id DESC)").run();
 }
 
-function sanitizeUserMessageRow(row, box) {
+function sanitizeUserMessageRow(row, box, isAdmin = false) {
     const senderNick = String(row.resolved_sender_nickname || row.sender_nickname || '익명개미').trim() || '익명개미';
     const recipientNick = String(row.resolved_recipient_nickname || row.recipient_nickname || '관리자').trim() || '관리자';
     const senderRole = String(row.resolved_sender_role || 'USER').toUpperCase();
     const recipientRole = String(row.resolved_recipient_role || 'USER').toUpperCase();
+    const msgType = String(row.msg_type || 'GENERAL');
 
-    return {
+    const sanitized = {
         msg_id: Number(row.msg_id),
-        msg_type: String(row.msg_type || 'GENERAL'),
+        msg_type: msgType,
         box,
         prefix: String(row.prefix || ''),
         title: String(row.title || ''),
@@ -156,6 +157,12 @@ function sanitizeUserMessageRow(row, box) {
         recipient_deleted_at: String(row.recipient_deleted_at || ''),
         created_at: String(row.created_at || '')
     };
+
+    if (isAdmin && msgType === 'UNLOCK_REQUEST') {
+        sanitized.unlock_user_id = String(row.user_id || row.sender_user_id || '').trim();
+    }
+
+    return sanitized;
 }
 
 // 1. 쪽지 발송/회신(로그인 사용자) 및 잠금해제 신청 쪽지 등록(비로그인 허용) (POST)
@@ -497,7 +504,7 @@ export async function onRequestGet(context) {
             LIMIT ? OFFSET ?
         `).bind(...bindings, pageSize, offset).all();
 
-        const messages = (listResult.results || []).map(row => sanitizeUserMessageRow(row, box));
+        const messages = (listResult.results || []).map(row => sanitizeUserMessageRow(row, box, actor.user.isAdmin));
 
         return jsonResponse({
             success: true,
@@ -570,10 +577,25 @@ export async function onRequestPut(context) {
         }
 
         const body = await request.json().catch(() => ({}));
-        const userId = String(body.user_id || '').trim();
+        const parsedMsgId = Number(body.msg_id);
+        let userId = String(body.user_id || '').trim();
+
+        if (!userId && Number.isInteger(parsedMsgId) && parsedMsgId > 0) {
+            const msgRow = await db.prepare(
+                "SELECT msg_id, user_id, sender_user_id, msg_type FROM admin_messages WHERE msg_id = ?"
+            ).bind(parsedMsgId).first();
+
+            if (!msgRow) {
+                return jsonResponse({ success: false, error: '해당 쪽지를 찾을 수 없습니다.' }, 404);
+            }
+            if (String(msgRow.msg_type || '').toUpperCase() !== 'UNLOCK_REQUEST') {
+                return jsonResponse({ success: false, error: '잠금해제 신청 쪽지에 대해서만 잠금 해제를 실행할 수 있습니다.' }, 400);
+            }
+            userId = String(msgRow.user_id || msgRow.sender_user_id || '').trim();
+        }
 
         if (!userId) {
-            return jsonResponse({ success: false, error: '대상 사용자 ID가 누락되었습니다.' }, 400);
+            return jsonResponse({ success: false, error: '대상 사용자 ID 또는 쪽지 정보가 누락되었습니다.' }, 400);
         }
 
         const targetUser = await db.prepare(
@@ -635,6 +657,8 @@ export async function onRequestPut(context) {
 
         const responseBody = {
             success: true,
+            user_id: userId,
+            is_resolved: 1,
             email: targetEmail,
             mustChangePassword: true,
             provider: mailResult.provider,

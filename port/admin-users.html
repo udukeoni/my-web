@@ -299,20 +299,36 @@
 
     <!-- 2-1. 내 쪽지함 섹션 (일반 유저·매니저·관리자 공용, 디시인사이드 스타일 1줄 목록, 회신 전용) -->
     <section id="sectionMyMessages" role="tabpanel" aria-labelledby="menuBtnMessages" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
-      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
+      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">내 쪽지함</h2>
         </div>
-        <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="tablist" aria-label="쪽지함 구분">
-          <button type="button" id="msgBoxTabReceived" role="tab" aria-selected="true" onclick="switchMessageBoxTab('received')"
-                  class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap">
-            받은 쪽지
-          </button>
-          <button type="button" id="msgBoxTabSent" role="tab" aria-selected="false" onclick="switchMessageBoxTab('sent')"
-                  class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer whitespace-nowrap">
-            보낸 쪽지
-          </button>
+        <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
+          <search class="flex items-center gap-1.5 flex-1 sm:flex-initial">
+            <form id="myMessagesSearchForm" action="/api/admin-messages" method="GET" class="flex items-center gap-1.5 w-full">
+              <div class="relative flex-1 sm:w-52">
+                <label for="myMessagesSearchKeyword" class="sr-only">쪽지 검색어</label>
+                <input type="search" id="myMessagesSearchKeyword" name="q" placeholder="제목·내용·닉네임 검색"
+                       autocorrect="off" autocapitalize="none" spellcheck="false"
+                       class="w-full border border-slate-200 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                <svg class="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </div>
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+                검색
+              </button>
+            </form>
+          </search>
+          <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold shrink-0" role="tablist" aria-label="쪽지함 구분">
+            <button type="button" id="msgBoxTabReceived" role="tab" aria-selected="true" onclick="switchMessageBoxTab('received')"
+                    class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap">
+              받은 쪽지
+            </button>
+            <button type="button" id="msgBoxTabSent" role="tab" aria-selected="false" onclick="switchMessageBoxTab('sent')"
+                    class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer whitespace-nowrap">
+              보낸 쪽지
+            </button>
+          </div>
         </div>
       </div>
 
@@ -328,14 +344,29 @@
                 <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
                 <th id="thMyMsgPeerCol" class="py-2.5 px-3 text-center whitespace-nowrap w-32">보낸사람</th>
                 <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">날짜</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-16">삭제</th>
               </tr>
             </thead>
             <tbody id="myMessagesTableBody" class="divide-y divide-slate-100">
               <tr>
-                <td colspan="4" class="py-10 text-center text-slate-400 text-xs">쪽지를 불러오는 중입니다...</td>
+                <td colspan="5" class="py-10 text-center text-slate-400 text-xs">쪽지를 불러오는 중입니다...</td>
               </tr>
             </tbody>
           </table>
+        </div>
+        <div id="myMessagesPaginationBar" class="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span id="myMessagesTotalText" class="font-medium">총 0건</span>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" id="btnPrevMyMsgPage" onclick="changeMyMessagesPage(-1)"
+                    class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+              이전
+            </button>
+            <div id="myMessagesPageNumbers" class="flex items-center gap-1"></div>
+            <button type="button" id="btnNextMyMsgPage" onclick="changeMyMessagesPage(1)"
+                    class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+              다음
+            </button>
+          </div>
         </div>
       </div>
 
@@ -347,11 +378,16 @@
             <span>←</span>
             <span>목록으로</span>
           </button>
+          <button type="button" id="btnDeleteMyMsgDetail" onclick="deleteCurrentMyMessage()"
+                  class="hidden px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition cursor-pointer">
+            삭제
+          </button>
         </div>
 
         <article class="space-y-3">
           <div class="flex items-center gap-2 flex-wrap">
             <span id="myMsgDetailPrefix" class="hidden text-[11px] font-bold px-2 py-0.5 rounded"></span>
+            <span id="myMsgDetailDeletedBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">작성자삭제</span>
             <h3 id="myMsgDetailTitle" class="text-sm sm:text-base font-bold text-slate-900 break-words"></h3>
           </div>
           <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
@@ -553,6 +589,10 @@
                 <option value="CLOSED">종료</option>
               </select>
             </div>
+            <button type="button" id="btnEditSuggestionPost" onclick="openSuggestionEditView()"
+                    class="hidden px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold transition cursor-pointer">
+              글 수정
+            </button>
             <button type="button" id="btnDeleteSuggestionPost" onclick="deleteCurrentSuggestionPost()"
                     class="hidden px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition cursor-pointer">
               글 삭제
@@ -564,6 +604,7 @@
           <div class="flex items-center gap-2 flex-wrap">
             <span id="suggestionDetailCategory" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700"></span>
             <span id="suggestionDetailStatus" class="text-[11px] font-bold px-2 py-0.5 rounded-full"></span>
+            <span id="suggestionDetailDeletedBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">작성자삭제</span>
           </div>
           <h3 id="suggestionDetailTitle" class="text-base sm:text-lg font-bold text-slate-900 break-words"></h3>
           <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
@@ -1108,6 +1149,9 @@
     let activeMessageBoxTab = 'received';
     let cachedMyMessages = [];
     let activeMyMessageDetail = null;
+    let currentMyMessagePage = 1;
+    let totalMyMessagePages = 1;
+    const myMessagePageSize = 5;
     let quickMsgAutoCloseTimer = null;
     let isSelfEmailEditModal = false;
     let originalModalEmail = '';
@@ -2399,6 +2443,12 @@
 
           const titleWrap = document.createElement('div');
           titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+          if (m.is_deleted || m.sender_deleted_at || m.recipient_deleted_at) {
+            const delSpan = document.createElement('span');
+            delSpan.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 shrink-0';
+            delSpan.textContent = '작성자삭제';
+            titleWrap.appendChild(delSpan);
+          }
           if (m.prefix) {
             const prefixSpan = document.createElement('span');
             prefixSpan.className = m.prefix === '긴급'
@@ -3018,12 +3068,31 @@
       if (suggestionCommentForm) {
         suggestionCommentForm.addEventListener('submit', submitSuggestionComment);
       }
+      const myMessagesSearchForm = document.getElementById('myMessagesSearchForm');
+      if (myMessagesSearchForm) {
+        myMessagesSearchForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          currentMyMessagePage = 1;
+          loadMyMessages(activeMessageBoxTab);
+        });
+      }
+      const myMessagesSearchKeyword = document.getElementById('myMessagesSearchKeyword');
+      if (myMessagesSearchKeyword) {
+        myMessagesSearchKeyword.addEventListener('search', () => {
+          if (!myMessagesSearchKeyword.value.trim()) {
+            currentMyMessagePage = 1;
+            loadMyMessages(activeMessageBoxTab);
+          }
+        });
+      }
     });
 
     // === 건의 게시판 로직 (순수 텍스트 전용, XSS/위험링크/스팸·성인·욕설 차단, 닉네임만 노출) ===
     let currentSuggestionPage = 1;
     let totalSuggestionPages = 1;
     let activeSuggestionPostId = null;
+    let activeSuggestionPostData = null;
+    let editingSuggestionPostId = null;
 
     const BOARD_DANGEROUS_SCHEMES = [
       /javascript\s*:/i, /vbscript\s*:/i, /data\s*:/i, /file\s*:/i, /blob\s*:/i,
@@ -3234,8 +3303,11 @@
       }
 
       posts.forEach((post) => {
+        const isDeleted = Boolean(post.is_deleted);
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50/80 transition cursor-pointer';
+        tr.className = isDeleted
+          ? 'bg-rose-50/30 hover:bg-rose-50/50 transition cursor-pointer'
+          : 'hover:bg-slate-50/80 transition cursor-pointer';
         tr.addEventListener('click', () => openSuggestionDetail(post.post_id));
 
         // 1. 번호
@@ -3251,7 +3323,7 @@
         catBadge.textContent = post.category || '건의';
         tdCat.appendChild(catBadge);
 
-        // 3. 제목 (상태 배지 + 제목 + 댓글수)
+        // 3. 제목 (상태 배지 + [작성자삭제] 배지 + 제목 + 댓글수)
         const tdTitle = document.createElement('td');
         tdTitle.className = 'py-2.5 px-3 min-w-[260px]';
         const titleWrap = document.createElement('div');
@@ -3261,13 +3333,22 @@
         const statusBadge = document.createElement('span');
         statusBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${statusInfo.cls}`;
         statusBadge.textContent = statusInfo.label;
+        titleWrap.appendChild(statusBadge);
+
+        if (isDeleted) {
+          const delBadge = document.createElement('span');
+          delBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 shrink-0';
+          delBadge.textContent = '작성자삭제';
+          titleWrap.appendChild(delBadge);
+        }
 
         const titleBtn = document.createElement('button');
         titleBtn.type = 'button';
-        titleBtn.className = 'text-left text-xs sm:text-sm font-semibold text-slate-800 hover:text-blue-600 truncate cursor-pointer';
+        titleBtn.className = isDeleted
+          ? 'text-left text-xs sm:text-sm font-semibold text-slate-500 line-through hover:text-blue-600 truncate cursor-pointer'
+          : 'text-left text-xs sm:text-sm font-semibold text-slate-800 hover:text-blue-600 truncate cursor-pointer';
         titleBtn.textContent = post.title || '';
 
-        titleWrap.appendChild(statusBadge);
         titleWrap.appendChild(titleBtn);
 
         if (Number(post.comment_count || 0) > 0) {
@@ -3329,9 +3410,14 @@
     }
 
     function openSuggestionWriteView() {
+      editingSuggestionPostId = null;
       showSuggestionListNotice('', true);
       const form = document.getElementById('suggestionPostForm');
       if (form) form.reset();
+      const heading = document.getElementById('suggestionWriteHeading');
+      const submitBtn = document.getElementById('btnSubmitSuggestionPost');
+      if (heading) heading.textContent = '새 건의 글 작성';
+      if (submitBtn) submitBtn.textContent = '등록하기';
       const errBox = document.getElementById('suggestionWriteError');
       if (errBox) {
         errBox.classList.add('hidden');
@@ -3341,12 +3427,42 @@
       document.getElementById('suggestionTitleInput')?.focus();
     }
 
+    function openSuggestionEditView() {
+      if (!activeSuggestionPostData || activeSuggestionPostData.is_deleted) return;
+      editingSuggestionPostId = activeSuggestionPostData.post_id;
+      const heading = document.getElementById('suggestionWriteHeading');
+      const submitBtn = document.getElementById('btnSubmitSuggestionPost');
+      const catEl = document.getElementById('suggestionCategoryInput');
+      const titleEl = document.getElementById('suggestionTitleInput');
+      const contentEl = document.getElementById('suggestionContentInput');
+      const errBox = document.getElementById('suggestionWriteError');
+
+      if (heading) heading.textContent = '건의 글 수정';
+      if (submitBtn) submitBtn.textContent = '수정 저장';
+      if (catEl) catEl.value = activeSuggestionPostData.category || '건의';
+      if (titleEl) titleEl.value = activeSuggestionPostData.title || '';
+      if (contentEl) contentEl.value = activeSuggestionPostData.content || '';
+      if (errBox) {
+        errBox.classList.add('hidden');
+        errBox.textContent = '';
+      }
+      switchSuggestionSubView('write');
+      titleEl?.focus();
+    }
+
     function cancelSuggestionWrite() {
+      if (editingSuggestionPostId) {
+        editingSuggestionPostId = null;
+        switchSuggestionSubView('detail');
+        return;
+      }
       switchSuggestionSubView('list');
     }
 
     function backToSuggestionList() {
       activeSuggestionPostId = null;
+      activeSuggestionPostData = null;
+      editingSuggestionPostId = null;
       loadSuggestions();
     }
 
@@ -3357,6 +3473,8 @@
       const category = document.getElementById('suggestionCategoryInput')?.value || '건의';
       const rawTitle = document.getElementById('suggestionTitleInput')?.value || '';
       const rawContent = document.getElementById('suggestionContentInput')?.value || '';
+      const isEditMode = Boolean(editingSuggestionPostId);
+      const targetEditPostId = editingSuggestionPostId;
 
       if (errBox) {
         errBox.classList.add('hidden');
@@ -3383,14 +3501,20 @@
 
       if (btn) {
         btn.disabled = true;
-        btn.textContent = '등록 중...';
+        btn.textContent = isEditMode ? '수정 중...' : '등록 중...';
       }
 
       try {
         const res = await fetch('/api/suggestions', {
-          method: 'POST',
+          method: isEditMode ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: JSON.stringify(isEditMode ? {
+            action: 'edit_post',
+            post_id: targetEditPostId,
+            category,
+            title: titleCheck.value,
+            content: contentCheck.value
+          } : {
             action: 'create_post',
             category,
             title: titleCheck.value,
@@ -3399,21 +3523,26 @@
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
-          throw new Error(data.error || '글 등록에 실패했습니다.');
+          throw new Error(data.error || (isEditMode ? '글 수정에 실패했습니다.' : '글 등록에 실패했습니다.'));
         }
 
-        currentSuggestionPage = 1;
-        await loadSuggestions();
-        showSuggestionListNotice(data.message || '건의 글이 등록되었습니다.', true);
+        if (isEditMode) {
+          editingSuggestionPostId = null;
+          await openSuggestionDetail(targetEditPostId);
+        } else {
+          currentSuggestionPage = 1;
+          await loadSuggestions();
+          showSuggestionListNotice(data.message || '건의 글이 등록되었습니다.', true);
+        }
       } catch (err) {
         if (errBox) {
-          errBox.textContent = err.message || '등록 중 오류가 발생했습니다.';
+          errBox.textContent = err.message || (isEditMode ? '수정 중 오류가 발생했습니다.' : '등록 중 오류가 발생했습니다.');
           errBox.classList.remove('hidden');
         }
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = '등록하기';
+          btn.textContent = editingSuggestionPostId ? '수정 저장' : '등록하기';
         }
       }
     }
@@ -3436,10 +3565,12 @@
         }
 
         const post = data.post;
+        activeSuggestionPostData = post;
         const comments = Array.isArray(data.comments) ? data.comments : [];
 
         const catEl = document.getElementById('suggestionDetailCategory');
         const statusEl = document.getElementById('suggestionDetailStatus');
+        const deletedBadgeEl = document.getElementById('suggestionDetailDeletedBadge');
         const titleEl = document.getElementById('suggestionDetailTitle');
         const authorEl = document.getElementById('suggestionDetailAuthor');
         const roleEl = document.getElementById('suggestionDetailAuthorRole');
@@ -3447,6 +3578,7 @@
         const contentEl = document.getElementById('suggestionDetailContent');
         const statusCtrl = document.getElementById('suggestionStatusControl');
         const statusSelect = document.getElementById('suggestionStatusSelect');
+        const btnEditPost = document.getElementById('btnEditSuggestionPost');
         const btnDelPost = document.getElementById('btnDeleteSuggestionPost');
 
         if (catEl) catEl.textContent = post.category || '건의';
@@ -3454,6 +3586,11 @@
           const stInfo = getSuggestionStatusBadgeInfo(post.status);
           statusEl.textContent = stInfo.label;
           statusEl.className = `text-[11px] font-bold px-2 py-0.5 rounded-full ${stInfo.cls}`;
+        }
+        if (deletedBadgeEl) {
+          const isDel = Boolean(post.is_deleted);
+          deletedBadgeEl.classList.toggle('hidden', !isDel);
+          deletedBadgeEl.textContent = post.deleted_at ? `작성자삭제 (${post.deleted_at})` : '작성자삭제';
         }
         if (titleEl) titleEl.textContent = post.title || '';
         if (authorEl) {
@@ -3475,7 +3612,7 @@
         if (contentEl) contentEl.textContent = post.content || '';
 
         const allowedStatuses = getAllowedSuggestionStatusesForRole();
-        const canManageStatus = allowedStatuses.length > 0;
+        const canManageStatus = allowedStatuses.length > 0 && !post.is_deleted;
         if (statusCtrl) {
           statusCtrl.classList.toggle('hidden', !canManageStatus);
           statusCtrl.classList.toggle('flex', canManageStatus);
@@ -3489,7 +3626,9 @@
           });
           statusSelect.value = allowedStatuses.includes(post.status) ? post.status : '';
         }
-        if (btnDelPost) btnDelPost.classList.toggle('hidden', !(post.is_mine || isCurrentUserAdmin));
+        const canModifyPost = (post.is_mine || isCurrentUserAdmin) && !post.is_deleted;
+        if (btnEditPost) btnEditPost.classList.toggle('hidden', !canModifyPost);
+        if (btnDelPost) btnDelPost.classList.toggle('hidden', !canModifyPost);
 
         renderSuggestionComments(comments);
         switchSuggestionSubView('detail');
@@ -3514,8 +3653,11 @@
       }
 
       comments.forEach((c) => {
+        const isDeleted = Boolean(c.is_deleted);
         const card = document.createElement('div');
-        card.className = 'rounded-xl border border-slate-200 bg-white p-3.5 space-y-1.5';
+        card.className = isDeleted
+          ? 'rounded-xl border border-rose-200 bg-rose-50/30 p-3.5 space-y-1.5'
+          : 'rounded-xl border border-slate-200 bg-white p-3.5 space-y-1.5';
 
         const header = document.createElement('div');
         header.className = 'flex items-center justify-between gap-2 flex-wrap';
@@ -3543,25 +3685,132 @@
 
         const dateSpan = document.createElement('span');
         dateSpan.className = 'text-[11px] text-slate-400';
-        dateSpan.textContent = c.created_at || '';
+        dateSpan.textContent = c.updated_at && c.updated_at !== c.created_at
+          ? `${c.created_at || ''} (수정됨)`
+          : (c.created_at || '');
 
         leftMeta.appendChild(nickBtn);
         leftMeta.appendChild(roleBadge);
         leftMeta.appendChild(dateSpan);
+
+        if (isDeleted) {
+          const delBadge = document.createElement('span');
+          delBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200';
+          delBadge.textContent = c.deleted_at ? `작성자삭제 (${c.deleted_at})` : '작성자삭제';
+          leftMeta.appendChild(delBadge);
+        }
+
         header.appendChild(leftMeta);
 
-        if (c.is_mine || isCurrentUserAdmin) {
+        const bodyEl = document.createElement('p');
+        bodyEl.className = isDeleted
+          ? 'text-xs sm:text-sm text-slate-500 leading-relaxed whitespace-pre-wrap break-words'
+          : 'text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words';
+        bodyEl.textContent = c.content || '';
+
+        if ((c.is_mine || isCurrentUserAdmin) && !isDeleted) {
+          const actionWrap = document.createElement('div');
+          actionWrap.className = 'flex items-center gap-2 shrink-0';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'text-[11px] font-semibold text-slate-400 hover:text-blue-600 transition cursor-pointer';
+          editBtn.textContent = '수정';
+
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'text-[11px] font-semibold text-slate-400 hover:text-red-600 transition cursor-pointer';
           delBtn.textContent = '삭제';
           delBtn.addEventListener('click', () => deleteSuggestionComment(c.comment_id));
-          header.appendChild(delBtn);
-        }
 
-        const bodyEl = document.createElement('p');
-        bodyEl.className = 'text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words';
-        bodyEl.textContent = c.content || '';
+          actionWrap.appendChild(editBtn);
+          actionWrap.appendChild(delBtn);
+          header.appendChild(actionWrap);
+
+          editBtn.addEventListener('click', () => {
+            if (card.querySelector('.comment-inline-edit-form')) return;
+            bodyEl.classList.add('hidden');
+            actionWrap.classList.add('hidden');
+
+            const editForm = document.createElement('form');
+            editForm.className = 'comment-inline-edit-form space-y-2 pt-1';
+
+            const textarea = document.createElement('textarea');
+            textarea.rows = 3;
+            textarea.maxLength = 1000;
+            textarea.required = true;
+            textarea.value = c.content || '';
+            textarea.className = 'w-full border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+            const errBox = document.createElement('div');
+            errBox.className = 'hidden rounded-lg px-3 py-1.5 text-xs font-medium bg-red-50 text-red-600 border border-red-200';
+
+            const btnRow = document.createElement('div');
+            btnRow.className = 'flex justify-end gap-1.5';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition cursor-pointer';
+            cancelBtn.textContent = '취소';
+            cancelBtn.addEventListener('click', () => {
+              editForm.remove();
+              bodyEl.classList.remove('hidden');
+              actionWrap.classList.remove('hidden');
+            });
+
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'submit';
+            saveBtn.className = 'px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50';
+            saveBtn.textContent = '저장';
+
+            btnRow.appendChild(cancelBtn);
+            btnRow.appendChild(saveBtn);
+            editForm.appendChild(textarea);
+            editForm.appendChild(errBox);
+            editForm.appendChild(btnRow);
+
+            editForm.addEventListener('submit', async (ev) => {
+              ev.preventDefault();
+              errBox.classList.add('hidden');
+              const check = validateSuggestionTextClient(textarea.value, {
+                fieldLabel: '댓글 내용',
+                minLength: 1,
+                maxLength: 1000
+              });
+              if (!check.ok) {
+                errBox.textContent = check.error;
+                errBox.classList.remove('hidden');
+                return;
+              }
+              saveBtn.disabled = true;
+              saveBtn.textContent = '저장 중...';
+              try {
+                const res = await fetch('/api/suggestions', {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    action: 'edit_comment',
+                    comment_id: c.comment_id,
+                    content: check.value
+                  })
+                });
+                const resData = await res.json();
+                if (!res.ok || !resData.success) {
+                  throw new Error(resData.error || '댓글 수정에 실패했습니다.');
+                }
+                await openSuggestionDetail(activeSuggestionPostId);
+              } catch (err) {
+                errBox.textContent = err.message || '댓글 수정 중 오류가 발생했습니다.';
+                errBox.classList.remove('hidden');
+                saveBtn.disabled = false;
+                saveBtn.textContent = '저장';
+              }
+            });
+
+            card.appendChild(editForm);
+            textarea.focus();
+          });
+        }
 
         card.appendChild(header);
         card.appendChild(bodyEl);
@@ -3864,6 +4113,7 @@
 
     function switchMessageBoxTab(box) {
       activeMessageBoxTab = box === 'sent' ? 'sent' : 'received';
+      currentMyMessagePage = 1;
       const btnReceived = document.getElementById('msgBoxTabReceived');
       const btnSent = document.getElementById('msgBoxTabSent');
       const activeCls = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap';
@@ -3899,6 +4149,54 @@
       loadMyMessages(activeMessageBoxTab);
     }
 
+    function renderMyMessagesPagination(total) {
+      const totalText = document.getElementById('myMessagesTotalText');
+      const pageNumbersEl = document.getElementById('myMessagesPageNumbers');
+      const btnPrev = document.getElementById('btnPrevMyMsgPage');
+      const btnNext = document.getElementById('btnNextMyMsgPage');
+
+      if (totalText) totalText.textContent = `총 ${total}건`;
+      if (btnPrev) btnPrev.disabled = currentMyMessagePage <= 1;
+      if (btnNext) btnNext.disabled = currentMyMessagePage >= totalMyMessagePages;
+
+      if (!pageNumbersEl) return;
+      pageNumbersEl.textContent = '';
+
+      const maxButtons = 5;
+      let startPage = Math.max(1, currentMyMessagePage - Math.floor(maxButtons / 2));
+      let endPage = Math.min(totalMyMessagePages, startPage + maxButtons - 1);
+      if (endPage - startPage + 1 < maxButtons) {
+        startPage = Math.max(1, endPage - maxButtons + 1);
+      }
+
+      for (let p = startPage; p <= endPage; p += 1) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = String(p);
+        btn.className = p === currentMyMessagePage
+          ? 'min-w-[28px] px-2 py-1 rounded-lg bg-blue-600 text-white font-bold shadow-sm cursor-default'
+          : 'min-w-[28px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-medium transition cursor-pointer';
+        if (p !== currentMyMessagePage) {
+          btn.addEventListener('click', () => goToMyMessagesPage(p));
+        }
+        pageNumbersEl.appendChild(btn);
+      }
+    }
+
+    function changeMyMessagesPage(delta) {
+      const next = currentMyMessagePage + delta;
+      if (next < 1 || next > totalMyMessagePages) return;
+      currentMyMessagePage = next;
+      loadMyMessages(activeMessageBoxTab);
+    }
+
+    function goToMyMessagesPage(pageNum) {
+      const next = Number(pageNum);
+      if (!Number.isInteger(next) || next < 1 || next > totalMyMessagePages || next === currentMyMessagePage) return;
+      currentMyMessagePage = next;
+      loadMyMessages(activeMessageBoxTab);
+    }
+
     async function loadMyMessages(box = activeMessageBoxTab) {
       activeMessageBoxTab = box === 'sent' ? 'sent' : 'received';
       switchMyMessagesSubView('list');
@@ -3908,29 +4206,47 @@
         tbody.textContent = '';
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 4;
+        td.colSpan = 5;
         td.className = 'py-10 text-center text-slate-400 text-xs';
         td.textContent = '쪽지를 불러오는 중입니다...';
         tr.appendChild(td);
         tbody.appendChild(tr);
       }
 
+      const q = document.getElementById('myMessagesSearchKeyword')?.value.trim() || '';
+      const params = new URLSearchParams({
+        box: activeMessageBoxTab,
+        page: String(currentMyMessagePage),
+        t: String(Date.now())
+      });
+      if (q) params.set('q', q);
+
       try {
-        const res = await fetch(`/api/admin-messages?box=${encodeURIComponent(activeMessageBoxTab)}&t=${Date.now()}`);
+        const res = await fetch(`/api/admin-messages?${params.toString()}`);
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(data.error || '쪽지함을 불러오지 못했습니다.');
         }
 
+        const total = Number(data.total || 0);
+        const pageSize = Number(data.pageSize || myMessagePageSize);
+        totalMyMessagePages = Math.max(1, Math.ceil(total / pageSize));
+        if (currentMyMessagePage > totalMyMessagePages) {
+          currentMyMessagePage = totalMyMessagePages;
+          return loadMyMessages(activeMessageBoxTab);
+        }
+
         cachedMyMessages = Array.isArray(data.messages) ? data.messages : [];
         updateUnreadMessageBadges(data.unreadCount);
+        renderMyMessagesPagination(total);
         renderMyMessagesList(cachedMyMessages);
       } catch (err) {
+        renderMyMessagesPagination(0);
         if (tbody) {
           tbody.textContent = '';
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 4;
+          td.colSpan = 5;
           td.className = 'py-10 text-center text-red-500 text-xs';
           td.textContent = err.message || '쪽지 조회 중 오류가 발생했습니다.';
           tr.appendChild(td);
@@ -3960,7 +4276,7 @@
       if (!messages.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 4;
+        td.colSpan = 5;
         td.className = 'py-12 text-center text-slate-400 text-xs';
         td.textContent = activeMessageBoxTab === 'sent' ? '보낸 쪽지가 없습니다.' : '받은 쪽지가 없습니다.';
         tr.appendChild(td);
@@ -3970,10 +4286,17 @@
 
       messages.forEach((m) => {
         const isUnread = activeMessageBoxTab === 'received' && Number(m.is_read) === 0;
+        const isDeleted = Boolean(m.is_deleted);
+        const isDeletedInCurrentBox = activeMessageBoxTab === 'sent'
+          ? Boolean(m.sender_deleted_at)
+          : Boolean(m.recipient_deleted_at);
+
         const tr = document.createElement('tr');
-        tr.className = isUnread
-          ? 'bg-amber-50/40 hover:bg-amber-50/70 transition cursor-pointer'
-          : 'hover:bg-slate-50/80 transition cursor-pointer';
+        tr.className = isDeleted
+          ? 'bg-rose-50/30 hover:bg-rose-50/50 transition cursor-pointer'
+          : (isUnread
+            ? 'bg-amber-50/40 hover:bg-amber-50/70 transition cursor-pointer'
+            : 'hover:bg-slate-50/80 transition cursor-pointer');
         tr.addEventListener('click', () => openMyMessageDetail(m));
 
         // 1. 말머리
@@ -3990,15 +4313,23 @@
         tdTitle.className = 'py-2.5 px-3 max-w-[320px]';
         const titleWrap = document.createElement('div');
         titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+        if (isDeleted) {
+          const delBadge = document.createElement('span');
+          delBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 shrink-0';
+          delBadge.textContent = '작성자삭제';
+          titleWrap.appendChild(delBadge);
+        }
         if (isUnread) {
           const dot = document.createElement('span');
           dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0';
           titleWrap.appendChild(dot);
         }
         const titleSpan = document.createElement('span');
-        titleSpan.className = isUnread
-          ? 'text-xs sm:text-sm font-bold text-slate-900 truncate'
-          : 'text-xs sm:text-sm font-medium text-slate-700 truncate';
+        titleSpan.className = isDeleted
+          ? 'text-xs sm:text-sm font-medium text-slate-500 line-through truncate'
+          : (isUnread
+            ? 'text-xs sm:text-sm font-bold text-slate-900 truncate'
+            : 'text-xs sm:text-sm font-medium text-slate-700 truncate');
         titleSpan.textContent = m.title || '';
         titleWrap.appendChild(titleSpan);
         tdTitle.appendChild(titleWrap);
@@ -4015,10 +4346,31 @@
         tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
         tdDate.textContent = m.created_at || '';
 
+        // 5. 삭제
+        const tdDel = document.createElement('td');
+        tdDel.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        if (isDeletedInCurrentBox) {
+          const deletedLabel = document.createElement('span');
+          deletedLabel.className = 'text-[11px] font-semibold text-rose-500';
+          deletedLabel.textContent = '삭제됨';
+          tdDel.appendChild(deletedLabel);
+        } else {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-2 py-0.5 rounded border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold transition cursor-pointer';
+          delBtn.textContent = '삭제';
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteMyMessage(m.msg_id);
+          });
+          tdDel.appendChild(delBtn);
+        }
+
         tr.appendChild(tdPrefix);
         tr.appendChild(tdTitle);
         tr.appendChild(tdPeer);
         tr.appendChild(tdDate);
+        tr.appendChild(tdDel);
         tbody.appendChild(tr);
       });
     }
@@ -4028,6 +4380,8 @@
       showMyMessagesNotice('', true);
 
       const prefixEl = document.getElementById('myMsgDetailPrefix');
+      const deletedBadgeEl = document.getElementById('myMsgDetailDeletedBadge');
+      const btnDeleteDetail = document.getElementById('btnDeleteMyMsgDetail');
       const titleEl = document.getElementById('myMsgDetailTitle');
       const peerLabelEl = document.getElementById('myMsgDetailPeerLabel');
       const peerNickEl = document.getElementById('myMsgDetailPeerNickname');
@@ -4052,6 +4406,17 @@
           prefixEl.className = 'hidden';
           prefixEl.textContent = '';
         }
+      }
+      if (deletedBadgeEl) {
+        const isDel = Boolean(msg.is_deleted);
+        deletedBadgeEl.classList.toggle('hidden', !isDel);
+        deletedBadgeEl.textContent = msg.deleted_at ? `작성자삭제 (${msg.deleted_at})` : '작성자삭제';
+      }
+      if (btnDeleteDetail) {
+        const isDeletedInCurrentBox = activeMessageBoxTab === 'sent'
+          ? Boolean(msg.sender_deleted_at)
+          : Boolean(msg.recipient_deleted_at);
+        btnDeleteDetail.classList.toggle('hidden', isDeletedInCurrentBox);
       }
       if (titleEl) titleEl.textContent = msg.title || '';
       if (peerLabelEl) peerLabelEl.textContent = activeMessageBoxTab === 'sent' ? '받는사람' : '보낸사람';
@@ -4160,6 +4525,31 @@
           btnSend.textContent = '회신 발송';
         }
       }
+    }
+
+    async function deleteMyMessage(msgId) {
+      if (!msgId) return;
+      if (!confirm('이 쪽지를 삭제하시겠습니까?')) return;
+      try {
+        const res = await fetch(`/api/admin-messages?msg_id=${encodeURIComponent(msgId)}&box=${encodeURIComponent(activeMessageBoxTab)}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '쪽지 삭제에 실패했습니다.');
+        }
+        activeMyMessageDetail = null;
+        await loadMyMessages(activeMessageBoxTab);
+        loadMyMessagesUnreadBadge();
+        showMyMessagesNotice(data.message || '쪽지가 삭제되었습니다.', true);
+      } catch (err) {
+        showMyMessagesNotice(err.message || '쪽지 삭제 중 오류가 발생했습니다.', false);
+      }
+    }
+
+    function deleteCurrentMyMessage() {
+      if (!activeMyMessageDetail?.msg_id) return;
+      deleteMyMessage(activeMyMessageDetail.msg_id);
     }
   </script>
 </body>

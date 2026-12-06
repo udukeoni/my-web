@@ -149,6 +149,33 @@ async function ensureSuggestionsTables(db) {
         CREATE INDEX IF NOT EXISTS idx_suggestion_comments_post_id
         ON suggestion_comments (post_id, comment_id ASC)
     `).run();
+
+    const postInfo = await db.prepare('PRAGMA table_info(suggestion_posts)').all();
+    const postCols = new Set((postInfo.results || []).map(c => String(c.name || '').toLowerCase()));
+    const postMigrations = [
+        ['is_deleted', 'ALTER TABLE suggestion_posts ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'],
+        ['deleted_at', 'ALTER TABLE suggestion_posts ADD COLUMN deleted_at TEXT'],
+        ['deleted_by_role', 'ALTER TABLE suggestion_posts ADD COLUMN deleted_by_role TEXT']
+    ];
+    for (const [col, sql] of postMigrations) {
+        if (!postCols.has(col)) {
+            await db.prepare(sql).run();
+        }
+    }
+
+    const commentInfo = await db.prepare('PRAGMA table_info(suggestion_comments)').all();
+    const commentCols = new Set((commentInfo.results || []).map(c => String(c.name || '').toLowerCase()));
+    const commentMigrations = [
+        ['updated_at', 'ALTER TABLE suggestion_comments ADD COLUMN updated_at TEXT'],
+        ['is_deleted', 'ALTER TABLE suggestion_comments ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'],
+        ['deleted_at', 'ALTER TABLE suggestion_comments ADD COLUMN deleted_at TEXT'],
+        ['deleted_by_role', 'ALTER TABLE suggestion_comments ADD COLUMN deleted_by_role TEXT']
+    ];
+    for (const [col, sql] of commentMigrations) {
+        if (!commentCols.has(col)) {
+            await db.prepare(sql).run();
+        }
+    }
 }
 
 function sanitizePostRow(row, currentUserId) {
@@ -163,6 +190,9 @@ function sanitizePostRow(row, currentUserId) {
         author_role: String(row.author_role || 'USER').toUpperCase(),
         comment_count: Number(row.comment_count ?? 0),
         is_mine: Boolean(currentUserId && row.author_user_id === currentUserId),
+        is_deleted: Number(row.is_deleted || 0) === 1,
+        deleted_at: String(row.deleted_at || ''),
+        deleted_by_role: String(row.deleted_by_role || ''),
         created_at: String(row.created_at || ''),
         updated_at: String(row.updated_at || '')
     };
@@ -177,7 +207,11 @@ function sanitizeCommentRow(row, currentUserId) {
         author_nickname: String(row.author_nickname || '익명개미'),
         author_role: String(row.author_role || 'USER').toUpperCase(),
         is_mine: Boolean(currentUserId && row.author_user_id === currentUserId),
-        created_at: String(row.created_at || '')
+        is_deleted: Number(row.is_deleted || 0) === 1,
+        deleted_at: String(row.deleted_at || ''),
+        deleted_by_role: String(row.deleted_by_role || ''),
+        created_at: String(row.created_at || ''),
+        updated_at: String(row.updated_at || '')
     };
 }
 
@@ -212,6 +246,9 @@ export async function onRequestGet(context) {
                 return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
             }
 
+            const postDeletedFilter = actor.user.isAdmin ? '' : 'AND COALESCE(p.is_deleted, 0) = 0';
+            const commentDeletedFilter = actor.user.isAdmin ? '' : 'AND COALESCE(c.is_deleted, 0) = 0';
+
             const postRow = await db.prepare(`
                 SELECT
                     p.post_id,
@@ -226,12 +263,15 @@ export async function onRequestGet(context) {
                     p.title,
                     p.content,
                     p.status,
+                    p.is_deleted,
+                    p.deleted_at,
+                    p.deleted_by_role,
                     p.created_at,
                     p.updated_at,
-                    (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id) AS comment_count
+                    (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id ${commentDeletedFilter}) AS comment_count
                 FROM suggestion_posts p
                 LEFT JOIN users u ON u.user_id = p.author_user_id
-                WHERE p.post_id = ?
+                WHERE p.post_id = ? ${postDeletedFilter}
             `).bind(postId).first();
 
             if (!postRow) {
@@ -250,10 +290,14 @@ export async function onRequestGet(context) {
                         ELSE 'USER'
                     END AS author_role,
                     c.content,
-                    c.created_at
+                    c.is_deleted,
+                    c.deleted_at,
+                    c.deleted_by_role,
+                    c.created_at,
+                    c.updated_at
                 FROM suggestion_comments c
                 LEFT JOIN users u ON u.user_id = c.author_user_id
-                WHERE c.post_id = ?
+                WHERE c.post_id = ? ${commentDeletedFilter}
                 ORDER BY c.comment_id ASC
             `).bind(postId).all();
 
@@ -275,6 +319,10 @@ export async function onRequestGet(context) {
         const whereClauses = [];
         const bindings = [];
 
+        if (!actor.user.isAdmin) {
+            whereClauses.push('COALESCE(p.is_deleted, 0) = 0');
+        }
+
         if (category && ALLOWED_CATEGORIES.has(category)) {
             whereClauses.push('p.category = ?');
             bindings.push(category);
@@ -287,6 +335,7 @@ export async function onRequestGet(context) {
         }
 
         const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+        const listCommentDeletedFilter = actor.user.isAdmin ? '' : 'AND COALESCE(c.is_deleted, 0) = 0';
 
         const countRow = await db.prepare(`
             SELECT COUNT(*) AS total
@@ -311,9 +360,12 @@ export async function onRequestGet(context) {
                 p.title,
                 p.content,
                 p.status,
+                p.is_deleted,
+                p.deleted_at,
+                p.deleted_by_role,
                 p.created_at,
                 p.updated_at,
-                (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id) AS comment_count
+                (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id ${listCommentDeletedFilter}) AS comment_count
             FROM suggestion_posts p
             LEFT JOIN users u ON u.user_id = p.author_user_id
             ${whereSql}
@@ -379,7 +431,7 @@ export async function onRequestPost(context) {
             }
 
             const targetPost = await db.prepare(
-                'SELECT post_id, status FROM suggestion_posts WHERE post_id = ?'
+                'SELECT post_id, status FROM suggestion_posts WHERE post_id = ? AND COALESCE(is_deleted, 0) = 0'
             ).bind(postId).first();
             if (!targetPost) {
                 return jsonResponse({ success: false, error: '댓글을 작성할 게시글이 존재하지 않습니다.' }, 404);
@@ -529,7 +581,7 @@ export async function onRequestPatch(context) {
             return jsonResponse({ success: false, error: '해당 권한으로는 이 상태로 변경할 수 없습니다.' }, 403);
         }
 
-        const existing = await db.prepare('SELECT post_id FROM suggestion_posts WHERE post_id = ?').bind(postId).first();
+        const existing = await db.prepare('SELECT post_id FROM suggestion_posts WHERE post_id = ? AND COALESCE(is_deleted, 0) = 0').bind(postId).first();
         if (!existing) {
             return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
         }
@@ -550,7 +602,140 @@ export async function onRequestPatch(context) {
     }
 }
 
-// 4. 게시글/댓글 삭제 (DELETE /api/suggestions - 본인 또는 관리자)
+// 4. 게시글/댓글 수정 (PUT /api/suggestions - 본인 또는 관리자, 순수 텍스트 검증 동일 적용)
+export async function onRequestPut(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+        return jsonResponse({
+            success: false,
+            error: '순수 텍스트(JSON) 요청만 허용됩니다.'
+        }, 415);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        const access = await checkSuggestionsAccess(db, actor.user);
+        if (!access.ok) {
+            return jsonResponse({ success: false, error: access.error }, access.status);
+        }
+
+        await ensureSuggestionsTables(db);
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return jsonResponse({ success: false, error: '요청 본문이 올바르지 않습니다.' }, 400);
+        }
+
+        const action = String(body.action || (body.comment_id ? 'edit_comment' : 'edit_post')).trim();
+        const nowKst = getKstDateTimeString();
+
+        if (action === 'edit_comment') {
+            const commentId = Number(body.comment_id);
+            if (!Number.isInteger(commentId) || commentId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 댓글 번호가 아닙니다.' }, 400);
+            }
+
+            const commentRow = await db.prepare(
+                'SELECT comment_id, author_user_id, is_deleted FROM suggestion_comments WHERE comment_id = ?'
+            ).bind(commentId).first();
+
+            if (!commentRow || Number(commentRow.is_deleted || 0) === 1) {
+                return jsonResponse({ success: false, error: '수정할 댓글을 찾을 수 없습니다.' }, 404);
+            }
+            if (!actor.user.isAdmin && commentRow.author_user_id !== actor.user.user_id) {
+                return jsonResponse({ success: false, error: '본인 댓글 또는 관리자만 수정할 수 있습니다.' }, 403);
+            }
+
+            const contentCheck = validateBoardText(body.content, {
+                fieldLabel: '댓글 내용',
+                minLength: 1,
+                maxLength: 1000
+            });
+            if (!contentCheck.ok) {
+                return jsonResponse({ success: false, error: contentCheck.error }, 400);
+            }
+
+            await db.prepare(
+                'UPDATE suggestion_comments SET content = ?, updated_at = ? WHERE comment_id = ?'
+            ).bind(contentCheck.value, nowKst, commentId).run();
+
+            return jsonResponse({
+                success: true,
+                message: '댓글이 수정되었습니다.',
+                comment_id: commentId,
+                content: contentCheck.value,
+                updated_at: nowKst
+            });
+        }
+
+        const postId = Number(body.post_id);
+        if (!Number.isInteger(postId) || postId <= 0) {
+            return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
+        }
+
+        const postRow = await db.prepare(
+            'SELECT post_id, author_user_id, category, is_deleted FROM suggestion_posts WHERE post_id = ?'
+        ).bind(postId).first();
+
+        if (!postRow || Number(postRow.is_deleted || 0) === 1) {
+            return jsonResponse({ success: false, error: '수정할 게시글을 찾을 수 없습니다.' }, 404);
+        }
+        if (!actor.user.isAdmin && postRow.author_user_id !== actor.user.user_id) {
+            return jsonResponse({ success: false, error: '본인 게시글 또는 관리자만 수정할 수 있습니다.' }, 403);
+        }
+
+        const rawCategory = String(body.category || postRow.category || '건의').trim();
+        const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : (postRow.category || '건의');
+
+        const titleCheck = validateBoardText(body.title, {
+            fieldLabel: '제목',
+            minLength: 2,
+            maxLength: 100
+        });
+        if (!titleCheck.ok) {
+            return jsonResponse({ success: false, error: titleCheck.error }, 400);
+        }
+
+        const contentCheck = validateBoardText(body.content, {
+            fieldLabel: '본문',
+            minLength: 2,
+            maxLength: 2000
+        });
+        if (!contentCheck.ok) {
+            return jsonResponse({ success: false, error: contentCheck.error }, 400);
+        }
+
+        await db.prepare(`
+            UPDATE suggestion_posts
+            SET category = ?, title = ?, content = ?, updated_at = ?
+            WHERE post_id = ?
+        `).bind(category, titleCheck.value, contentCheck.value, nowKst, postId).run();
+
+        return jsonResponse({
+            success: true,
+            message: '게시글이 수정되었습니다.',
+            post_id: postId,
+            category,
+            title: titleCheck.value,
+            content: contentCheck.value,
+            updated_at: nowKst
+        });
+    } catch (err) {
+        return jsonResponse({ success: false, error: '수정 처리 실패: ' + err.message }, 500);
+    }
+}
+
+// 5. 게시글/댓글 소프트 삭제 (DELETE /api/suggestions - 본인 또는 관리자, DB 보존 및 관리자 작성자삭제 표시)
 export async function onRequestDelete(context) {
     const { request, env } = context;
     const auth = verifySession(request);
@@ -574,6 +759,7 @@ export async function onRequestDelete(context) {
         const url = new URL(request.url);
         const commentIdParam = url.searchParams.get('comment_id');
         const postIdParam = url.searchParams.get('post_id');
+        const nowKst = getKstDateTimeString();
 
         if (commentIdParam) {
             const commentId = Number(commentIdParam);
@@ -582,9 +768,9 @@ export async function onRequestDelete(context) {
             }
 
             const commentRow = await db.prepare(
-                'SELECT comment_id, author_user_id FROM suggestion_comments WHERE comment_id = ?'
+                'SELECT comment_id, author_user_id, is_deleted FROM suggestion_comments WHERE comment_id = ?'
             ).bind(commentId).first();
-            if (!commentRow) {
+            if (!commentRow || Number(commentRow.is_deleted || 0) === 1) {
                 return jsonResponse({ success: false, error: '댓글을 찾을 수 없습니다.' }, 404);
             }
 
@@ -592,7 +778,9 @@ export async function onRequestDelete(context) {
                 return jsonResponse({ success: false, error: '본인 댓글 또는 관리자만 삭제할 수 있습니다.' }, 403);
             }
 
-            await db.prepare('DELETE FROM suggestion_comments WHERE comment_id = ?').bind(commentId).run();
+            await db.prepare(
+                'UPDATE suggestion_comments SET is_deleted = 1, deleted_at = ?, deleted_by_role = ? WHERE comment_id = ?'
+            ).bind(nowKst, actor.user.role, commentId).run();
             return jsonResponse({ success: true, message: '댓글이 삭제되었습니다.' });
         }
 
@@ -603,9 +791,9 @@ export async function onRequestDelete(context) {
             }
 
             const postRow = await db.prepare(
-                'SELECT post_id, author_user_id FROM suggestion_posts WHERE post_id = ?'
+                'SELECT post_id, author_user_id, is_deleted FROM suggestion_posts WHERE post_id = ?'
             ).bind(postId).first();
-            if (!postRow) {
+            if (!postRow || Number(postRow.is_deleted || 0) === 1) {
                 return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
             }
 
@@ -613,8 +801,9 @@ export async function onRequestDelete(context) {
                 return jsonResponse({ success: false, error: '본인 게시글 또는 관리자만 삭제할 수 있습니다.' }, 403);
             }
 
-            await db.prepare('DELETE FROM suggestion_comments WHERE post_id = ?').bind(postId).run();
-            await db.prepare('DELETE FROM suggestion_posts WHERE post_id = ?').bind(postId).run();
+            await db.prepare(
+                'UPDATE suggestion_posts SET is_deleted = 1, deleted_at = ?, deleted_by_role = ? WHERE post_id = ?'
+            ).bind(nowKst, actor.user.role, postId).run();
             return jsonResponse({ success: true, message: '게시글이 삭제되었습니다.' });
         }
 

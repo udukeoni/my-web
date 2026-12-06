@@ -112,7 +112,11 @@ async function ensureMessagesSchema(db) {
         ['recipient_user_id', "ALTER TABLE admin_messages ADD COLUMN recipient_user_id TEXT"],
         ['recipient_nickname', "ALTER TABLE admin_messages ADD COLUMN recipient_nickname TEXT"],
         ['prefix', "ALTER TABLE admin_messages ADD COLUMN prefix TEXT DEFAULT ''"],
-        ['parent_msg_id', "ALTER TABLE admin_messages ADD COLUMN parent_msg_id INTEGER"]
+        ['parent_msg_id', "ALTER TABLE admin_messages ADD COLUMN parent_msg_id INTEGER"],
+        ['is_deleted', "ALTER TABLE admin_messages ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0"],
+        ['deleted_at', "ALTER TABLE admin_messages ADD COLUMN deleted_at TEXT"],
+        ['sender_deleted_at', "ALTER TABLE admin_messages ADD COLUMN sender_deleted_at TEXT"],
+        ['recipient_deleted_at', "ALTER TABLE admin_messages ADD COLUMN recipient_deleted_at TEXT"]
     ];
 
     for (const [col, sql] of migrations) {
@@ -146,6 +150,10 @@ function sanitizeUserMessageRow(row, box) {
         is_resolved: Number(row.is_resolved || 0),
         parent_msg_id: row.parent_msg_id ? Number(row.parent_msg_id) : null,
         can_reply: box === 'received' && Boolean(row.sender_user_id || row.user_id),
+        is_deleted: Number(row.is_deleted || 0) === 1 || Boolean(row.sender_deleted_at) || Boolean(row.recipient_deleted_at),
+        deleted_at: String(row.deleted_at || row.sender_deleted_at || row.recipient_deleted_at || ''),
+        sender_deleted_at: String(row.sender_deleted_at || ''),
+        recipient_deleted_at: String(row.recipient_deleted_at || ''),
         created_at: String(row.created_at || '')
     };
 }
@@ -399,7 +407,8 @@ export async function onRequestGet(context) {
                 return jsonResponse({ success: false, error: '관리자 전용 기능입니다.' }, 403);
             }
             const result = await db.prepare(`
-                SELECT msg_id, user_id, msg_type, sender_nickname, recipient_nickname, prefix, title, content, is_read, is_resolved, created_at
+                SELECT msg_id, user_id, msg_type, sender_nickname, recipient_nickname, prefix, title, content, is_read, is_resolved,
+                       is_deleted, deleted_at, sender_deleted_at, recipient_deleted_at, created_at
                 FROM admin_messages
                 WHERE user_id = ? OR sender_user_id = ? OR recipient_user_id = ?
                 ORDER BY msg_id DESC
@@ -412,6 +421,10 @@ export async function onRequestGet(context) {
         }
 
         const box = String(url.searchParams.get('box') || 'received').trim().toLowerCase() === 'sent' ? 'sent' : 'received';
+        const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+        const pageSize = 5;
+        const offset = (page - 1) * pageSize;
+        const keyword = String(url.searchParams.get('q') || '').trim();
         const currentUserId = actor.user.user_id;
 
         const unreadRow = actor.user.isAdmin
@@ -419,57 +432,70 @@ export async function onRequestGet(context) {
                 SELECT COUNT(*) AS cnt
                 FROM admin_messages
                 WHERE is_read = 0
+                  AND recipient_deleted_at IS NULL
                   AND (recipient_user_id = ? OR (msg_type = 'UNLOCK_REQUEST' AND recipient_user_id IS NULL))
             `).bind(currentUserId).first()
             : await db.prepare(`
                 SELECT COUNT(*) AS cnt
                 FROM admin_messages
-                WHERE is_read = 0 AND recipient_user_id = ?
+                WHERE is_read = 0 AND recipient_deleted_at IS NULL AND recipient_user_id = ?
             `).bind(currentUserId).first();
 
         const unreadCount = Number(unreadRow?.cnt || 0);
 
-        const listResult = box === 'sent'
-            ? await db.prepare(`
-                SELECT m.*,
-                       COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
-                       COALESCE(su.role, 'USER') AS resolved_sender_role,
-                       COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
-                       COALESCE(ru.role, 'USER') AS resolved_recipient_role
-                FROM admin_messages m
-                LEFT JOIN users su ON su.user_id = m.sender_user_id
-                LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
-                WHERE m.sender_user_id = ?
-                ORDER BY m.msg_id DESC
-                LIMIT 100
-            `).bind(currentUserId).all()
-            : (actor.user.isAdmin
-                ? await db.prepare(`
-                    SELECT m.*,
-                           COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
-                           COALESCE(su.role, 'USER') AS resolved_sender_role,
-                           COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
-                           COALESCE(ru.role, 'USER') AS resolved_recipient_role
-                    FROM admin_messages m
-                    LEFT JOIN users su ON su.user_id = COALESCE(m.sender_user_id, m.user_id)
-                    LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
-                    WHERE m.recipient_user_id = ? OR (m.msg_type = 'UNLOCK_REQUEST' AND m.recipient_user_id IS NULL)
-                    ORDER BY m.msg_id DESC
-                    LIMIT 100
-                `).bind(currentUserId).all()
-                : await db.prepare(`
-                    SELECT m.*,
-                           COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
-                           COALESCE(su.role, 'USER') AS resolved_sender_role,
-                           COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
-                           COALESCE(ru.role, 'USER') AS resolved_recipient_role
-                    FROM admin_messages m
-                    LEFT JOIN users su ON su.user_id = COALESCE(m.sender_user_id, m.user_id)
-                    LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
-                    WHERE m.recipient_user_id = ?
-                    ORDER BY m.msg_id DESC
-                    LIMIT 100
-                `).bind(currentUserId).all());
+        const whereClauses = [];
+        const bindings = [];
+
+        if (box === 'sent') {
+            whereClauses.push('m.sender_user_id = ?');
+            bindings.push(currentUserId);
+            if (!actor.user.isAdmin) {
+                whereClauses.push('m.sender_deleted_at IS NULL');
+            }
+        } else {
+            if (actor.user.isAdmin) {
+                whereClauses.push("(m.recipient_user_id = ? OR (m.msg_type = 'UNLOCK_REQUEST' AND m.recipient_user_id IS NULL))");
+                bindings.push(currentUserId);
+            } else {
+                whereClauses.push('m.recipient_user_id = ?');
+                bindings.push(currentUserId);
+                whereClauses.push('m.recipient_deleted_at IS NULL');
+            }
+        }
+
+        if (keyword) {
+            whereClauses.push("(m.title LIKE ? OR m.content LIKE ? OR COALESCE(su.nickname, m.sender_nickname) LIKE ? OR COALESCE(ru.nickname, m.recipient_nickname) LIKE ?)");
+            const likeVal = `%${keyword}%`;
+            bindings.push(likeVal, likeVal, likeVal, likeVal);
+        }
+
+        const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+        const joinSql = box === 'sent'
+            ? `FROM admin_messages m
+               LEFT JOIN users su ON su.user_id = m.sender_user_id
+               LEFT JOIN users ru ON ru.user_id = m.recipient_user_id`
+            : `FROM admin_messages m
+               LEFT JOIN users su ON su.user_id = COALESCE(m.sender_user_id, m.user_id)
+               LEFT JOIN users ru ON ru.user_id = m.recipient_user_id`;
+
+        const countRow = await db.prepare(`
+            SELECT COUNT(*) AS total
+            ${joinSql}
+            ${whereSql}
+        `).bind(...bindings).first();
+        const total = Number(countRow?.total || 0);
+
+        const listResult = await db.prepare(`
+            SELECT m.*,
+                   COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
+                   COALESCE(su.role, 'USER') AS resolved_sender_role,
+                   COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
+                   COALESCE(ru.role, 'USER') AS resolved_recipient_role
+            ${joinSql}
+            ${whereSql}
+            ORDER BY m.msg_id DESC
+            LIMIT ? OFFSET ?
+        `).bind(...bindings, pageSize, offset).all();
 
         const messages = (listResult.results || []).map(row => sanitizeUserMessageRow(row, box));
 
@@ -477,7 +503,10 @@ export async function onRequestGet(context) {
             success: true,
             box,
             unreadCount,
-            messages
+            messages,
+            total,
+            page,
+            pageSize
         }, 200);
 
     } catch (err) {
@@ -621,5 +650,79 @@ export async function onRequestPut(context) {
 
     } catch (err) {
         return jsonResponse({ success: false, error: '잠금 해제 처리 실패: ' + err.message }, 500);
+    }
+}
+
+// 5. 쪽지 소프트 삭제 (DELETE - 보낸/받은 쪽지함에서 삭제 시 DB 보존 및 관리자 작성자삭제 표시)
+export async function onRequestDelete(context) {
+    const { request, env } = context;
+
+    try {
+        const db = env.DB;
+        const auth = verifySession(request);
+        if (!auth.valid) {
+            return jsonResponse({ success: false, error: auth.error }, auth.status);
+        }
+
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        await ensureMessagesSchema(db);
+        const url = new URL(request.url);
+        const msgId = Number(url.searchParams.get('msg_id'));
+        const box = String(url.searchParams.get('box') || 'received').trim().toLowerCase() === 'sent' ? 'sent' : 'received';
+
+        if (!Number.isInteger(msgId) || msgId <= 0) {
+            return jsonResponse({ success: false, error: '올바른 쪽지 번호가 아닙니다.' }, 400);
+        }
+
+        const msgRow = await db.prepare(`
+            SELECT msg_id, msg_type, sender_user_id, recipient_user_id
+            FROM admin_messages
+            WHERE msg_id = ?
+        `).bind(msgId).first();
+
+        if (!msgRow) {
+            return jsonResponse({ success: false, error: '쪽지를 찾을 수 없습니다.' }, 404);
+        }
+
+        const isSender = msgRow.sender_user_id === actor.user.user_id;
+        const isRecipient = msgRow.recipient_user_id === actor.user.user_id
+            || (actor.user.isAdmin && msgRow.msg_type === 'UNLOCK_REQUEST' && !msgRow.recipient_user_id);
+
+        if (box === 'sent') {
+            if (!isSender && !actor.user.isAdmin) {
+                return jsonResponse({ success: false, error: '본인이 보낸 쪽지만 삭제할 수 있습니다.' }, 403);
+            }
+            const kstTime = getKstDateTimeString();
+            await db.prepare(`
+                UPDATE admin_messages
+                SET sender_deleted_at = COALESCE(sender_deleted_at, ?),
+                    is_deleted = 1,
+                    deleted_at = COALESCE(deleted_at, ?)
+                WHERE msg_id = ?
+            `).bind(kstTime, kstTime, msgId).run();
+        } else {
+            if (!isRecipient && !actor.user.isAdmin) {
+                return jsonResponse({ success: false, error: '본인이 받은 쪽지만 삭제할 수 있습니다.' }, 403);
+            }
+            const kstTime = getKstDateTimeString();
+            await db.prepare(`
+                UPDATE admin_messages
+                SET recipient_deleted_at = COALESCE(recipient_deleted_at, ?),
+                    is_deleted = 1,
+                    deleted_at = COALESCE(deleted_at, ?)
+                WHERE msg_id = ?
+            `).bind(kstTime, kstTime, msgId).run();
+        }
+
+        return jsonResponse({
+            success: true,
+            message: '쪽지가 삭제되었습니다.'
+        }, 200);
+    } catch (err) {
+        return jsonResponse({ success: false, error: '쪽지 삭제 실패: ' + err.message }, 500);
     }
 }

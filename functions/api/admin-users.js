@@ -234,27 +234,75 @@ export async function onRequestPut(context) {
 
         if (email !== undefined && email !== null) {
             const trimmedEmail = String(email).trim().toLowerCase();
-            if (trimmedEmail.length > 0) {
-                if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmedEmail)) {
-                    return new Response(JSON.stringify({ success: false, error: '올바른 이메일 형식이 아닙니다.' }), {
-                        status: 400,
-                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-                    });
+            const currentEmail = String(targetUser.email || '').trim().toLowerCase();
+            const isSelfEdit = (user_id === actor.user.user_id);
+
+            if (trimmedEmail !== currentEmail) {
+                if (isSelfEdit) {
+                    if (!trimmedEmail) {
+                        return new Response(JSON.stringify({ success: false, error: '이메일을 비워둘 수 없습니다.' }), {
+                            status: 400,
+                            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                        });
+                    }
+                    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmedEmail)) {
+                        return new Response(JSON.stringify({ success: false, error: '올바른 이메일 형식이 아닙니다.' }), {
+                            status: 400,
+                            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                        });
+                    }
+                    const latestVerify = await db.prepare(`
+                        SELECT verify_id, verified, expires_at
+                        FROM email_verifications
+                        WHERE LOWER(email) = ?
+                        ORDER BY verify_id DESC
+                        LIMIT 1
+                    `).bind(trimmedEmail).first();
+                    const nowKst = getKstDateTimeString(0);
+                    const isVerified = Boolean(
+                        latestVerify &&
+                        Number(latestVerify.verified) === 1 &&
+                        nowKst <= latestVerify.expires_at
+                    );
+                    if (!isVerified) {
+                        const expired = Boolean(latestVerify && Number(latestVerify.verified) === 1 && nowKst > latestVerify.expires_at);
+                        return new Response(JSON.stringify({
+                            success: false,
+                            error: expired
+                                ? '이메일 인증 유효시간이 만료되었습니다. 다시 인증해 주세요.'
+                                : '이메일 인증을 완료해야 이메일을 변경할 수 있습니다.'
+                        }), {
+                            status: 400,
+                            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                        });
+                    }
                 }
-                const dupEmail = await db.prepare(
-                    "SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ?"
-                ).bind(trimmedEmail, user_id).first();
-                if (dupEmail) {
-                    return new Response(JSON.stringify({ success: false, error: '이미 다른 회원이 사용 중인 이메일입니다.' }), {
-                        status: 409,
-                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-                    });
+
+                if (trimmedEmail.length > 0) {
+                    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmedEmail)) {
+                        return new Response(JSON.stringify({ success: false, error: '올바른 이메일 형식이 아닙니다.' }), {
+                            status: 400,
+                            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                        });
+                    }
+                    const dupEmail = await db.prepare(
+                        "SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ?"
+                    ).bind(trimmedEmail, user_id).first();
+                    if (dupEmail) {
+                        return new Response(JSON.stringify({ success: false, error: '이미 다른 회원이 사용 중인 이메일입니다.' }), {
+                            status: 409,
+                            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                        });
+                    }
+                    updates.push("email = ?");
+                    params.push(trimmedEmail);
+                    if (isSelfEdit) {
+                        updates.push("email_verified = 1");
+                    }
+                } else {
+                    updates.push("email = ?");
+                    params.push(null);
                 }
-                updates.push("email = ?");
-                params.push(trimmedEmail);
-            } else {
-                updates.push("email = ?");
-                params.push(null);
             }
         }
 
@@ -278,7 +326,7 @@ export async function onRequestPut(context) {
             }
         }
 
-        if (isAdmin && status && (status === 'ACTIVE' || status === 'PENDING' || status === 'BLOCKED' || status === 'LOCKED')) {
+        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED' || status === 'LOCKED')) {
             updates.push("status = ?");
             params.push(status);
             if (status === 'ACTIVE') {
@@ -290,8 +338,6 @@ export async function onRequestPut(context) {
                 updates.push("is_locked = 1");
                 updates.push("locked_at = ?");
                 params.push(getKstDateTimeString());
-            } else if (status === 'PENDING') {
-                updates.push("email_verified = 0");
             }
         }
 

@@ -293,9 +293,32 @@
         </div>
 
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">이메일</label>
-          <input type="email" id="modalEmail" placeholder="example@domain.com"
-                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+          <label for="modalEmail" class="block font-semibold text-slate-700 mb-1">이메일</label>
+          <div class="flex gap-1.5">
+            <input type="email" id="modalEmail" placeholder="example@domain.com"
+                   class="flex-1 min-w-0 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+            <button type="button" id="btnStartEmailChange" onclick="startSelfEmailChange()"
+                    class="hidden px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white font-bold rounded-lg transition whitespace-nowrap active:scale-95">
+              변경
+            </button>
+            <button type="button" id="btnSendModalEmailCode" onclick="handleSendModalEmailCode()"
+                    class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg transition whitespace-nowrap active:scale-95">
+              인증
+            </button>
+          </div>
+        </div>
+
+        <div id="modalEmailVerifyWrap" class="hidden">
+          <label for="modalEmailCode" class="block font-semibold text-slate-700 mb-1">인증번호 5자리</label>
+          <div class="flex gap-1.5">
+            <input type="text" id="modalEmailCode" maxlength="5" inputmode="numeric" placeholder="5자리 숫자 입력"
+                   class="flex-1 min-w-0 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            <button type="button" id="btnVerifyModalEmailCode" onclick="handleVerifyModalEmailCode()"
+                    class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition whitespace-nowrap active:scale-95">
+              인증 확인
+            </button>
+          </div>
+          <p id="modalEmailVerifyStatus" class="hidden text-[11px] mt-1 font-medium leading-relaxed"></p>
         </div>
 
         <div id="modalPasswordGroup">
@@ -319,7 +342,6 @@
           <label class="block font-semibold text-slate-700 mb-1">계정 상태 (로그인 제어)</label>
           <select id="modalStatus" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <option value="ACTIVE">정상 (로그인 가능)</option>
-            <option value="PENDING">미인증 (이메일 인증 대기)</option>
             <option value="LOCKED">잠금 (4회차 실패 잠금)</option>
             <option value="BLOCKED">정지 / 차단 (로그인 불가)</option>
           </select>
@@ -503,6 +525,12 @@
     let hasExecutedLogSearch = false;
     let isLogColumnsExpanded = false;
     let isCurrentUserAdmin = false;
+    let currentLoginUserId = '';
+    let isSelfEmailEditModal = false;
+    let originalModalEmail = '';
+    let isSelfEmailChangeMode = false;
+    let isModalEmailVerified = false;
+    let verifiedModalEmailValue = '';
     let cachedModalAccounts = [];
     const logPageSize = 10;
 
@@ -642,6 +670,7 @@
         if (!data.success) throw new Error(data.error);
 
         isCurrentUserAdmin = Boolean(data.isAdmin);
+        currentLoginUserId = String(data.currentUser || '');
         const currentUserRole = data.role || data.userRole || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].role : '');
         applyRoleUI(isCurrentUserAdmin, currentUserRole);
 
@@ -1026,6 +1055,183 @@
       renderPaginatedLogs();
     }
 
+    function setModalEmailVerifyStatus(message, isSuccess) {
+      const statusEl = document.getElementById('modalEmailVerifyStatus');
+      if (!statusEl) return;
+      if (!message) {
+        statusEl.textContent = '';
+        statusEl.className = 'hidden text-[11px] mt-1 font-medium leading-relaxed';
+        return;
+      }
+      statusEl.textContent = message;
+      statusEl.className = isSuccess
+        ? 'text-[11px] mt-1 font-medium leading-relaxed text-emerald-600'
+        : 'text-[11px] mt-1 font-medium leading-relaxed text-red-500';
+    }
+
+    function resetSelfEmailChangeState(emailValue) {
+      const inputEmail = document.getElementById('modalEmail');
+      const btnChange = document.getElementById('btnStartEmailChange');
+      const btnSend = document.getElementById('btnSendModalEmailCode');
+      const verifyWrap = document.getElementById('modalEmailVerifyWrap');
+      const codeInput = document.getElementById('modalEmailCode');
+
+      isSelfEmailChangeMode = false;
+      isModalEmailVerified = false;
+      verifiedModalEmailValue = '';
+
+      if (inputEmail) {
+        inputEmail.value = emailValue || '';
+        inputEmail.disabled = isSelfEmailEditModal;
+      }
+      if (btnChange) btnChange.classList.toggle('hidden', !isSelfEmailEditModal);
+      if (btnSend) {
+        btnSend.classList.add('hidden');
+        btnSend.disabled = false;
+        btnSend.textContent = '인증';
+      }
+      if (verifyWrap) verifyWrap.classList.add('hidden');
+      if (codeInput) codeInput.value = '';
+      setModalEmailVerifyStatus('', false);
+    }
+
+    function startSelfEmailChange() {
+      if (!isSelfEmailEditModal) return;
+      const inputEmail = document.getElementById('modalEmail');
+      const btnChange = document.getElementById('btnStartEmailChange');
+      const btnSend = document.getElementById('btnSendModalEmailCode');
+      const verifyWrap = document.getElementById('modalEmailVerifyWrap');
+      const codeInput = document.getElementById('modalEmailCode');
+
+      isSelfEmailChangeMode = true;
+      isModalEmailVerified = false;
+      verifiedModalEmailValue = '';
+
+      if (inputEmail) inputEmail.disabled = false;
+      if (btnChange) btnChange.classList.add('hidden');
+      if (btnSend) {
+        btnSend.classList.remove('hidden');
+        btnSend.disabled = false;
+        btnSend.textContent = '인증';
+      }
+      if (verifyWrap) verifyWrap.classList.remove('hidden');
+      if (codeInput) codeInput.value = '';
+      setModalEmailVerifyStatus('', false);
+      inputEmail?.focus();
+    }
+
+    async function handleSendModalEmailCode() {
+      const inputEmail = document.getElementById('modalEmail');
+      const btnSend = document.getElementById('btnSendModalEmailCode');
+      const email = (inputEmail?.value || '').trim().toLowerCase();
+
+      if (!email) {
+        setModalEmailVerifyStatus('이메일 주소를 먼저 입력해 주세요.', false);
+        inputEmail?.focus();
+        return;
+      }
+      if (email === originalModalEmail) {
+        setModalEmailVerifyStatus('기존 이메일과 동일합니다. 변경할 새 이메일을 입력해 주세요.', false);
+        inputEmail?.focus();
+        return;
+      }
+
+      isModalEmailVerified = false;
+      verifiedModalEmailValue = '';
+
+      if (btnSend) {
+        btnSend.disabled = true;
+        btnSend.textContent = '발송 중...';
+      }
+
+      try {
+        const res = await fetch('/api/email-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'send', email })
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          setModalEmailVerifyStatus(result.message, true);
+          document.getElementById('modalEmailCode')?.focus();
+        } else {
+          setModalEmailVerifyStatus(result.error || '인증번호 발송 실패', false);
+        }
+      } catch (err) {
+        setModalEmailVerifyStatus('서버 통신 오류: ' + err.message, false);
+      } finally {
+        if (btnSend) {
+          btnSend.disabled = false;
+          btnSend.textContent = '인증';
+        }
+      }
+    }
+
+    async function handleVerifyModalEmailCode() {
+      const inputEmail = document.getElementById('modalEmail');
+      const codeInput = document.getElementById('modalEmailCode');
+      const btnVerify = document.getElementById('btnVerifyModalEmailCode');
+      const email = (inputEmail?.value || '').trim().toLowerCase();
+      const code = (codeInput?.value || '').trim();
+
+      if (!email) {
+        setModalEmailVerifyStatus('이메일 주소를 먼저 입력해 주세요.', false);
+        inputEmail?.focus();
+        return;
+      }
+      if (!/^\d{5}$/.test(code)) {
+        setModalEmailVerifyStatus('5자리 숫자 인증번호를 입력해 주세요.', false);
+        codeInput?.focus();
+        return;
+      }
+
+      if (btnVerify) {
+        btnVerify.disabled = true;
+        btnVerify.textContent = '확인 중...';
+      }
+
+      try {
+        const res = await fetch('/api/email-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify', email, code })
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          isModalEmailVerified = true;
+          verifiedModalEmailValue = email;
+          setModalEmailVerifyStatus(result.message || '이메일 인증이 완료되었습니다.', true);
+        } else {
+          isModalEmailVerified = false;
+          verifiedModalEmailValue = '';
+          setModalEmailVerifyStatus(result.error || '인증번호 확인 실패', false);
+        }
+      } catch (err) {
+        setModalEmailVerifyStatus('서버 통신 오류: ' + err.message, false);
+      } finally {
+        if (btnVerify) {
+          btnVerify.disabled = false;
+          btnVerify.textContent = '인증 확인';
+        }
+      }
+    }
+
+    (function setupModalEmailInputListener() {
+      const inputEmail = document.getElementById('modalEmail');
+      if (!inputEmail) return;
+      inputEmail.addEventListener('input', () => {
+        if (!isSelfEmailEditModal || !isSelfEmailChangeMode) return;
+        const currentVal = inputEmail.value.trim().toLowerCase();
+        if (isModalEmailVerified && currentVal !== verifiedModalEmailValue) {
+          isModalEmailVerified = false;
+          verifiedModalEmailValue = '';
+          setModalEmailVerifyStatus('이메일이 변경되어 다시 인증해야 합니다.', false);
+        }
+      });
+    })();
+
     function openEditUserModal(userId) {
       const user = cachedUsersList.find(u => u.user_id === userId);
       if (!user) return;
@@ -1033,7 +1239,6 @@
       const modal = document.getElementById('editUserModal');
       const inputId = document.getElementById('modalUserId');
       const inputNick = document.getElementById('modalNickname');
-      const inputEmail = document.getElementById('modalEmail');
       const inputPw = document.getElementById('modalPassword');
       const selectRole = document.getElementById('modalRole');
       const roleGroup = document.getElementById('modalRoleGroup');
@@ -1046,13 +1251,16 @@
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
 
+      isSelfEmailEditModal = !isCurrentUserAdmin || (user.user_id === currentLoginUserId);
+      originalModalEmail = String(user.email || '').trim().toLowerCase();
+
       if (inputId) inputId.value = user.user_id;
       if (inputNick) inputNick.value = user.nickname || '';
-      if (inputEmail) inputEmail.value = user.email || '';
+      resetSelfEmailChangeState(user.email || '');
       if (inputPw) inputPw.value = '';
       const targetRole = String(user.role || 'USER').toUpperCase();
       if (selectRole) selectRole.value = (targetRole === 'MNG') ? 'MNG' : 'USER';
-      if (selectStatus) selectStatus.value = user.status || 'ACTIVE';
+      if (selectStatus) selectStatus.value = ['ACTIVE', 'LOCKED', 'BLOCKED'].includes(user.status) ? user.status : 'ACTIVE';
 
       const pwInputWrap = document.getElementById('modalPasswordInputWrap');
       if (pwInputWrap) pwInputWrap.classList.remove('hidden');
@@ -1062,6 +1270,7 @@
         if (roleGroup) roleGroup.classList.add('hidden');
         if (selectRole) selectRole.disabled = true;
         if (statusGroup) statusGroup.classList.add('hidden');
+        if (selectStatus) selectStatus.disabled = true;
         if (btnDelete) btnDelete.classList.add('hidden');
       } else {
         if (user.user_id === 'antmaster84' || targetRole === 'ADMIN') {
@@ -1093,10 +1302,11 @@
       e.preventDefault();
       const userId = document.getElementById('modalUserId').value;
       const nickname = document.getElementById('modalNickname').value.trim();
-      const email = document.getElementById('modalEmail').value.trim();
+      const email = document.getElementById('modalEmail').value.trim().toLowerCase();
       const password = document.getElementById('modalPassword').value;
       const selectRole = document.getElementById('modalRole');
-      const status = document.getElementById('modalStatus').value;
+      const selectStatus = document.getElementById('modalStatus');
+      const status = selectStatus ? selectStatus.value : '';
 
       const errBox = document.getElementById('modalError');
       const succBox = document.getElementById('modalSuccess');
@@ -1105,6 +1315,20 @@
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
 
+      if (isSelfEmailEditModal && isSelfEmailChangeMode) {
+        const verifiedDone = Boolean(isModalEmailVerified && email && email === verifiedModalEmailValue);
+        if (!verifiedDone) {
+          const warnMsg = '이메일 인증이 완료되지 않아 이메일을 변경할 수 없습니다. 기존 이메일로 되돌립니다.';
+          alert(warnMsg);
+          resetSelfEmailChangeState(originalModalEmail);
+          if (errBox) {
+            errBox.textContent = warnMsg;
+            errBox.classList.remove('hidden');
+          }
+          return;
+        }
+      }
+
       if (btnSubmit) {
         btnSubmit.disabled = true;
         btnSubmit.textContent = '수정 처리 중...';
@@ -1112,7 +1336,9 @@
 
       const payload = { user_id: userId, nickname, email };
       if (isCurrentUserAdmin) {
-        payload.status = status;
+        if (selectStatus && !selectStatus.disabled) {
+          payload.status = status;
+        }
         if (selectRole && !selectRole.disabled) {
           payload.role = selectRole.value;
         }

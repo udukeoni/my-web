@@ -1,0 +1,562 @@
+// functions/api/suggestions.js
+// 건의 게시판 API (관리자·매니저·일반 유저 공용, 순수 텍스트 전용, 닉네임만 노출·사용자 ID 완전 숨김)
+import { getKstDateTimeString } from '../_utils/mail.js';
+import { validateBoardText } from '../_utils/board-filter.js';
+
+const ALLOWED_CATEGORIES = new Set(['건의', '기능개선', '오류신고', '질문']);
+const ALLOWED_STATUSES = new Set(['OPEN', 'IN_PROGRESS', 'ANSWERED', 'CLOSED']);
+
+function jsonResponse(body, status = 200) {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': 'no-cache'
+        }
+    });
+}
+
+function verifySession(request) {
+    const cookieHeader = request.headers.get('Cookie') || '';
+    const cookies = Object.fromEntries(
+        cookieHeader.split(';').map(c => {
+            const [k, ...v] = c.trim().split('=');
+            return [k, v.join('=')];
+        })
+    );
+
+    const token = cookies['auth_token'];
+    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
+
+    try {
+        const decoded = decodeURIComponent(escape(atob(token)));
+        const session = JSON.parse(decoded);
+        if (!session || !session.user_id) {
+            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
+        }
+        return { valid: true, session };
+    } catch (_) {
+        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
+    }
+}
+
+async function resolveActiveUser(db, session) {
+    const dbUser = await db.prepare(
+        'SELECT user_id, nickname, role, status, is_locked FROM users WHERE user_id = ?'
+    ).bind(session.user_id).first();
+
+    if (!dbUser) {
+        return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
+    }
+    if (dbUser.status === 'BLOCKED' || dbUser.status === 'LOCKED' || Number(dbUser.is_locked || 0) === 1) {
+        return { ok: false, status: 403, error: '정지 또는 잠금된 계정은 이용할 수 없습니다.' };
+    }
+
+    const normalizedRole = (dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84')
+        ? 'ADMIN'
+        : (String(dbUser.role || 'USER').toUpperCase() === 'MNG' ? 'MNG' : 'USER');
+
+    const safeNickname = String(dbUser.nickname || '').trim() || '익명개미';
+
+    return {
+        ok: true,
+        user: {
+            user_id: dbUser.user_id,
+            nickname: safeNickname,
+            role: normalizedRole,
+            isAdmin: normalizedRole === 'ADMIN',
+            isManager: normalizedRole === 'MNG'
+        }
+    };
+}
+
+async function ensureSuggestionsTables(db) {
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS suggestion_posts (
+            post_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            author_user_id TEXT NOT NULL,
+            author_nickname TEXT NOT NULL,
+            author_role TEXT NOT NULL DEFAULT 'USER',
+            category TEXT NOT NULL DEFAULT '건의',
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'OPEN',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_suggestion_posts_created_at
+        ON suggestion_posts (post_id DESC)
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS suggestion_comments (
+            comment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            post_id INTEGER NOT NULL,
+            author_user_id TEXT NOT NULL,
+            author_nickname TEXT NOT NULL,
+            author_role TEXT NOT NULL DEFAULT 'USER',
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_suggestion_comments_post_id
+        ON suggestion_comments (post_id, comment_id ASC)
+    `).run();
+}
+
+function sanitizePostRow(row, currentUserId) {
+    if (!row) return null;
+    return {
+        post_id: Number(row.post_id),
+        category: String(row.category || '건의'),
+        title: String(row.title || ''),
+        content: String(row.content || ''),
+        status: String(row.status || 'OPEN'),
+        author_nickname: String(row.author_nickname || '익명개미'),
+        author_role: String(row.author_role || 'USER').toUpperCase(),
+        comment_count: Number(row.comment_count ?? 0),
+        is_mine: Boolean(currentUserId && row.author_user_id === currentUserId),
+        created_at: String(row.created_at || ''),
+        updated_at: String(row.updated_at || '')
+    };
+}
+
+function sanitizeCommentRow(row, currentUserId) {
+    if (!row) return null;
+    return {
+        comment_id: Number(row.comment_id),
+        post_id: Number(row.post_id),
+        content: String(row.content || ''),
+        author_nickname: String(row.author_nickname || '익명개미'),
+        author_role: String(row.author_role || 'USER').toUpperCase(),
+        is_mine: Boolean(currentUserId && row.author_user_id === currentUserId),
+        created_at: String(row.created_at || '')
+    };
+}
+
+// 1. 게시글 목록 또는 상세+댓글 조회 (GET /api/suggestions)
+export async function onRequestGet(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        await ensureSuggestionsTables(db);
+        const url = new URL(request.url);
+        const postIdParam = url.searchParams.get('post_id');
+        const currentUserId = actor.user.user_id;
+
+        if (postIdParam !== null && postIdParam !== '') {
+            const postId = Number(postIdParam);
+            if (!Number.isInteger(postId) || postId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
+            }
+
+            const postRow = await db.prepare(`
+                SELECT
+                    p.post_id,
+                    p.author_user_id,
+                    COALESCE(u.nickname, p.author_nickname) AS author_nickname,
+                    CASE
+                        WHEN u.user_id = 'antmaster84' OR UPPER(COALESCE(u.role, p.author_role)) = 'ADMIN' THEN 'ADMIN'
+                        WHEN UPPER(COALESCE(u.role, p.author_role)) = 'MNG' THEN 'MNG'
+                        ELSE 'USER'
+                    END AS author_role,
+                    p.category,
+                    p.title,
+                    p.content,
+                    p.status,
+                    p.created_at,
+                    p.updated_at,
+                    (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id) AS comment_count
+                FROM suggestion_posts p
+                LEFT JOIN users u ON u.user_id = p.author_user_id
+                WHERE p.post_id = ?
+            `).bind(postId).first();
+
+            if (!postRow) {
+                return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
+            }
+
+            const commentsResult = await db.prepare(`
+                SELECT
+                    c.comment_id,
+                    c.post_id,
+                    c.author_user_id,
+                    COALESCE(u.nickname, c.author_nickname) AS author_nickname,
+                    CASE
+                        WHEN u.user_id = 'antmaster84' OR UPPER(COALESCE(u.role, c.author_role)) = 'ADMIN' THEN 'ADMIN'
+                        WHEN UPPER(COALESCE(u.role, c.author_role)) = 'MNG' THEN 'MNG'
+                        ELSE 'USER'
+                    END AS author_role,
+                    c.content,
+                    c.created_at
+                FROM suggestion_comments c
+                LEFT JOIN users u ON u.user_id = c.author_user_id
+                WHERE c.post_id = ?
+                ORDER BY c.comment_id ASC
+            `).bind(postId).all();
+
+            const comments = (commentsResult.results || []).map(row => sanitizeCommentRow(row, currentUserId));
+
+            return jsonResponse({
+                success: true,
+                post: sanitizePostRow(postRow, currentUserId),
+                comments
+            });
+        }
+
+        const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+        const pageSize = 10;
+        const offset = (page - 1) * pageSize;
+        const category = String(url.searchParams.get('category') || '').trim();
+        const keyword = String(url.searchParams.get('q') || '').trim();
+
+        const whereClauses = [];
+        const bindings = [];
+
+        if (category && ALLOWED_CATEGORIES.has(category)) {
+            whereClauses.push('p.category = ?');
+            bindings.push(category);
+        }
+
+        if (keyword) {
+            whereClauses.push('(p.title LIKE ? OR p.content LIKE ? OR COALESCE(u.nickname, p.author_nickname) LIKE ?)');
+            const likeVal = `%${keyword}%`;
+            bindings.push(likeVal, likeVal, likeVal);
+        }
+
+        const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+        const countRow = await db.prepare(`
+            SELECT COUNT(*) AS total
+            FROM suggestion_posts p
+            LEFT JOIN users u ON u.user_id = p.author_user_id
+            ${whereSql}
+        `).bind(...bindings).first();
+
+        const total = Number(countRow?.total || 0);
+
+        const listResult = await db.prepare(`
+            SELECT
+                p.post_id,
+                p.author_user_id,
+                COALESCE(u.nickname, p.author_nickname) AS author_nickname,
+                CASE
+                    WHEN u.user_id = 'antmaster84' OR UPPER(COALESCE(u.role, p.author_role)) = 'ADMIN' THEN 'ADMIN'
+                    WHEN UPPER(COALESCE(u.role, p.author_role)) = 'MNG' THEN 'MNG'
+                    ELSE 'USER'
+                END AS author_role,
+                p.category,
+                p.title,
+                p.content,
+                p.status,
+                p.created_at,
+                p.updated_at,
+                (SELECT COUNT(*) FROM suggestion_comments c WHERE c.post_id = p.post_id) AS comment_count
+            FROM suggestion_posts p
+            LEFT JOIN users u ON u.user_id = p.author_user_id
+            ${whereSql}
+            ORDER BY p.post_id DESC
+            LIMIT ? OFFSET ?
+        `).bind(...bindings, pageSize, offset).all();
+
+        const posts = (listResult.results || []).map(row => sanitizePostRow(row, currentUserId));
+
+        return jsonResponse({
+            success: true,
+            posts,
+            total,
+            page,
+            pageSize
+        });
+    } catch (err) {
+        return jsonResponse({ success: false, error: '건의 게시판 조회 실패: ' + err.message }, 500);
+    }
+}
+
+// 2. 게시글 및 댓글 등록 (POST /api/suggestions - 순수 JSON 텍스트만 허용)
+export async function onRequestPost(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+        return jsonResponse({
+            success: false,
+            error: '순수 텍스트(JSON) 요청만 허용됩니다. 파일 업로드는 지원하지 않습니다.'
+        }, 415);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        await ensureSuggestionsTables(db);
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return jsonResponse({ success: false, error: '요청 본문이 올바르지 않습니다.' }, 400);
+        }
+
+        const action = String(body.action || (body.post_id ? 'create_comment' : 'create_post')).trim();
+        const nowKst = getKstDateTimeString();
+
+        if (action === 'create_comment') {
+            const postId = Number(body.post_id);
+            if (!Number.isInteger(postId) || postId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
+            }
+
+            const targetPost = await db.prepare(
+                'SELECT post_id, status FROM suggestion_posts WHERE post_id = ?'
+            ).bind(postId).first();
+            if (!targetPost) {
+                return jsonResponse({ success: false, error: '댓글을 작성할 게시글이 존재하지 않습니다.' }, 404);
+            }
+
+            const contentCheck = validateBoardText(body.content, {
+                fieldLabel: '댓글 내용',
+                minLength: 1,
+                maxLength: 1000
+            });
+            if (!contentCheck.ok) {
+                return jsonResponse({ success: false, error: contentCheck.error }, 400);
+            }
+
+            const insertResult = await db.prepare(`
+                INSERT INTO suggestion_comments (post_id, author_user_id, author_nickname, author_role, content, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            `).bind(
+                postId,
+                actor.user.user_id,
+                actor.user.nickname,
+                actor.user.role,
+                contentCheck.value,
+                nowKst
+            ).run();
+
+            const nextStatus = ((actor.user.isAdmin || actor.user.isManager) && targetPost.status === 'OPEN')
+                ? 'ANSWERED'
+                : targetPost.status;
+
+            await db.prepare(`
+                UPDATE suggestion_posts
+                SET status = ?, updated_at = ?
+                WHERE post_id = ?
+            `).bind(nextStatus, nowKst, postId).run();
+
+            const createdId = insertResult?.meta?.last_row_id || 0;
+            return jsonResponse({
+                success: true,
+                message: '댓글이 등록되었습니다.',
+                post_status: nextStatus,
+                comment: {
+                    comment_id: Number(createdId),
+                    post_id: postId,
+                    content: contentCheck.value,
+                    author_nickname: actor.user.nickname,
+                    author_role: actor.user.role,
+                    is_mine: true,
+                    created_at: nowKst
+                }
+            }, 201);
+        }
+
+        // 게시글 작성
+        const category = ALLOWED_CATEGORIES.has(String(body.category || '').trim())
+            ? String(body.category).trim()
+            : '건의';
+
+        const titleCheck = validateBoardText(body.title, {
+            fieldLabel: '제목',
+            minLength: 2,
+            maxLength: 100
+        });
+        if (!titleCheck.ok) {
+            return jsonResponse({ success: false, error: titleCheck.error }, 400);
+        }
+
+        const contentCheck = validateBoardText(body.content, {
+            fieldLabel: '본문',
+            minLength: 2,
+            maxLength: 2000
+        });
+        if (!contentCheck.ok) {
+            return jsonResponse({ success: false, error: contentCheck.error }, 400);
+        }
+
+        const insertResult = await db.prepare(`
+            INSERT INTO suggestion_posts (
+                author_user_id, author_nickname, author_role, category, title, content, status, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+        `).bind(
+            actor.user.user_id,
+            actor.user.nickname,
+            actor.user.role,
+            category,
+            titleCheck.value,
+            contentCheck.value,
+            nowKst,
+            nowKst
+        ).run();
+
+        const createdPostId = insertResult?.meta?.last_row_id || 0;
+        return jsonResponse({
+            success: true,
+            message: '건의 글이 등록되었습니다.',
+            post: {
+                post_id: Number(createdPostId),
+                category,
+                title: titleCheck.value,
+                content: contentCheck.value,
+                status: 'OPEN',
+                author_nickname: actor.user.nickname,
+                author_role: actor.user.role,
+                comment_count: 0,
+                is_mine: true,
+                created_at: nowKst,
+                updated_at: nowKst
+            }
+        }, 201);
+    } catch (err) {
+        return jsonResponse({ success: false, error: '등록 처리 실패: ' + err.message }, 500);
+    }
+}
+
+// 3. 게시글 상태 변경 (PATCH /api/suggestions - 관리자·매니저 전용)
+export async function onRequestPatch(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        if (!actor.user.isAdmin && !actor.user.isManager) {
+            return jsonResponse({ success: false, error: '관리자 또는 매니저만 상태를 변경할 수 있습니다.' }, 403);
+        }
+
+        await ensureSuggestionsTables(db);
+        const body = await request.json().catch(() => ({}));
+        const postId = Number(body.post_id);
+        const nextStatus = String(body.status || '').trim().toUpperCase();
+
+        if (!Number.isInteger(postId) || postId <= 0 || !ALLOWED_STATUSES.has(nextStatus)) {
+            return jsonResponse({ success: false, error: '유효하지 않은 게시글 또는 상태 값입니다.' }, 400);
+        }
+
+        const existing = await db.prepare('SELECT post_id FROM suggestion_posts WHERE post_id = ?').bind(postId).first();
+        if (!existing) {
+            return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
+        }
+
+        const nowKst = getKstDateTimeString();
+        await db.prepare(
+            'UPDATE suggestion_posts SET status = ?, updated_at = ? WHERE post_id = ?'
+        ).bind(nextStatus, nowKst, postId).run();
+
+        return jsonResponse({
+            success: true,
+            message: '처리 상태가 변경되었습니다.',
+            post_id: postId,
+            status: nextStatus
+        });
+    } catch (err) {
+        return jsonResponse({ success: false, error: '상태 변경 실패: ' + err.message }, 500);
+    }
+}
+
+// 4. 게시글/댓글 삭제 (DELETE /api/suggestions - 본인 또는 관리자)
+export async function onRequestDelete(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveActiveUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        await ensureSuggestionsTables(db);
+        const url = new URL(request.url);
+        const commentIdParam = url.searchParams.get('comment_id');
+        const postIdParam = url.searchParams.get('post_id');
+
+        if (commentIdParam) {
+            const commentId = Number(commentIdParam);
+            if (!Number.isInteger(commentId) || commentId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 댓글 번호가 아닙니다.' }, 400);
+            }
+
+            const commentRow = await db.prepare(
+                'SELECT comment_id, author_user_id FROM suggestion_comments WHERE comment_id = ?'
+            ).bind(commentId).first();
+            if (!commentRow) {
+                return jsonResponse({ success: false, error: '댓글을 찾을 수 없습니다.' }, 404);
+            }
+
+            if (!actor.user.isAdmin && commentRow.author_user_id !== actor.user.user_id) {
+                return jsonResponse({ success: false, error: '본인 댓글 또는 관리자만 삭제할 수 있습니다.' }, 403);
+            }
+
+            await db.prepare('DELETE FROM suggestion_comments WHERE comment_id = ?').bind(commentId).run();
+            return jsonResponse({ success: true, message: '댓글이 삭제되었습니다.' });
+        }
+
+        if (postIdParam) {
+            const postId = Number(postIdParam);
+            if (!Number.isInteger(postId) || postId <= 0) {
+                return jsonResponse({ success: false, error: '올바른 게시글 번호가 아닙니다.' }, 400);
+            }
+
+            const postRow = await db.prepare(
+                'SELECT post_id, author_user_id FROM suggestion_posts WHERE post_id = ?'
+            ).bind(postId).first();
+            if (!postRow) {
+                return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
+            }
+
+            if (!actor.user.isAdmin && postRow.author_user_id !== actor.user.user_id) {
+                return jsonResponse({ success: false, error: '본인 게시글 또는 관리자만 삭제할 수 있습니다.' }, 403);
+            }
+
+            await db.prepare('DELETE FROM suggestion_comments WHERE post_id = ?').bind(postId).run();
+            await db.prepare('DELETE FROM suggestion_posts WHERE post_id = ?').bind(postId).run();
+            return jsonResponse({ success: true, message: '게시글이 삭제되었습니다.' });
+        }
+
+        return jsonResponse({ success: false, error: '삭제할 대상(post_id 또는 comment_id)을 지정해 주세요.' }, 400);
+    } catch (err) {
+        return jsonResponse({ success: false, error: '삭제 처리 실패: ' + err.message }, 500);
+    }
+}

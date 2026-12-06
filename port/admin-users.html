@@ -298,28 +298,28 @@
     </section>
 
     <!-- 2-1. 내 쪽지함 섹션 (일반 유저·매니저·관리자 공용, 디시인사이드 스타일 1줄 목록, 회신 전용) -->
-    <section id="sectionMyMessages" role="tabpanel" aria-labelledby="menuBtnMessages" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <section id="sectionMyMessages" role="tabpanel" aria-labelledby="menuBtnMessages" class="hidden w-full min-w-0 bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">내 쪽지함</h2>
         </div>
-        <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
-          <search class="flex items-center gap-1.5 flex-1 sm:flex-initial">
-            <form id="myMessagesSearchForm" action="/api/admin-messages" method="GET" class="flex items-center gap-1.5 w-full">
-              <div class="relative flex-1 sm:w-52">
+        <div class="flex flex-wrap items-center gap-2 w-full min-w-0 lg:w-auto justify-between lg:justify-end">
+          <search class="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-initial">
+            <form id="myMessagesSearchForm" action="/api/admin-messages" method="GET" class="flex items-center gap-1.5 w-full min-w-0">
+              <div class="relative flex-1 min-w-0 sm:w-52">
                 <label for="myMessagesSearchKeyword" class="sr-only">쪽지 검색어</label>
                 <input type="search" id="myMessagesSearchKeyword" name="q" placeholder="제목·내용·닉네임 검색"
                        autocorrect="off" autocapitalize="none" spellcheck="false"
-                       class="w-full border border-slate-200 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                       class="w-full min-w-0 border border-slate-200 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
                 <svg class="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               </div>
-              <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0">
                 검색
               </button>
             </form>
           </search>
-          <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold shrink-0" role="tablist" aria-label="쪽지함 구분">
+          <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold shrink-0 max-w-full" role="tablist" aria-label="쪽지함 구분">
             <button type="button" id="msgBoxTabReceived" role="tab" aria-selected="true" onclick="switchMessageBoxTab('received')"
                     class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap">
               받은 쪽지
@@ -336,14 +336,14 @@
 
       <!-- 쪽지 목록 뷰 (디시인사이드 스타일 한 줄 목록) -->
       <div id="myMessagesListView">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
+        <div class="overflow-x-hidden sm:overflow-x-auto">
+          <table class="w-full table-fixed sm:table-auto text-left text-xs">
             <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
               <tr>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-20">말머리</th>
-                <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
-                <th id="thMyMsgPeerCol" class="py-2.5 px-3 text-center whitespace-nowrap w-32">보낸사람</th>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">날짜</th>
+                <th class="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap w-16 sm:w-20">말머리</th>
+                <th class="py-2.5 px-2 sm:px-3 whitespace-nowrap">제목</th>
+                <th id="thMyMsgPeerCol" class="hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap w-32">보낸사람</th>
+                <th class="hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap w-36">날짜</th>
               </tr>
             </thead>
             <tbody id="myMessagesTableBody" class="divide-y divide-slate-100">
@@ -370,7 +370,7 @@
       </div>
 
       <!-- 쪽지 상세 및 회신 뷰 (임의 수신자 선택 발송 없음, 수신 쪽지 회신만 지원) -->
-      <div id="myMessagesDetailView" class="hidden p-4 sm:p-5 space-y-4">
+      <div id="myMessagesDetailView" class="hidden p-3.5 sm:p-5 space-y-4 min-w-0">
         <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <button type="button" onclick="backToMyMessagesList()"
                   class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1">
@@ -392,7 +392,7 @@
               <span aria-hidden="true">·</span>
               <time id="myMsgDetailDate" class="text-slate-400"></time>
             </div>
-            <div id="myMsgDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words"></div>
+            <div id="myMsgDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"></div>
           </article>
 
           <div id="myMessageReplyActionWrap" class="hidden justify-end pt-1">
@@ -451,38 +451,38 @@
     </section>
 
     <!-- 3. 건의 게시판 섹션 (관리자·매니저·일반 유저 공용, 순수 텍스트 전용, 닉네임만 노출) -->
-    <section id="sectionSuggestions" role="tabpanel" aria-labelledby="menuBtnSuggestions" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+    <section id="sectionSuggestions" role="tabpanel" aria-labelledby="menuBtnSuggestions" class="hidden w-full min-w-0 bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/50">
         <div class="flex items-center gap-2 flex-wrap">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">건의 게시판</h2>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
-          <search class="flex items-center gap-1.5 flex-1 sm:flex-initial">
-            <form id="suggestionSearchForm" action="/api/suggestions" method="GET" class="flex items-center gap-1.5 w-full">
+        <div class="flex flex-wrap items-center gap-1.5 w-full min-w-0 lg:w-auto">
+          <search class="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-initial">
+            <form id="suggestionSearchForm" action="/api/suggestions" method="GET" class="flex items-center gap-1.5 w-full min-w-0 flex-wrap sm:flex-nowrap">
               <label for="suggestionCategoryFilter" class="sr-only">분류 필터</label>
-              <select id="suggestionCategoryFilter" name="category" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select id="suggestionCategoryFilter" name="category" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-full">
                 <option value="">전체 분류</option>
                 <option value="건의">건의</option>
                 <option value="기능개선">기능개선</option>
                 <option value="오류신고">오류신고</option>
                 <option value="질문">질문</option>
               </select>
-              <div class="relative flex-1 sm:w-52">
+              <div class="relative flex-1 min-w-[120px] sm:min-w-0 sm:w-52">
                 <label for="suggestionSearchKeyword" class="sr-only">검색어</label>
                 <input type="search" id="suggestionSearchKeyword" name="q" placeholder="제목·내용·닉네임 검색"
                        autocorrect="off" autocapitalize="none" spellcheck="false"
-                       class="w-full border border-slate-200 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                       class="w-full min-w-0 border border-slate-200 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
                 <svg class="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               </div>
-              <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0">
                 검색
               </button>
             </form>
           </search>
           <button type="button" id="btnOpenSuggestionWrite" onclick="openSuggestionWriteView()"
-                  class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shadow-sm">
+                  class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shadow-sm shrink-0">
             + 글쓰기
           </button>
         </div>
@@ -491,15 +491,15 @@
       <!-- 목록 뷰 -->
       <div id="suggestionListView">
         <div id="suggestionListNotice" class="hidden px-4 py-2.5 text-xs font-medium" role="status" aria-live="polite"></div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
+        <div class="overflow-x-hidden sm:overflow-x-auto">
+          <table class="w-full table-fixed sm:table-auto text-left text-xs">
             <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
               <tr>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-16">번호</th>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-24">말머리</th>
-                <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-32">글쓴이</th>
-                <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">작성일</th>
+                <th class="hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap w-16">번호</th>
+                <th class="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap w-16 sm:w-24">말머리</th>
+                <th class="py-2.5 px-2 sm:px-3 whitespace-nowrap">제목</th>
+                <th class="hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap w-32">글쓴이</th>
+                <th class="hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap w-36">작성일</th>
               </tr>
             </thead>
             <tbody id="suggestionPostList" class="divide-y divide-slate-100">
@@ -509,7 +509,7 @@
             </tbody>
           </table>
         </div>
-        <div id="suggestionPaginationBar" class="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
+        <div id="suggestionPaginationBar" class="px-3 sm:px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span id="suggestionTotalText" class="font-medium">총 0건</span>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btnPrevSuggestionPage" onclick="changeSuggestionPage(-1)"
@@ -526,7 +526,7 @@
       </div>
 
       <!-- 글쓰기 뷰 -->
-      <div id="suggestionWriteView" class="hidden p-4 sm:p-5 space-y-4">
+      <div id="suggestionWriteView" class="hidden p-3.5 sm:p-5 space-y-4 min-w-0">
         <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <h3 id="suggestionWriteHeading" class="text-sm sm:text-base font-bold text-slate-800">새 건의 글 작성</h3>
           <button type="button" onclick="cancelSuggestionWrite()"
@@ -578,7 +578,7 @@
       </div>
 
       <!-- 상세 + 댓글 뷰 -->
-      <div id="suggestionDetailView" class="hidden p-4 sm:p-5 space-y-5">
+      <div id="suggestionDetailView" class="hidden p-3.5 sm:p-5 space-y-5 min-w-0">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <button type="button" onclick="backToSuggestionList()"
                   class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1">
@@ -586,7 +586,7 @@
             <span>목록으로</span>
           </button>
 
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <div id="suggestionStatusControl" class="hidden items-center gap-1.5">
               <label for="suggestionStatusSelect" class="text-[11px] font-semibold text-slate-500">상태</label>
               <select id="suggestionStatusSelect" onchange="updateSuggestionStatus(this.value)"
@@ -625,7 +625,7 @@
             <span aria-hidden="true">·</span>
             <time id="suggestionDetailDate" class="text-slate-400"></time>
           </div>
-          <div id="suggestionDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words"></div>
+          <div id="suggestionDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"></div>
         </article>
 
         <!-- 댓글 영역 -->
@@ -3324,22 +3324,22 @@
 
         // 1. 번호
         const tdNo = document.createElement('td');
-        tdNo.className = 'py-2.5 px-3 text-center text-slate-500 font-medium whitespace-nowrap';
+        tdNo.className = 'hidden sm:table-cell py-2.5 px-3 text-center text-slate-500 font-medium whitespace-nowrap';
         tdNo.textContent = String(post.post_id ?? '');
 
         // 2. 말머리
         const tdCat = document.createElement('td');
-        tdCat.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        tdCat.className = 'py-2.5 px-2 sm:px-3 text-center whitespace-nowrap align-top sm:align-middle';
         const catBadge = document.createElement('span');
-        catBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700';
+        catBadge.className = 'text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded bg-slate-100 text-slate-700';
         catBadge.textContent = post.category || '건의';
         tdCat.appendChild(catBadge);
 
-        // 3. 제목 (상태 배지 + [작성자삭제] 배지 + 제목 + 댓글수)
+        // 3. 제목 (상태 배지 + [작성자삭제] 배지 + 제목 + 댓글수, 모바일 전용 메타 줄 포함)
         const tdTitle = document.createElement('td');
-        tdTitle.className = 'py-2.5 px-3 min-w-[260px]';
+        tdTitle.className = 'py-2.5 px-2 sm:px-3 min-w-0 sm:min-w-[260px]';
         const titleWrap = document.createElement('div');
-        titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+        titleWrap.className = 'flex items-start sm:items-center gap-1.5 min-w-0 flex-wrap sm:flex-nowrap';
 
         const statusInfo = getSuggestionStatusBadgeInfo(post.status);
         const statusBadge = document.createElement('span');
@@ -3357,8 +3357,8 @@
         const titleBtn = document.createElement('button');
         titleBtn.type = 'button';
         titleBtn.className = isDeleted
-          ? 'text-left text-xs sm:text-sm font-semibold text-slate-500 line-through hover:text-blue-600 truncate cursor-pointer'
-          : 'text-left text-xs sm:text-sm font-semibold text-slate-800 hover:text-blue-600 truncate cursor-pointer';
+          ? 'text-left text-xs sm:text-sm font-semibold text-slate-500 line-through hover:text-blue-600 line-clamp-2 sm:line-clamp-none sm:truncate break-words min-w-0 cursor-pointer'
+          : 'text-left text-xs sm:text-sm font-semibold text-slate-800 hover:text-blue-600 line-clamp-2 sm:line-clamp-none sm:truncate break-words min-w-0 cursor-pointer';
         titleBtn.textContent = post.title || '';
 
         titleWrap.appendChild(titleBtn);
@@ -3371,9 +3371,55 @@
         }
         tdTitle.appendChild(titleWrap);
 
+        // 모바일 전용 메타 정보 (번호 · 글쓴이 · 작성일)
+        const mobileMeta = document.createElement('div');
+        mobileMeta.className = 'sm:hidden mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap';
+
+        const mNo = document.createElement('span');
+        mNo.textContent = `#${post.post_id ?? ''}`;
+        mobileMeta.appendChild(mNo);
+
+        const mDot1 = document.createElement('span');
+        mDot1.setAttribute('aria-hidden', 'true');
+        mDot1.textContent = '·';
+        mobileMeta.appendChild(mDot1);
+
+        const mNickBtn = document.createElement('button');
+        mNickBtn.type = 'button';
+        mNickBtn.className = 'font-medium text-slate-600 hover:text-blue-600 hover:underline underline-offset-2 cursor-pointer';
+        mNickBtn.title = '쪽지 보내기';
+        mNickBtn.textContent = post.author_nickname || '익명개미';
+        mNickBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openQuickSendMessageDialog({
+            nickname: post.author_nickname || '익명개미',
+            sourceType: 'post',
+            sourceId: post.post_id
+          });
+        });
+        mobileMeta.appendChild(mNickBtn);
+
+        const roleInfo = getSuggestionRoleBadgeInfo(post.author_role);
+        const mRoleBadge = document.createElement('span');
+        mRoleBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full ${roleInfo.cls}`;
+        mRoleBadge.textContent = roleInfo.label;
+        mobileMeta.appendChild(mRoleBadge);
+
+        if (post.created_at) {
+          const mDot2 = document.createElement('span');
+          mDot2.setAttribute('aria-hidden', 'true');
+          mDot2.textContent = '·';
+          mobileMeta.appendChild(mDot2);
+
+          const mDate = document.createElement('span');
+          mDate.textContent = post.created_at;
+          mobileMeta.appendChild(mDate);
+        }
+        tdTitle.appendChild(mobileMeta);
+
         // 4. 글쓴이 (클릭 시 소형 쪽지 발송 전용 팝업)
         const tdAuthor = document.createElement('td');
-        tdAuthor.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        tdAuthor.className = 'hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap';
         const authorWrap = document.createElement('div');
         authorWrap.className = 'inline-flex items-center justify-center gap-1';
 
@@ -3391,7 +3437,6 @@
           });
         });
 
-        const roleInfo = getSuggestionRoleBadgeInfo(post.author_role);
         const roleBadge = document.createElement('span');
         roleBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full ${roleInfo.cls}`;
         roleBadge.textContent = roleInfo.label;
@@ -3402,7 +3447,7 @@
 
         // 5. 작성일
         const tdDate = document.createElement('td');
-        tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
+        tdDate.className = 'hidden sm:table-cell py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
         tdDate.textContent = post.created_at || '';
 
         tr.appendChild(tdNo);
@@ -4376,18 +4421,18 @@
 
         // 1. 말머리
         const tdPrefix = document.createElement('td');
-        tdPrefix.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        tdPrefix.className = 'py-2.5 px-2 sm:px-3 text-center whitespace-nowrap align-top sm:align-middle';
         const pInfo = getMessagePrefixBadgeInfo(m);
         const pBadge = document.createElement('span');
-        pBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded ${pInfo.cls}`;
+        pBadge.className = `text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded ${pInfo.cls}`;
         pBadge.textContent = pInfo.label;
         tdPrefix.appendChild(pBadge);
 
-        // 2. 제목 (한 줄)
+        // 2. 제목 (PC: 한 줄 / 모바일: 2줄까지 줄바꿈 + 메타 줄)
         const tdTitle = document.createElement('td');
-        tdTitle.className = 'py-2.5 px-3 max-w-[320px]';
+        tdTitle.className = 'py-2.5 px-2 sm:px-3 min-w-0 sm:max-w-[320px]';
         const titleWrap = document.createElement('div');
-        titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+        titleWrap.className = 'flex items-start sm:items-center gap-1.5 min-w-0 flex-wrap sm:flex-nowrap';
         if (isDeleted) {
           const delBadge = document.createElement('span');
           delBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 shrink-0';
@@ -4396,29 +4441,49 @@
         }
         if (isUnread) {
           const dot = document.createElement('span');
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0';
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 mt-1.5 sm:mt-0';
           titleWrap.appendChild(dot);
         }
         const titleSpan = document.createElement('span');
         titleSpan.className = isDeleted
-          ? 'text-xs sm:text-sm font-medium text-slate-500 line-through truncate'
+          ? 'text-xs sm:text-sm font-medium text-slate-500 line-through line-clamp-2 sm:line-clamp-none sm:truncate break-words min-w-0'
           : (isUnread
-            ? 'text-xs sm:text-sm font-bold text-slate-900 truncate'
-            : 'text-xs sm:text-sm font-medium text-slate-700 truncate');
+            ? 'text-xs sm:text-sm font-bold text-slate-900 line-clamp-2 sm:line-clamp-none sm:truncate break-words min-w-0'
+            : 'text-xs sm:text-sm font-medium text-slate-700 line-clamp-2 sm:line-clamp-none sm:truncate break-words min-w-0');
         titleSpan.textContent = m.title || '';
         titleWrap.appendChild(titleSpan);
         tdTitle.appendChild(titleWrap);
 
-        // 3. 보낸사람 / 받는사람 (닉네임만 표시)
-        const tdPeer = document.createElement('td');
-        tdPeer.className = 'py-2.5 px-3 text-center whitespace-nowrap font-medium text-slate-700';
-        tdPeer.textContent = activeMessageBoxTab === 'sent'
+        const peerName = activeMessageBoxTab === 'sent'
           ? (m.recipient_nickname || '익명개미')
           : (m.sender_nickname || '익명개미');
 
+        // 모바일 전용 메타 정보 (보낸사람/받는사람 · 날짜)
+        const mobileMeta = document.createElement('div');
+        mobileMeta.className = 'sm:hidden mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 flex-wrap';
+        const mPeer = document.createElement('span');
+        mPeer.className = 'font-medium text-slate-600';
+        mPeer.textContent = peerName;
+        mobileMeta.appendChild(mPeer);
+        if (m.created_at) {
+          const mDot = document.createElement('span');
+          mDot.setAttribute('aria-hidden', 'true');
+          mDot.textContent = '·';
+          mobileMeta.appendChild(mDot);
+          const mDate = document.createElement('span');
+          mDate.textContent = m.created_at;
+          mobileMeta.appendChild(mDate);
+        }
+        tdTitle.appendChild(mobileMeta);
+
+        // 3. 보낸사람 / 받는사람 (닉네임만 표시)
+        const tdPeer = document.createElement('td');
+        tdPeer.className = 'hidden sm:table-cell py-2.5 px-3 text-center whitespace-nowrap font-medium text-slate-700';
+        tdPeer.textContent = peerName;
+
         // 4. 날짜
         const tdDate = document.createElement('td');
-        tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
+        tdDate.className = 'hidden sm:table-cell py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
         tdDate.textContent = m.created_at || '';
 
         tr.appendChild(tdPrefix);

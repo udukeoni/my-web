@@ -1,7 +1,10 @@
 // functions/api/admin-messages.js
-// 잠금해제 신청 쪽지 등록(비로그인 허용) 및 관리자 쪽지함 조회/읽음/잠금해제 메일 발송·임시 비밀번호 발급(ADMIN 전용)
+// 잠금해제 신청 쪽지 등록(비로그인 허용), 일반 쪽지 발송/수신/회신(로그인 사용자), 및 관리자 쪽지함 조회/읽음/잠금해제 메일 발송·임시 비밀번호 발급
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString, isValidEmail, sendTempPasswordEmail } from '../_utils/mail.js';
+import { validateBoardText } from '../_utils/board-filter.js';
+
+const ALLOWED_ADMIN_PREFIXES = new Set(['', '긴급', '공지']);
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -60,34 +63,234 @@ function verifySession(request) {
     }
 }
 
-async function verifyAdminActor(request, db) {
-    const auth = verifySession(request);
-    if (!auth.valid) return { ok: false, status: auth.status, error: auth.error };
-
+async function resolveActiveUser(db, session) {
     const dbUser = await db.prepare(
-        "SELECT user_id, role, status, is_locked FROM users WHERE user_id = ?"
-    ).bind(auth.session.user_id).first();
+        "SELECT user_id, nickname, role, status, is_locked FROM users WHERE user_id = ?"
+    ).bind(session.user_id).first();
 
     if (!dbUser) return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
     if (dbUser.status === 'BLOCKED' || dbUser.status === 'LOCKED' || Number(dbUser.is_locked || 0) === 1) {
         return { ok: false, status: 403, error: '정지 또는 잠금된 계정입니다.' };
     }
 
-    const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
-    if (!isAdmin) {
+    const normalizedRole = (dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84')
+        ? 'ADMIN'
+        : (String(dbUser.role || 'USER').toUpperCase() === 'MNG' ? 'MNG' : 'USER');
+
+    return {
+        ok: true,
+        user: {
+            user_id: dbUser.user_id,
+            nickname: String(dbUser.nickname || '').trim() || '익명개미',
+            role: normalizedRole,
+            isAdmin: normalizedRole === 'ADMIN'
+        }
+    };
+}
+
+async function verifyAdminActor(request, db) {
+    const auth = verifySession(request);
+    if (!auth.valid) return { ok: false, status: auth.status, error: auth.error };
+
+    const actor = await resolveActiveUser(db, auth.session);
+    if (!actor.ok) return actor;
+
+    if (!actor.user.isAdmin) {
         return { ok: false, status: 403, error: '관리자 전용 기능입니다.' };
     }
 
-    return { ok: true, user: dbUser };
+    return actor;
 }
 
-// 1. 잠금해제 신청 쪽지 등록 (POST - 비로그인 허용)
+async function ensureMessagesSchema(db) {
+    const info = await db.prepare("PRAGMA table_info(admin_messages)").all();
+    const existingCols = new Set((info.results || []).map(c => String(c.name || '').toLowerCase()));
+
+    const migrations = [
+        ['sender_user_id', "ALTER TABLE admin_messages ADD COLUMN sender_user_id TEXT"],
+        ['sender_nickname', "ALTER TABLE admin_messages ADD COLUMN sender_nickname TEXT"],
+        ['recipient_user_id', "ALTER TABLE admin_messages ADD COLUMN recipient_user_id TEXT"],
+        ['recipient_nickname', "ALTER TABLE admin_messages ADD COLUMN recipient_nickname TEXT"],
+        ['prefix', "ALTER TABLE admin_messages ADD COLUMN prefix TEXT DEFAULT ''"],
+        ['parent_msg_id', "ALTER TABLE admin_messages ADD COLUMN parent_msg_id INTEGER"]
+    ];
+
+    for (const [col, sql] of migrations) {
+        if (!existingCols.has(col)) {
+            await db.prepare(sql).run();
+        }
+    }
+
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_messages_recipient ON admin_messages(recipient_user_id, msg_id DESC)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_messages_sender ON admin_messages(sender_user_id, msg_id DESC)").run();
+}
+
+function sanitizeUserMessageRow(row, box) {
+    const senderNick = String(row.resolved_sender_nickname || row.sender_nickname || '익명개미').trim() || '익명개미';
+    const recipientNick = String(row.resolved_recipient_nickname || row.recipient_nickname || '관리자').trim() || '관리자';
+    const senderRole = String(row.resolved_sender_role || 'USER').toUpperCase();
+    const recipientRole = String(row.resolved_recipient_role || 'USER').toUpperCase();
+
+    return {
+        msg_id: Number(row.msg_id),
+        msg_type: String(row.msg_type || 'GENERAL'),
+        box,
+        prefix: String(row.prefix || ''),
+        title: String(row.title || ''),
+        content: String(row.content || ''),
+        sender_nickname: senderNick,
+        sender_role: senderRole,
+        recipient_nickname: recipientNick,
+        recipient_role: recipientRole,
+        is_read: Number(row.is_read || 0),
+        is_resolved: Number(row.is_resolved || 0),
+        parent_msg_id: row.parent_msg_id ? Number(row.parent_msg_id) : null,
+        can_reply: box === 'received' && Boolean(row.sender_user_id || row.user_id),
+        created_at: String(row.created_at || '')
+    };
+}
+
+// 1. 쪽지 발송/회신(로그인 사용자) 및 잠금해제 신청 쪽지 등록(비로그인 허용) (POST)
 export async function onRequestPost(context) {
     const { request, env } = context;
 
     try {
         const db = env.DB;
+        await ensureMessagesSchema(db);
         const body = await request.json().catch(() => ({}));
+        const action = String(body.action || '').trim().toLowerCase();
+
+        if (action === 'send' || action === 'reply') {
+            const auth = verifySession(request);
+            if (!auth.valid) {
+                return jsonResponse({ success: false, error: auth.error }, auth.status);
+            }
+
+            const actor = await resolveActiveUser(db, auth.session);
+            if (!actor.ok) {
+                return jsonResponse({ success: false, error: actor.error }, actor.status);
+            }
+
+            const titleCheck = validateBoardText(body.title, { fieldLabel: '쪽지 제목', minLength: 1, maxLength: 100 });
+            if (!titleCheck.ok) {
+                return jsonResponse({ success: false, error: titleCheck.error }, 400);
+            }
+
+            const contentCheck = validateBoardText(body.content, { fieldLabel: '쪽지 내용', minLength: 1, maxLength: 2000 });
+            if (!contentCheck.ok) {
+                return jsonResponse({ success: false, error: contentCheck.error }, 400);
+            }
+
+            const rawPrefix = String(body.prefix || '').trim();
+            if (!actor.user.isAdmin && rawPrefix !== '') {
+                return jsonResponse({ success: false, error: '말머리(긴급, 공지)는 관리자만 선택할 수 있습니다.' }, 403);
+            }
+            if (actor.user.isAdmin && !ALLOWED_ADMIN_PREFIXES.has(rawPrefix)) {
+                return jsonResponse({ success: false, error: '올바른 말머리를 선택해 주세요.' }, 400);
+            }
+            const prefix = actor.user.isAdmin ? rawPrefix : '';
+
+            let targetUser = null;
+            let parentMsgId = null;
+
+            if (action === 'reply') {
+                const parsedParentId = Number(body.parent_msg_id);
+                if (!Number.isInteger(parsedParentId) || parsedParentId <= 0) {
+                    return jsonResponse({ success: false, error: '회신할 원본 쪽지 정보가 올바르지 않습니다.' }, 400);
+                }
+
+                const parentMsg = await db.prepare(`
+                    SELECT msg_id, user_id, msg_type, sender_user_id, recipient_user_id
+                    FROM admin_messages
+                    WHERE msg_id = ?
+                `).bind(parsedParentId).first();
+
+                if (!parentMsg) {
+                    return jsonResponse({ success: false, error: '원본 쪽지를 찾을 수 없습니다.' }, 404);
+                }
+
+                const isRecipient = parentMsg.recipient_user_id === actor.user.user_id
+                    || (actor.user.isAdmin && parentMsg.msg_type === 'UNLOCK_REQUEST' && !parentMsg.recipient_user_id);
+                if (!isRecipient) {
+                    return jsonResponse({ success: false, error: '수신받은 쪽지에 대해서만 회신할 수 있습니다.' }, 403);
+                }
+
+                const replyTargetUserId = parentMsg.sender_user_id || parentMsg.user_id;
+                if (!replyTargetUserId) {
+                    return jsonResponse({ success: false, error: '발신자 정보를 확인할 수 없습니다.' }, 400);
+                }
+
+                targetUser = await db.prepare(
+                    "SELECT user_id, nickname, status FROM users WHERE user_id = ?"
+                ).bind(replyTargetUserId).first();
+                parentMsgId = parsedParentId;
+            } else {
+                const sourceType = String(body.source_type || '').trim().toLowerCase();
+                const sourceId = Number(body.source_id);
+                const recipientNickname = String(body.recipient_nickname || '').trim();
+
+                let resolvedUserId = '';
+                if (sourceType === 'post' && Number.isInteger(sourceId) && sourceId > 0) {
+                    const postAuthor = await db.prepare(
+                        "SELECT author_user_id FROM suggestion_posts WHERE post_id = ?"
+                    ).bind(sourceId).first();
+                    if (postAuthor?.author_user_id) resolvedUserId = postAuthor.author_user_id;
+                } else if (sourceType === 'comment' && Number.isInteger(sourceId) && sourceId > 0) {
+                    const commentAuthor = await db.prepare(
+                        "SELECT author_user_id FROM suggestion_comments WHERE comment_id = ?"
+                    ).bind(sourceId).first();
+                    if (commentAuthor?.author_user_id) resolvedUserId = commentAuthor.author_user_id;
+                }
+
+                if (resolvedUserId) {
+                    targetUser = await db.prepare(
+                        "SELECT user_id, nickname, status FROM users WHERE user_id = ?"
+                    ).bind(resolvedUserId).first();
+                } else if (recipientNickname) {
+                    targetUser = await db.prepare(
+                        "SELECT user_id, nickname, status FROM users WHERE nickname = ? LIMIT 1"
+                    ).bind(recipientNickname).first();
+                } else {
+                    return jsonResponse({ success: false, error: '받는 사람 정보가 누락되었습니다.' }, 400);
+                }
+            }
+
+            if (!targetUser) {
+                return jsonResponse({ success: false, error: '받는 사람을 찾을 수 없습니다.' }, 404);
+            }
+            if (targetUser.status === 'BLOCKED') {
+                return jsonResponse({ success: false, error: '이용이 정지된 회원에게는 쪽지를 보낼 수 없습니다.' }, 403);
+            }
+
+            const kstTime = getKstDateTimeString();
+            const safeRecipientNick = String(targetUser.nickname || '').trim() || '익명개미';
+
+            await db.prepare(`
+                INSERT INTO admin_messages (
+                    user_id, msg_type, sender_user_id, sender_nickname,
+                    recipient_user_id, recipient_nickname, prefix, parent_msg_id,
+                    title, content, is_read, is_resolved, created_at
+                )
+                VALUES (?, 'GENERAL', ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+            `).bind(
+                targetUser.user_id,
+                actor.user.user_id,
+                actor.user.nickname,
+                targetUser.user_id,
+                safeRecipientNick,
+                prefix,
+                parentMsgId,
+                titleCheck.value,
+                contentCheck.value,
+                kstTime
+            ).run();
+
+            return jsonResponse({
+                success: true,
+                message: action === 'reply' ? '회신 쪽지를 발송했습니다.' : '쪽지를 발송했습니다.'
+            }, 200);
+        }
+
         const rawIdentifier = String(body.user_id || '').trim();
         const customContent = String(body.content || '').trim();
 
@@ -147,11 +350,16 @@ export async function onRequestPost(context) {
         const kstTime = getKstDateTimeString();
         const title = '계정 잠금 해제 및 임시 비밀번호 요청';
         const content = customContent || `[${userId}] 회원이 비밀번호 3회 오류 후 4회차 시도로 계정이 잠겨 잠금 해제 및 임시 비밀번호 메일 발송을 요청했습니다.`;
+        const safeSenderNick = String(targetUser.nickname || '').trim() || '회원';
 
         await db.prepare(`
-            INSERT INTO admin_messages (user_id, msg_type, title, content, is_read, is_resolved, created_at)
-            VALUES (?, 'UNLOCK_REQUEST', ?, ?, 0, 0, ?)
-        `).bind(userId, title, content, kstTime).run();
+            INSERT INTO admin_messages (
+                user_id, msg_type, sender_user_id, sender_nickname,
+                recipient_user_id, recipient_nickname, prefix,
+                title, content, is_read, is_resolved, created_at
+            )
+            VALUES (?, 'UNLOCK_REQUEST', ?, ?, 'antmaster84', '관리자', '', ?, ?, 0, 0, ?)
+        `).bind(userId, userId, safeSenderNick, title, content, kstTime).run();
 
         return jsonResponse({
             success: true,
@@ -166,36 +374,110 @@ export async function onRequestPost(context) {
     }
 }
 
-// 2. 관리자 쪽지함 목록 조회 (GET - ADMIN 전용)
+// 2. 쪽지함 목록 조회 (GET - 내 받은/보낸 쪽지함은 로그인 사용자 공용, ?user_id= 조회는 ADMIN 전용)
 export async function onRequestGet(context) {
     const { request, env } = context;
 
     try {
         const db = env.DB;
-        const actor = await verifyAdminActor(request, db);
+        const auth = verifySession(request);
+        if (!auth.valid) {
+            return jsonResponse({ success: false, error: auth.error }, auth.status);
+        }
+
+        const actor = await resolveActiveUser(db, auth.session);
         if (!actor.ok) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
         }
 
+        await ensureMessagesSchema(db);
         const url = new URL(request.url);
         const targetUserId = url.searchParams.get('user_id');
 
-        const result = targetUserId
+        if (targetUserId !== null && targetUserId !== '') {
+            if (!actor.user.isAdmin) {
+                return jsonResponse({ success: false, error: '관리자 전용 기능입니다.' }, 403);
+            }
+            const result = await db.prepare(`
+                SELECT msg_id, user_id, msg_type, sender_nickname, recipient_nickname, prefix, title, content, is_read, is_resolved, created_at
+                FROM admin_messages
+                WHERE user_id = ? OR sender_user_id = ? OR recipient_user_id = ?
+                ORDER BY msg_id DESC
+            `).bind(targetUserId, targetUserId, targetUserId).all();
+
+            return jsonResponse({
+                success: true,
+                messages: result.results || []
+            }, 200);
+        }
+
+        const box = String(url.searchParams.get('box') || 'received').trim().toLowerCase() === 'sent' ? 'sent' : 'received';
+        const currentUserId = actor.user.user_id;
+
+        const unreadRow = actor.user.isAdmin
             ? await db.prepare(`
-                SELECT msg_id, user_id, msg_type, title, content, is_read, is_resolved, created_at
+                SELECT COUNT(*) AS cnt
                 FROM admin_messages
-                WHERE user_id = ?
-                ORDER BY msg_id DESC
-            `).bind(targetUserId).all()
+                WHERE is_read = 0
+                  AND (recipient_user_id = ? OR (msg_type = 'UNLOCK_REQUEST' AND recipient_user_id IS NULL))
+            `).bind(currentUserId).first()
             : await db.prepare(`
-                SELECT msg_id, user_id, msg_type, title, content, is_read, is_resolved, created_at
+                SELECT COUNT(*) AS cnt
                 FROM admin_messages
-                ORDER BY msg_id DESC
-            `).all();
+                WHERE is_read = 0 AND recipient_user_id = ?
+            `).bind(currentUserId).first();
+
+        const unreadCount = Number(unreadRow?.cnt || 0);
+
+        const listResult = box === 'sent'
+            ? await db.prepare(`
+                SELECT m.*,
+                       COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
+                       COALESCE(su.role, 'USER') AS resolved_sender_role,
+                       COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
+                       COALESCE(ru.role, 'USER') AS resolved_recipient_role
+                FROM admin_messages m
+                LEFT JOIN users su ON su.user_id = m.sender_user_id
+                LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
+                WHERE m.sender_user_id = ?
+                ORDER BY m.msg_id DESC
+                LIMIT 100
+            `).bind(currentUserId).all()
+            : (actor.user.isAdmin
+                ? await db.prepare(`
+                    SELECT m.*,
+                           COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
+                           COALESCE(su.role, 'USER') AS resolved_sender_role,
+                           COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
+                           COALESCE(ru.role, 'USER') AS resolved_recipient_role
+                    FROM admin_messages m
+                    LEFT JOIN users su ON su.user_id = COALESCE(m.sender_user_id, m.user_id)
+                    LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
+                    WHERE m.recipient_user_id = ? OR (m.msg_type = 'UNLOCK_REQUEST' AND m.recipient_user_id IS NULL)
+                    ORDER BY m.msg_id DESC
+                    LIMIT 100
+                `).bind(currentUserId).all()
+                : await db.prepare(`
+                    SELECT m.*,
+                           COALESCE(su.nickname, m.sender_nickname) AS resolved_sender_nickname,
+                           COALESCE(su.role, 'USER') AS resolved_sender_role,
+                           COALESCE(ru.nickname, m.recipient_nickname) AS resolved_recipient_nickname,
+                           COALESCE(ru.role, 'USER') AS resolved_recipient_role
+                    FROM admin_messages m
+                    LEFT JOIN users su ON su.user_id = COALESCE(m.sender_user_id, m.user_id)
+                    LEFT JOIN users ru ON ru.user_id = m.recipient_user_id
+                    WHERE m.recipient_user_id = ?
+                    ORDER BY m.msg_id DESC
+                    LIMIT 100
+                `).bind(currentUserId).all());
+
+        const messages = (listResult.results || []).map(row => sanitizeUserMessageRow(row, box));
 
         return jsonResponse({
             success: true,
-            messages: result.results || []
+            box,
+            unreadCount,
+            messages
         }, 200);
 
     } catch (err) {
@@ -203,26 +485,41 @@ export async function onRequestGet(context) {
     }
 }
 
-// 3. 쪽지 읽음 처리 (PATCH - ADMIN 전용)
+// 3. 쪽지 읽음 처리 (PATCH - 본인이 수신한 쪽지 또는 관리자)
 export async function onRequestPatch(context) {
     const { request, env } = context;
 
     try {
         const db = env.DB;
-        const actor = await verifyAdminActor(request, db);
+        const auth = verifySession(request);
+        if (!auth.valid) {
+            return jsonResponse({ success: false, error: auth.error }, auth.status);
+        }
+
+        const actor = await resolveActiveUser(db, auth.session);
         if (!actor.ok) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
         }
 
+        await ensureMessagesSchema(db);
         const body = await request.json().catch(() => ({}));
         const { msg_id, user_id } = body;
 
-        if (msg_id) {
-            await db.prepare("UPDATE admin_messages SET is_read = 1 WHERE msg_id = ?").bind(msg_id).run();
-        } else if (user_id) {
-            await db.prepare("UPDATE admin_messages SET is_read = 1 WHERE user_id = ?").bind(user_id).run();
+        if (actor.user.isAdmin) {
+            if (msg_id) {
+                await db.prepare("UPDATE admin_messages SET is_read = 1 WHERE msg_id = ?").bind(msg_id).run();
+            } else if (user_id) {
+                await db.prepare("UPDATE admin_messages SET is_read = 1 WHERE user_id = ?").bind(user_id).run();
+            } else {
+                return jsonResponse({ success: false, error: 'msg_id 또는 user_id가 필요합니다.' }, 400);
+            }
         } else {
-            return jsonResponse({ success: false, error: 'msg_id 또는 user_id가 필요합니다.' }, 400);
+            if (!msg_id) {
+                return jsonResponse({ success: false, error: 'msg_id가 필요합니다.' }, 400);
+            }
+            await db.prepare(
+                "UPDATE admin_messages SET is_read = 1 WHERE msg_id = ? AND recipient_user_id = ?"
+            ).bind(msg_id, actor.user.user_id).run();
         }
 
         return jsonResponse({ success: true, message: '읽음 처리되었습니다.' }, 200);

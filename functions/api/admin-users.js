@@ -105,7 +105,7 @@ export async function onRequestGet(context) {
             const msgResult = await db.prepare(`
                 SELECT user_id,
                        COUNT(msg_id) as total_count,
-                       SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread_count
+                       SUM(CASE WHEN is_read = 0 AND msg_type = 'UNLOCK_REQUEST' THEN 1 ELSE 0 END) as unread_count
                 FROM admin_messages
                 GROUP BY user_id
             `).all();
@@ -141,6 +141,7 @@ export async function onRequestGet(context) {
         return new Response(JSON.stringify({
             success: true,
             currentUser: currentUserId,
+            currentNickname: String(actor.user.nickname || '').trim() || '익명개미',
             isAdmin,
             role: isAdmin ? 'ADMIN' : String(actor.user.role || 'USER').toUpperCase(),
             users: enrichedUsers,

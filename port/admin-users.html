@@ -10,6 +10,13 @@
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
   <style>
     body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgb(15 23 42 / 0.6);
+      backdrop-filter: blur(4px);
+    }
   </style>
 </head>
 <body class="p-3 sm:p-6 text-slate-800">
@@ -82,6 +89,15 @@
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span>건의 게시판</span>
+          </button>
+          <button type="button" id="menuBtnMessages" role="tab" aria-selected="false" aria-controls="sectionMyMessages"
+                  onclick="switchAdminSection('messages')"
+                  class="flex-1 md:flex-none md:w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <span class="flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
+              <span>쪽지함</span>
+            </span>
+            <span id="sidebarMsgUnreadBadge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">0</span>
           </button>
           <button type="button" id="menuBtnPermissions" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionPermissions"
                   onclick="switchAdminSection('permissions')"
@@ -195,10 +211,16 @@
     <!-- 2. 등록 회원 현황 섹션 -->
     <section id="sectionUsersList" role="tabpanel" aria-labelledby="menuBtnUsers" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
       <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <h2 id="userSectionTitle" class="font-bold text-slate-800 text-sm sm:text-base">회원 목록</h2>
           <span id="userCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
+          <button type="button" id="btnOpenMyMessages" onclick="switchAdminSection('messages')"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 text-xs font-semibold transition cursor-pointer">
+            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
+            <span>쪽지</span>
+            <span id="myAccountMsgUnreadBadge" class="hidden text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-700 border border-amber-200">0</span>
+          </button>
         </div>
         <div id="userSearchBox" class="flex items-center gap-1.5 w-full md:w-auto">
           <select id="userSearchField" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -271,6 +293,115 @@
             <span>다음</span>
             <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2-1. 내 쪽지함 섹션 (일반 유저·매니저·관리자 공용, 디시인사이드 스타일 1줄 목록, 회신 전용) -->
+    <section id="sectionMyMessages" role="tabpanel" aria-labelledby="menuBtnMessages" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22,6 12,13 2,6"/></svg>
+          <h2 class="font-bold text-slate-800 text-sm sm:text-base">내 쪽지함</h2>
+        </div>
+        <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="tablist" aria-label="쪽지함 구분">
+          <button type="button" id="msgBoxTabReceived" role="tab" aria-selected="true" onclick="switchMessageBoxTab('received')"
+                  class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap">
+            받은 쪽지
+          </button>
+          <button type="button" id="msgBoxTabSent" role="tab" aria-selected="false" onclick="switchMessageBoxTab('sent')"
+                  class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer whitespace-nowrap">
+            보낸 쪽지
+          </button>
+        </div>
+      </div>
+
+      <div id="myMessagesNotice" class="hidden px-4 py-2.5 text-xs font-medium border-b border-slate-100" role="status" aria-live="polite"></div>
+
+      <!-- 쪽지 목록 뷰 (디시인사이드 스타일 한 줄 목록) -->
+      <div id="myMessagesListView">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-20">말머리</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
+                <th id="thMyMsgPeerCol" class="py-2.5 px-3 text-center whitespace-nowrap w-32">보낸사람</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">날짜</th>
+              </tr>
+            </thead>
+            <tbody id="myMessagesTableBody" class="divide-y divide-slate-100">
+              <tr>
+                <td colspan="4" class="py-10 text-center text-slate-400 text-xs">쪽지를 불러오는 중입니다...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 쪽지 상세 및 회신 뷰 (임의 수신자 선택 발송 없음, 수신 쪽지 회신만 지원) -->
+      <div id="myMessagesDetailView" class="hidden p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <button type="button" onclick="backToMyMessagesList()"
+                  class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1">
+            <span>←</span>
+            <span>목록으로</span>
+          </button>
+        </div>
+
+        <article class="space-y-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="myMsgDetailPrefix" class="hidden text-[11px] font-bold px-2 py-0.5 rounded"></span>
+            <h3 id="myMsgDetailTitle" class="text-sm sm:text-base font-bold text-slate-900 break-words"></h3>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+            <span id="myMsgDetailPeerLabel" class="font-medium text-slate-500">보낸사람</span>
+            <span id="myMsgDetailPeerNickname" class="font-semibold text-slate-800"></span>
+            <span aria-hidden="true">·</span>
+            <time id="myMsgDetailDate" class="text-slate-400"></time>
+          </div>
+          <div id="myMsgDetailContent" class="rounded-xl bg-slate-50/70 border border-slate-200 p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words"></div>
+        </article>
+
+        <!-- 회신 전용 폼 (받은 쪽지에서만 표시) -->
+        <div id="myMessageReplyWrap" class="hidden pt-4 border-t border-slate-200">
+          <form id="myMessageReplyForm" onsubmit="submitReplyMessage(event)" class="space-y-3">
+            <input type="hidden" id="replyParentMsgId">
+            <div class="text-xs font-bold text-slate-800">회신 보내기</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="flex flex-col gap-1">
+                <label for="replyMsgRecipient" class="text-[11px] font-semibold text-slate-600">받는사람</label>
+                <input type="text" id="replyMsgRecipient" readonly disabled
+                       class="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-100 text-slate-600 cursor-not-allowed">
+              </div>
+              <div id="replyMsgPrefixWrap" class="hidden flex-col gap-1">
+                <label for="replyMsgPrefix" class="text-[11px] font-semibold text-slate-600">말머리 (관리자 전용)</label>
+                <select id="replyMsgPrefix"
+                        class="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">일반</option>
+                  <option value="공지">공지</option>
+                  <option value="긴급">긴급</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="replyMsgTitle" class="text-[11px] font-semibold text-slate-600">제목</label>
+              <input type="text" id="replyMsgTitle" maxlength="100" required placeholder="회신 제목을 입력해 주세요"
+                     class="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="replyMsgContent" class="text-[11px] font-semibold text-slate-600">내용</label>
+              <textarea id="replyMsgContent" rows="3" maxlength="2000" required placeholder="회신 내용을 입력해 주세요."
+                        class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+            </div>
+            <div id="replyMsgStatus" class="hidden rounded-lg px-3 py-2 text-xs font-medium" role="status" aria-live="polite"></div>
+            <div class="flex justify-end">
+              <button type="submit" id="btnReplyMsgSend"
+                      class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50 cursor-pointer">
+                회신 발송
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </section>
@@ -754,6 +885,56 @@
     </div>
   </div>
 
+  <!-- 4-1. 건의 게시판 작성자 클릭 소형 쪽지 발송 전용 팝업 -->
+  <dialog id="quickSendMessageDialog" closedby="any" aria-labelledby="quickMsgDialogTitle"
+          class="m-auto w-full max-w-sm rounded-2xl bg-white p-0 shadow-2xl border border-slate-200 text-slate-800">
+    <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+      <h3 id="quickMsgDialogTitle" class="font-bold text-slate-800 text-sm">쪽지 보내기</h3>
+      <button type="button" onclick="closeQuickSendMessageDialog()" aria-label="닫기"
+              class="text-slate-400 hover:text-slate-600 text-sm p-1 transition cursor-pointer">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <form id="quickSendMessageForm" onsubmit="submitQuickSendMessage(event)" class="p-4 space-y-3 text-xs">
+      <input type="hidden" id="quickMsgSourceType">
+      <input type="hidden" id="quickMsgSourceId">
+      <div class="flex flex-col gap-1">
+        <label for="quickMsgRecipient" class="font-semibold text-slate-600">받는사람</label>
+        <input type="text" id="quickMsgRecipient" readonly disabled
+               class="w-full border border-slate-200 rounded-lg px-3 py-1.5 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed">
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="quickMsgSender" class="font-semibold text-slate-600">보낸사람 닉네임</label>
+        <input type="text" id="quickMsgSender" readonly disabled
+               class="w-full border border-slate-200 rounded-lg px-3 py-1.5 bg-slate-100 text-slate-600 cursor-not-allowed">
+      </div>
+      <div id="quickMsgPrefixWrap" class="hidden flex-col gap-1">
+        <label for="quickMsgPrefix" class="font-semibold text-slate-600">말머리</label>
+        <select id="quickMsgPrefix"
+                class="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">일반</option>
+          <option value="공지">공지</option>
+          <option value="긴급">긴급</option>
+        </select>
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="quickMsgTitle" class="font-semibold text-slate-600">쪽지 제목</label>
+        <input type="text" id="quickMsgTitle" maxlength="100" required autofocus placeholder="제목을 입력해 주세요"
+               class="w-full border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="quickMsgContent" class="font-semibold text-slate-600">쪽지 내용</label>
+        <textarea id="quickMsgContent" rows="4" maxlength="2000" required placeholder="내용을 입력해 주세요."
+                  class="w-full border border-slate-200 rounded-lg px-3 py-2 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+      </div>
+      <div id="quickMsgStatus" class="hidden rounded-lg px-3 py-2 text-xs font-medium" role="status" aria-live="polite"></div>
+      <button type="submit" id="btnQuickMsgSend"
+              class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition active:scale-95 disabled:opacity-50 cursor-pointer">
+        발송
+      </button>
+    </form>
+  </dialog>
+
   <!-- 5. 사용자 개설 계좌 관리 모달창 -->
   <div id="accountManageModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-150">
@@ -922,7 +1103,12 @@
     let isLogColumnsExpanded = false;
     let isCurrentUserAdmin = false;
     let currentLoginUserId = '';
+    let currentLoginUserNickname = '';
     let currentLoginUserRole = 'USER';
+    let activeMessageBoxTab = 'received';
+    let cachedMyMessages = [];
+    let activeMyMessageDetail = null;
+    let quickMsgAutoCloseTimer = null;
     let isSelfEmailEditModal = false;
     let originalModalEmail = '';
     let isSelfEmailChangeMode = false;
@@ -956,6 +1142,7 @@
     const ADMIN_TABS = {
       logs: { sectionId: 'sectionLoginLogs', btnId: 'menuBtnLogs', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
+      messages: { sectionId: 'sectionMyMessages', btnId: 'menuBtnMessages', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
     };
@@ -1046,6 +1233,9 @@
       }
       if (activeAdminTab === 'suggestions') {
         loadSuggestions();
+      }
+      if (activeAdminTab === 'messages') {
+        loadMyMessages(activeMessageBoxTab);
       }
     }
 
@@ -1313,8 +1503,14 @@
         currentLoginUserId = String(data.currentUser || '');
         const currentUserRole = data.role || data.userRole || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].role : '');
         currentLoginUserRole = String(currentUserRole || (isCurrentUserAdmin ? 'ADMIN' : 'USER')).toUpperCase();
+        currentLoginUserNickname = String(
+          data.currentNickname
+          || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].nickname : '')
+          || '익명개미'
+        ).trim() || '익명개미';
         await loadPermissionSettings();
         applyRoleUI(isCurrentUserAdmin, currentUserRole);
+        loadMyMessagesUnreadBadge();
 
         cachedUsersList = data.users || [];
         cachedAllLogs = data.loginLogs || [];
@@ -2168,7 +2364,11 @@
     async function loadUserMessages(userId) {
       const container = document.getElementById('messageListContainer');
       if (!container) return;
-      container.innerHTML = '<div class="py-8 text-center text-slate-400">쪽지를 불러오는 중입니다...</div>';
+      container.textContent = '';
+      const loadingDiv = document.createElement('div');
+      loadingDiv.className = 'py-8 text-center text-slate-400';
+      loadingDiv.textContent = '쪽지를 불러오는 중입니다...';
+      container.appendChild(loadingDiv);
 
       try {
         const res = await fetch(`/api/admin-messages?user_id=${encodeURIComponent(userId)}`);
@@ -2176,43 +2376,94 @@
         if (!data.success) throw new Error(data.error || '쪽지 조회 실패');
 
         const messages = data.messages || [];
+        container.textContent = '';
         if (messages.length === 0) {
-          container.innerHTML = '<div class="py-8 text-center text-slate-400">수신된 쪽지가 없습니다.</div>';
+          const emptyDiv = document.createElement('div');
+          emptyDiv.className = 'py-8 text-center text-slate-400';
+          emptyDiv.textContent = '수신된 쪽지가 없습니다.';
+          container.appendChild(emptyDiv);
           return;
         }
 
-        container.innerHTML = messages.map(m => {
+        messages.forEach((m) => {
           const isUnread = Number(m.is_read) === 0;
           const isResolved = Number(m.is_resolved) === 1;
-          const cardClass = isUnread
+
+          const card = document.createElement('div');
+          card.className = isUnread
             ? 'p-3 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5'
             : 'p-3 rounded-xl border border-slate-200 bg-white space-y-1.5';
-          const readBadge = isUnread
-            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700">미확인</span>'
-            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500">읽음</span>';
-          const resolveBadge = isResolved
-            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">처리완료</span>'
-            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600">대기</span>';
-          const readBtn = isUnread
-            ? `<button type="button" onclick="markMessageRead(${m.msg_id}, '${userId}')" class="px-2 py-0.5 rounded bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 text-[10px] font-bold transition">읽음 처리</button>`
-            : '';
 
-          return `
-            <div class="${cardClass}">
-              <div class="flex items-center justify-between gap-2">
-                <div class="font-bold text-slate-800">${m.title}</div>
-                <div class="flex items-center gap-1">${readBadge}${resolveBadge}</div>
-              </div>
-              <p class="text-slate-600 leading-relaxed">${m.content}</p>
-              <div class="flex items-center justify-between pt-1 text-[10px] text-slate-400">
-                <span class="font-mono">${m.created_at}</span>
-                ${readBtn}
-              </div>
-            </div>
-          `;
-        }).join('');
+          const topRow = document.createElement('div');
+          topRow.className = 'flex items-center justify-between gap-2';
+
+          const titleWrap = document.createElement('div');
+          titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+          if (m.prefix) {
+            const prefixSpan = document.createElement('span');
+            prefixSpan.className = m.prefix === '긴급'
+              ? 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 shrink-0'
+              : 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 shrink-0';
+            prefixSpan.textContent = m.prefix;
+            titleWrap.appendChild(prefixSpan);
+          }
+          const titleEl = document.createElement('div');
+          titleEl.className = 'font-bold text-slate-800 truncate';
+          titleEl.textContent = m.title || '';
+          titleWrap.appendChild(titleEl);
+
+          const badgesWrap = document.createElement('div');
+          badgesWrap.className = 'flex items-center gap-1 shrink-0';
+
+          const readBadge = document.createElement('span');
+          readBadge.className = isUnread
+            ? 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700'
+            : 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500';
+          readBadge.textContent = isUnread ? '미확인' : '읽음';
+          badgesWrap.appendChild(readBadge);
+
+          const resolveBadge = document.createElement('span');
+          resolveBadge.className = isResolved
+            ? 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700'
+            : 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600';
+          resolveBadge.textContent = isResolved ? '처리완료' : '대기';
+          badgesWrap.appendChild(resolveBadge);
+
+          topRow.appendChild(titleWrap);
+          topRow.appendChild(badgesWrap);
+
+          const contentEl = document.createElement('p');
+          contentEl.className = 'text-slate-600 leading-relaxed whitespace-pre-wrap break-words';
+          contentEl.textContent = m.content || '';
+
+          const footerRow = document.createElement('div');
+          footerRow.className = 'flex items-center justify-between pt-1 text-[10px] text-slate-400';
+
+          const dateSpan = document.createElement('span');
+          dateSpan.className = 'font-mono';
+          dateSpan.textContent = m.created_at || '';
+          footerRow.appendChild(dateSpan);
+
+          if (isUnread) {
+            const readBtn = document.createElement('button');
+            readBtn.type = 'button';
+            readBtn.className = 'px-2 py-0.5 rounded bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 text-[10px] font-bold transition cursor-pointer';
+            readBtn.textContent = '읽음 처리';
+            readBtn.addEventListener('click', () => markMessageRead(m.msg_id, userId));
+            footerRow.appendChild(readBtn);
+          }
+
+          card.appendChild(topRow);
+          card.appendChild(contentEl);
+          card.appendChild(footerRow);
+          container.appendChild(card);
+        });
       } catch (err) {
-        container.innerHTML = `<div class="py-6 text-center text-red-500">${err.message}</div>`;
+        container.textContent = '';
+        const errDiv = document.createElement('div');
+        errDiv.className = 'py-6 text-center text-red-500';
+        errDiv.textContent = err.message || '쪽지 조회 실패';
+        container.appendChild(errDiv);
       }
     }
 
@@ -3027,22 +3278,32 @@
         }
         tdTitle.appendChild(titleWrap);
 
-        // 4. 글쓴이
+        // 4. 글쓴이 (클릭 시 소형 쪽지 발송 전용 팝업)
         const tdAuthor = document.createElement('td');
         tdAuthor.className = 'py-2.5 px-3 text-center whitespace-nowrap';
         const authorWrap = document.createElement('div');
         authorWrap.className = 'inline-flex items-center justify-center gap-1';
 
-        const nickSpan = document.createElement('span');
-        nickSpan.className = 'font-medium text-slate-700';
-        nickSpan.textContent = post.author_nickname || '익명개미';
+        const nickBtn = document.createElement('button');
+        nickBtn.type = 'button';
+        nickBtn.className = 'font-medium text-slate-700 hover:text-blue-600 hover:underline underline-offset-2 cursor-pointer';
+        nickBtn.title = '쪽지 보내기';
+        nickBtn.textContent = post.author_nickname || '익명개미';
+        nickBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openQuickSendMessageDialog({
+            nickname: post.author_nickname || '익명개미',
+            sourceType: 'post',
+            sourceId: post.post_id
+          });
+        });
 
         const roleInfo = getSuggestionRoleBadgeInfo(post.author_role);
         const roleBadge = document.createElement('span');
         roleBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full ${roleInfo.cls}`;
         roleBadge.textContent = roleInfo.label;
 
-        authorWrap.appendChild(nickSpan);
+        authorWrap.appendChild(nickBtn);
         authorWrap.appendChild(roleBadge);
         tdAuthor.appendChild(authorWrap);
 
@@ -3195,7 +3456,16 @@
           statusEl.className = `text-[11px] font-bold px-2 py-0.5 rounded-full ${stInfo.cls}`;
         }
         if (titleEl) titleEl.textContent = post.title || '';
-        if (authorEl) authorEl.textContent = post.author_nickname || '익명개미';
+        if (authorEl) {
+          authorEl.textContent = post.author_nickname || '익명개미';
+          authorEl.className = 'font-semibold text-slate-700 hover:text-blue-600 hover:underline underline-offset-2 cursor-pointer';
+          authorEl.title = '쪽지 보내기';
+          authorEl.onclick = () => openQuickSendMessageDialog({
+            nickname: post.author_nickname || '익명개미',
+            sourceType: 'post',
+            sourceId: post.post_id
+          });
+        }
         if (roleEl) {
           const roleInfo = getSuggestionRoleBadgeInfo(post.author_role);
           roleEl.textContent = roleInfo.label;
@@ -3253,9 +3523,18 @@
         const leftMeta = document.createElement('div');
         leftMeta.className = 'flex items-center gap-1.5 text-xs flex-wrap';
 
-        const nickSpan = document.createElement('span');
-        nickSpan.className = 'font-bold text-slate-800';
-        nickSpan.textContent = c.author_nickname || '익명개미';
+        const nickBtn = document.createElement('button');
+        nickBtn.type = 'button';
+        nickBtn.className = 'font-bold text-slate-800 hover:text-blue-600 hover:underline underline-offset-2 cursor-pointer';
+        nickBtn.title = '쪽지 보내기';
+        nickBtn.textContent = c.author_nickname || '익명개미';
+        nickBtn.addEventListener('click', () => {
+          openQuickSendMessageDialog({
+            nickname: c.author_nickname || '익명개미',
+            sourceType: 'comment',
+            sourceId: c.comment_id
+          });
+        });
 
         const roleInfo = getSuggestionRoleBadgeInfo(c.author_role);
         const roleBadge = document.createElement('span');
@@ -3266,7 +3545,7 @@
         dateSpan.className = 'text-[11px] text-slate-400';
         dateSpan.textContent = c.created_at || '';
 
-        leftMeta.appendChild(nickSpan);
+        leftMeta.appendChild(nickBtn);
         leftMeta.appendChild(roleBadge);
         leftMeta.appendChild(dateSpan);
         header.appendChild(leftMeta);
@@ -3410,6 +3689,476 @@
         await openSuggestionDetail(activeSuggestionPostId);
       } catch (err) {
         alert(err.message || '댓글 삭제 중 오류가 발생했습니다.');
+      }
+    }
+
+    // === 건의 게시판 작성자 클릭 소형 쪽지 발송 전용 팝업 & 내 쪽지함 로직 ===
+    function openQuickSendMessageDialog({ nickname, sourceType, sourceId }) {
+      const dialog = document.getElementById('quickSendMessageDialog');
+      if (!dialog) return;
+
+      if (quickMsgAutoCloseTimer) {
+        clearTimeout(quickMsgAutoCloseTimer);
+        quickMsgAutoCloseTimer = null;
+      }
+
+      const recipientEl = document.getElementById('quickMsgRecipient');
+      const senderEl = document.getElementById('quickMsgSender');
+      const sourceTypeEl = document.getElementById('quickMsgSourceType');
+      const sourceIdEl = document.getElementById('quickMsgSourceId');
+      const prefixWrap = document.getElementById('quickMsgPrefixWrap');
+      const prefixEl = document.getElementById('quickMsgPrefix');
+      const titleEl = document.getElementById('quickMsgTitle');
+      const contentEl = document.getElementById('quickMsgContent');
+      const statusEl = document.getElementById('quickMsgStatus');
+      const btnSend = document.getElementById('btnQuickMsgSend');
+
+      if (recipientEl) recipientEl.value = String(nickname || '익명개미');
+      if (senderEl) senderEl.value = currentLoginUserNickname || '익명개미';
+      if (sourceTypeEl) sourceTypeEl.value = String(sourceType || '');
+      if (sourceIdEl) sourceIdEl.value = String(sourceId || '');
+
+      if (prefixWrap) {
+        prefixWrap.classList.toggle('hidden', !isCurrentUserAdmin);
+        prefixWrap.classList.toggle('flex', isCurrentUserAdmin);
+      }
+      if (prefixEl) prefixEl.value = '';
+      if (titleEl) titleEl.value = '';
+      if (contentEl) contentEl.value = '';
+      if (statusEl) {
+        statusEl.classList.add('hidden');
+        statusEl.textContent = '';
+      }
+      if (btnSend) {
+        btnSend.disabled = false;
+        btnSend.textContent = '발송';
+      }
+
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+      } else {
+        dialog.setAttribute('open', 'open');
+      }
+      titleEl?.focus();
+    }
+
+    function closeQuickSendMessageDialog() {
+      const dialog = document.getElementById('quickSendMessageDialog');
+      if (!dialog) return;
+      if (quickMsgAutoCloseTimer) {
+        clearTimeout(quickMsgAutoCloseTimer);
+        quickMsgAutoCloseTimer = null;
+      }
+      if (typeof dialog.close === 'function') {
+        if (dialog.open) dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
+    }
+
+    async function submitQuickSendMessage(e) {
+      e.preventDefault();
+      const recipientNickname = document.getElementById('quickMsgRecipient')?.value.trim() || '';
+      const sourceType = document.getElementById('quickMsgSourceType')?.value.trim() || '';
+      const sourceId = Number(document.getElementById('quickMsgSourceId')?.value || 0);
+      const prefix = isCurrentUserAdmin ? (document.getElementById('quickMsgPrefix')?.value || '') : '';
+      const rawTitle = document.getElementById('quickMsgTitle')?.value || '';
+      const rawContent = document.getElementById('quickMsgContent')?.value || '';
+      const statusEl = document.getElementById('quickMsgStatus');
+      const btnSend = document.getElementById('btnQuickMsgSend');
+
+      const showStatus = (msg, ok) => {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.className = ok
+          ? 'rounded-lg px-3 py-2 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200'
+          : 'rounded-lg px-3 py-2 text-xs font-medium bg-red-50 text-red-600 border border-red-200';
+      };
+
+      const titleCheck = validateSuggestionTextClient(rawTitle, { fieldLabel: '쪽지 제목', minLength: 1, maxLength: 100 });
+      if (!titleCheck.ok) {
+        showStatus(titleCheck.error, false);
+        return;
+      }
+      const contentCheck = validateSuggestionTextClient(rawContent, { fieldLabel: '쪽지 내용', minLength: 1, maxLength: 2000 });
+      if (!contentCheck.ok) {
+        showStatus(contentCheck.error, false);
+        return;
+      }
+
+      if (btnSend) {
+        btnSend.disabled = true;
+        btnSend.textContent = '발송 중...';
+      }
+
+      try {
+        const res = await fetch('/api/admin-messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'send',
+            recipient_nickname: recipientNickname,
+            source_type: sourceType,
+            source_id: sourceId || undefined,
+            prefix,
+            title: titleCheck.value,
+            content: contentCheck.value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '쪽지 발송에 실패했습니다.');
+        }
+
+        showStatus(data.message || '쪽지를 발송했습니다.', true);
+        if (activeAdminTab === 'messages' && activeMessageBoxTab === 'sent') {
+          loadMyMessages('sent');
+        }
+        loadMyMessagesUnreadBadge();
+        quickMsgAutoCloseTimer = setTimeout(() => {
+          closeQuickSendMessageDialog();
+        }, 900);
+      } catch (err) {
+        showStatus(err.message || '쪽지 발송 중 오류가 발생했습니다.', false);
+      } finally {
+        if (btnSend) {
+          btnSend.disabled = false;
+          btnSend.textContent = '발송';
+        }
+      }
+    }
+
+    function updateUnreadMessageBadges(unreadCount) {
+      const count = Math.max(0, Number(unreadCount || 0));
+      ['sidebarMsgUnreadBadge', 'myAccountMsgUnreadBadge'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = String(count);
+        el.classList.toggle('hidden', count === 0);
+      });
+    }
+
+    async function loadMyMessagesUnreadBadge() {
+      try {
+        const res = await fetch(`/api/admin-messages?box=received&t=${Date.now()}`);
+        const data = await res.json();
+        if (res.ok && data.success) {
+          updateUnreadMessageBadges(data.unreadCount);
+        }
+      } catch (_) {}
+    }
+
+    function showMyMessagesNotice(msg, isSuccess = true) {
+      const el = document.getElementById('myMessagesNotice');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.textContent = msg;
+      el.className = isSuccess
+        ? 'px-4 py-2.5 text-xs font-medium border-b border-emerald-100 bg-emerald-50 text-emerald-700'
+        : 'px-4 py-2.5 text-xs font-medium border-b border-red-100 bg-red-50 text-red-600';
+    }
+
+    function switchMessageBoxTab(box) {
+      activeMessageBoxTab = box === 'sent' ? 'sent' : 'received';
+      const btnReceived = document.getElementById('msgBoxTabReceived');
+      const btnSent = document.getElementById('msgBoxTabSent');
+      const activeCls = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer whitespace-nowrap';
+      const inactiveCls = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer whitespace-nowrap';
+
+      if (btnReceived) {
+        btnReceived.className = activeMessageBoxTab === 'received' ? activeCls : inactiveCls;
+        btnReceived.setAttribute('aria-selected', activeMessageBoxTab === 'received' ? 'true' : 'false');
+      }
+      if (btnSent) {
+        btnSent.className = activeMessageBoxTab === 'sent' ? activeCls : inactiveCls;
+        btnSent.setAttribute('aria-selected', activeMessageBoxTab === 'sent' ? 'true' : 'false');
+      }
+
+      const peerCol = document.getElementById('thMyMsgPeerCol');
+      if (peerCol) {
+        peerCol.textContent = activeMessageBoxTab === 'sent' ? '받는사람' : '보낸사람';
+      }
+
+      showMyMessagesNotice('', true);
+      loadMyMessages(activeMessageBoxTab);
+    }
+
+    function switchMyMessagesSubView(view) {
+      const listView = document.getElementById('myMessagesListView');
+      const detailView = document.getElementById('myMessagesDetailView');
+      if (listView) listView.classList.toggle('hidden', view !== 'list');
+      if (detailView) detailView.classList.toggle('hidden', view !== 'detail');
+    }
+
+    function backToMyMessagesList() {
+      activeMyMessageDetail = null;
+      loadMyMessages(activeMessageBoxTab);
+    }
+
+    async function loadMyMessages(box = activeMessageBoxTab) {
+      activeMessageBoxTab = box === 'sent' ? 'sent' : 'received';
+      switchMyMessagesSubView('list');
+
+      const tbody = document.getElementById('myMessagesTableBody');
+      if (tbody) {
+        tbody.textContent = '';
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.className = 'py-10 text-center text-slate-400 text-xs';
+        td.textContent = '쪽지를 불러오는 중입니다...';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      }
+
+      try {
+        const res = await fetch(`/api/admin-messages?box=${encodeURIComponent(activeMessageBoxTab)}&t=${Date.now()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '쪽지함을 불러오지 못했습니다.');
+        }
+
+        cachedMyMessages = Array.isArray(data.messages) ? data.messages : [];
+        updateUnreadMessageBadges(data.unreadCount);
+        renderMyMessagesList(cachedMyMessages);
+      } catch (err) {
+        if (tbody) {
+          tbody.textContent = '';
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 4;
+          td.className = 'py-10 text-center text-red-500 text-xs';
+          td.textContent = err.message || '쪽지 조회 중 오류가 발생했습니다.';
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+        }
+      }
+    }
+
+    function getMessagePrefixBadgeInfo(msg) {
+      if (msg.prefix === '긴급') {
+        return { label: '긴급', cls: 'bg-rose-100 text-rose-700 border border-rose-200' };
+      }
+      if (msg.prefix === '공지') {
+        return { label: '공지', cls: 'bg-blue-100 text-blue-700 border border-blue-200' };
+      }
+      if (msg.msg_type === 'UNLOCK_REQUEST') {
+        return { label: '잠금해제', cls: 'bg-amber-100 text-amber-700 border border-amber-200' };
+      }
+      return { label: '일반', cls: 'bg-slate-100 text-slate-600' };
+    }
+
+    function renderMyMessagesList(messages) {
+      const tbody = document.getElementById('myMessagesTableBody');
+      if (!tbody) return;
+      tbody.textContent = '';
+
+      if (!messages.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.className = 'py-12 text-center text-slate-400 text-xs';
+        td.textContent = activeMessageBoxTab === 'sent' ? '보낸 쪽지가 없습니다.' : '받은 쪽지가 없습니다.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      messages.forEach((m) => {
+        const isUnread = activeMessageBoxTab === 'received' && Number(m.is_read) === 0;
+        const tr = document.createElement('tr');
+        tr.className = isUnread
+          ? 'bg-amber-50/40 hover:bg-amber-50/70 transition cursor-pointer'
+          : 'hover:bg-slate-50/80 transition cursor-pointer';
+        tr.addEventListener('click', () => openMyMessageDetail(m));
+
+        // 1. 말머리
+        const tdPrefix = document.createElement('td');
+        tdPrefix.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        const pInfo = getMessagePrefixBadgeInfo(m);
+        const pBadge = document.createElement('span');
+        pBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded ${pInfo.cls}`;
+        pBadge.textContent = pInfo.label;
+        tdPrefix.appendChild(pBadge);
+
+        // 2. 제목 (한 줄)
+        const tdTitle = document.createElement('td');
+        tdTitle.className = 'py-2.5 px-3 max-w-[320px]';
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+        if (isUnread) {
+          const dot = document.createElement('span');
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0';
+          titleWrap.appendChild(dot);
+        }
+        const titleSpan = document.createElement('span');
+        titleSpan.className = isUnread
+          ? 'text-xs sm:text-sm font-bold text-slate-900 truncate'
+          : 'text-xs sm:text-sm font-medium text-slate-700 truncate';
+        titleSpan.textContent = m.title || '';
+        titleWrap.appendChild(titleSpan);
+        tdTitle.appendChild(titleWrap);
+
+        // 3. 보낸사람 / 받는사람 (닉네임만 표시)
+        const tdPeer = document.createElement('td');
+        tdPeer.className = 'py-2.5 px-3 text-center whitespace-nowrap font-medium text-slate-700';
+        tdPeer.textContent = activeMessageBoxTab === 'sent'
+          ? (m.recipient_nickname || '익명개미')
+          : (m.sender_nickname || '익명개미');
+
+        // 4. 날짜
+        const tdDate = document.createElement('td');
+        tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
+        tdDate.textContent = m.created_at || '';
+
+        tr.appendChild(tdPrefix);
+        tr.appendChild(tdTitle);
+        tr.appendChild(tdPeer);
+        tr.appendChild(tdDate);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function openMyMessageDetail(msg) {
+      activeMyMessageDetail = msg;
+      showMyMessagesNotice('', true);
+
+      const prefixEl = document.getElementById('myMsgDetailPrefix');
+      const titleEl = document.getElementById('myMsgDetailTitle');
+      const peerLabelEl = document.getElementById('myMsgDetailPeerLabel');
+      const peerNickEl = document.getElementById('myMsgDetailPeerNickname');
+      const dateEl = document.getElementById('myMsgDetailDate');
+      const contentEl = document.getElementById('myMsgDetailContent');
+
+      const replyWrap = document.getElementById('myMessageReplyWrap');
+      const replyParentIdEl = document.getElementById('replyParentMsgId');
+      const replyRecipientEl = document.getElementById('replyMsgRecipient');
+      const replyPrefixWrap = document.getElementById('replyMsgPrefixWrap');
+      const replyPrefixEl = document.getElementById('replyMsgPrefix');
+      const replyTitleEl = document.getElementById('replyMsgTitle');
+      const replyContentEl = document.getElementById('replyMsgContent');
+      const replyStatusEl = document.getElementById('replyMsgStatus');
+
+      if (prefixEl) {
+        if (msg.prefix === '긴급' || msg.prefix === '공지') {
+          const pInfo = getMessagePrefixBadgeInfo(msg);
+          prefixEl.textContent = pInfo.label;
+          prefixEl.className = `text-[11px] font-bold px-2 py-0.5 rounded ${pInfo.cls}`;
+        } else {
+          prefixEl.className = 'hidden';
+          prefixEl.textContent = '';
+        }
+      }
+      if (titleEl) titleEl.textContent = msg.title || '';
+      if (peerLabelEl) peerLabelEl.textContent = activeMessageBoxTab === 'sent' ? '받는사람' : '보낸사람';
+      if (peerNickEl) {
+        peerNickEl.textContent = activeMessageBoxTab === 'sent'
+          ? (msg.recipient_nickname || '익명개미')
+          : (msg.sender_nickname || '익명개미');
+      }
+      if (dateEl) dateEl.textContent = msg.created_at || '';
+      if (contentEl) contentEl.textContent = msg.content || '';
+
+      const canReply = activeMessageBoxTab === 'received' && Boolean(msg.can_reply);
+      if (replyWrap) replyWrap.classList.toggle('hidden', !canReply);
+      if (canReply) {
+        if (replyParentIdEl) replyParentIdEl.value = String(msg.msg_id);
+        if (replyRecipientEl) replyRecipientEl.value = msg.sender_nickname || '익명개미';
+        if (replyPrefixWrap) {
+          replyPrefixWrap.classList.toggle('hidden', !isCurrentUserAdmin);
+          replyPrefixWrap.classList.toggle('flex', isCurrentUserAdmin);
+        }
+        if (replyPrefixEl) replyPrefixEl.value = '';
+        const baseTitle = String(msg.title || '').startsWith('Re: ') ? msg.title : `Re: ${msg.title || ''}`;
+        if (replyTitleEl) replyTitleEl.value = baseTitle.slice(0, 100);
+        if (replyContentEl) replyContentEl.value = '';
+        if (replyStatusEl) {
+          replyStatusEl.classList.add('hidden');
+          replyStatusEl.textContent = '';
+        }
+      }
+
+      switchMyMessagesSubView('detail');
+
+      if (activeMessageBoxTab === 'received' && Number(msg.is_read) === 0) {
+        try {
+          const res = await fetch('/api/admin-messages', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ msg_id: msg.msg_id })
+          });
+          if (res.ok) {
+            msg.is_read = 1;
+            loadMyMessagesUnreadBadge();
+          }
+        } catch (_) {}
+      }
+    }
+
+    async function submitReplyMessage(e) {
+      e.preventDefault();
+      const parentMsgId = Number(document.getElementById('replyParentMsgId')?.value || 0);
+      const prefix = isCurrentUserAdmin ? (document.getElementById('replyMsgPrefix')?.value || '') : '';
+      const rawTitle = document.getElementById('replyMsgTitle')?.value || '';
+      const rawContent = document.getElementById('replyMsgContent')?.value || '';
+      const statusEl = document.getElementById('replyMsgStatus');
+      const btnSend = document.getElementById('btnReplyMsgSend');
+
+      const showReplyStatus = (msg, ok) => {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.className = ok
+          ? 'rounded-lg px-3 py-2 text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200'
+          : 'rounded-lg px-3 py-2 text-xs font-medium bg-red-50 text-red-600 border border-red-200';
+      };
+
+      const titleCheck = validateSuggestionTextClient(rawTitle, { fieldLabel: '제목', minLength: 1, maxLength: 100 });
+      if (!titleCheck.ok) {
+        showReplyStatus(titleCheck.error, false);
+        return;
+      }
+      const contentCheck = validateSuggestionTextClient(rawContent, { fieldLabel: '내용', minLength: 1, maxLength: 2000 });
+      if (!contentCheck.ok) {
+        showReplyStatus(contentCheck.error, false);
+        return;
+      }
+
+      if (btnSend) {
+        btnSend.disabled = true;
+        btnSend.textContent = '발송 중...';
+      }
+
+      try {
+        const res = await fetch('/api/admin-messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'reply',
+            parent_msg_id: parentMsgId,
+            prefix,
+            title: titleCheck.value,
+            content: contentCheck.value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '회신 발송에 실패했습니다.');
+        }
+
+        const contentEl = document.getElementById('replyMsgContent');
+        if (contentEl) contentEl.value = '';
+        showReplyStatus(data.message || '회신 쪽지를 발송했습니다.', true);
+      } catch (err) {
+        showReplyStatus(err.message || '회신 발송 중 오류가 발생했습니다.', false);
+      } finally {
+        if (btnSend) {
+          btnSend.disabled = false;
+          btnSend.textContent = '회신 발송';
+        }
       }
     }
   </script>

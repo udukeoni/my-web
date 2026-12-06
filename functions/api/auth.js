@@ -17,12 +17,73 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
     });
 }
 
-async function insertLoginLog(db, userId, clientIP, userAgent, status, kstTime) {
+async function ensureBlockedIpsTable(db) {
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS blocked_ips (
+            block_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip_address TEXT NOT NULL UNIQUE,
+            user_id TEXT,
+            attempt_time TEXT,
+            reason TEXT,
+            blocked_by TEXT,
+            blocked_at TEXT NOT NULL
+        )
+    `).run();
+}
+
+async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
+    if (!clientIP || clientIP === '-' || clientIP.length > 64) {
+        return;
+    }
+
+    try {
+        const fiveMinutesAgo = getKstDateTimeString(-5);
+        const failStats = await db.prepare(`
+            SELECT COUNT(*) AS fail_count
+            FROM login_logs
+            WHERE ip_address = ?
+              AND login_status = 'FAIL'
+              AND attempt_time >= ?
+        `).bind(clientIP, fiveMinutesAgo).first();
+
+        if (Number(failStats?.fail_count || 0) < 2) {
+            return;
+        }
+
+        await ensureBlockedIpsTable(db);
+
+        const existing = await db.prepare(
+            'SELECT block_id FROM blocked_ips WHERE ip_address = ? LIMIT 1'
+        ).bind(clientIP).first();
+
+        if (!existing) {
+            await db.prepare(`
+                INSERT OR IGNORE INTO blocked_ips (ip_address, user_id, attempt_time, reason, blocked_by, blocked_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            `).bind(
+                clientIP,
+                userId || null,
+                kstTime,
+                '5분 내 로그인 2회 이상 실패로 자동 차단',
+                'SYSTEM_AUTO',
+                kstTime
+            ).run();
+        }
+    } catch (blockErr) {
+        console.error('자동 IP 차단 등록 예외:', blockErr);
+    }
+}
+
+async function insertLoginLog(db, userId, clientIP, userAgent, status, kstTime, options = {}) {
     try {
         await db.prepare(`
             INSERT INTO login_logs (user_id, ip_address, user_agent, login_status, attempt_time)
             VALUES (?, ?, ?, ?, ?)
         `).bind(userId, clientIP, userAgent, status, kstTime).run();
+
+        if (status === 'FAIL' && !options.skipAutoBlock) {
+            await autoBlockIpIfNeeded(db, clientIP, userId, kstTime);
+        }
     } catch (logErr) {
         console.error('로그인 감사 로그 기록 예외:', logErr);
     }
@@ -72,23 +133,21 @@ export async function onRequestPost(context) {
 
         // 0) 차단된 IP 확인
         try {
+            await ensureBlockedIpsTable(db);
             const blockedIp = await db.prepare(
                 "SELECT block_id, ip_address FROM blocked_ips WHERE ip_address = ? LIMIT 1"
             ).bind(clientIP).first();
 
             if (blockedIp) {
-                await insertLoginLog(db, rawIdentifier || '(BLOCKED_IP)', clientIP, userAgent, 'FAIL', kstTime);
+                await insertLoginLog(db, rawIdentifier || '(BLOCKED_IP)', clientIP, userAgent, 'FAIL', kstTime, { skipAutoBlock: true });
                 return jsonResponse({
                     success: false,
                     locked: false,
-                    ipBlocked: true,
-                    error: '차단된 IP 주소입니다. 로그인이 제한되었습니다. 관리자에게 문의하세요.'
-                }, 403);
+                    error: '아이디 또는 비밀번호가 일치하지 않습니다.'
+                }, 401);
             }
         } catch (ipCheckErr) {
-            if (!String(ipCheckErr?.message || '').includes('no such table')) {
-                console.error('IP 차단 조회 예외:', ipCheckErr);
-            }
+            console.error('IP 차단 조회 예외:', ipCheckErr);
         }
 
         const isEmailInput = rawIdentifier.includes('@');

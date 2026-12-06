@@ -2327,12 +2327,8 @@
         }
 
         await loadIpBlocks();
-        setFailLogBlockModalMsg(data.message || `[${ipAddress}] IP가 차단되었습니다.`, true);
-        if (btnConfirm) {
-          btnConfirm.disabled = true;
-          btnConfirm.textContent = '차단됨';
-        }
         showIpBlockMessage(data.message || `[${ipAddress}] IP가 차단 목록에 등록되었습니다.`, true);
+        closeFailLogBlockModal();
       } catch (err) {
         setFailLogBlockModalMsg(err.message || 'IP 차단 처리 중 오류가 발생했습니다.', false);
         if (btnConfirm) {

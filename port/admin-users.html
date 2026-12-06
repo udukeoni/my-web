@@ -340,7 +340,6 @@
           <label class="block font-semibold text-slate-700 mb-1">계정 상태 (로그인 제어)</label>
           <select id="modalStatus" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
             <option value="ACTIVE">정상 (로그인 가능)</option>
-            <option value="LOCKED">잠금 (4회차 실패 잠금)</option>
             <option value="BLOCKED">정지 / 차단 (로그인 불가)</option>
           </select>
         </div>
@@ -768,8 +767,14 @@
 
       const getStatusBadge = (u, mobile = false) => {
         const pad = mobile ? 'px-1.5' : 'px-2';
-        const status = u.status;
-        if (status === 'BLOCKED') return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">정지</span>`;
+        const status = String(u.status || 'ACTIVE').trim().toUpperCase();
+        const tempBadge = Number(u.must_change_password || 0) === 1
+          ? `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">임시비번</span>`
+          : '';
+
+        if (status === 'BLOCKED' || status === 'SUSPENDED' || status === 'BANNED') {
+          return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">정지</span>`;
+        }
         if (status === 'LOCKED' || Number(u.is_locked || 0) === 1) {
           const titleAttr = u.locked_at ? ` title="잠금 시각: ${escapeHtml(u.locked_at)}"` : '';
           return `<span${titleAttr} class="${pad} py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">잠금</span>`;
@@ -777,10 +782,11 @@
         if (status === 'PENDING' || Number(u.email_verified ?? 1) === 0) {
           return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">미인증</span>`;
         }
-        const tempBadge = Number(u.must_change_password || 0) === 1
-          ? `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">임시비번</span>`
-          : '';
-        return tempBadge;
+        if (status === 'ACTIVE' || !status) {
+          const activeBadge = `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">정상</span>`;
+          return tempBadge ? `<span class="inline-flex items-center gap-1">${activeBadge}${tempBadge}</span>` : activeBadge;
+        }
+        return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(status)}</span>`;
       };
 
       const getMessageIconHtml = (u) => {
@@ -1249,7 +1255,8 @@
       if (errBox) errBox.classList.add('hidden');
       if (succBox) succBox.classList.add('hidden');
 
-      isSelfEmailEditModal = !isCurrentUserAdmin || (user.user_id === currentLoginUserId);
+      const isSelfUser = (user.user_id === currentLoginUserId);
+      isSelfEmailEditModal = !isCurrentUserAdmin || isSelfUser;
       originalModalEmail = String(user.email || '').trim().toLowerCase();
 
       if (inputId) inputId.value = user.user_id;
@@ -1258,7 +1265,7 @@
       if (inputPw) inputPw.value = '';
       const targetRole = String(user.role || 'USER').toUpperCase();
       if (selectRole) selectRole.value = (targetRole === 'MNG') ? 'MNG' : 'USER';
-      if (selectStatus) selectStatus.value = ['ACTIVE', 'LOCKED', 'BLOCKED'].includes(user.status) ? user.status : 'ACTIVE';
+      if (selectStatus) selectStatus.value = ['ACTIVE', 'BLOCKED'].includes(user.status) ? user.status : 'ACTIVE';
 
       const pwInputWrap = document.getElementById('modalPasswordInputWrap');
       if (pwInputWrap) pwInputWrap.classList.remove('hidden');
@@ -1278,13 +1285,17 @@
           if (roleGroup) roleGroup.classList.remove('hidden');
           if (selectRole) selectRole.disabled = false;
         }
-        if (statusGroup) statusGroup.classList.remove('hidden');
-        if (user.user_id === 'antmaster84') {
-          if (btnDelete) btnDelete.classList.add('hidden');
+        if (isSelfUser) {
+          if (statusGroup) statusGroup.classList.add('hidden');
           if (selectStatus) selectStatus.disabled = true;
         } else {
+          if (statusGroup) statusGroup.classList.remove('hidden');
+          if (selectStatus) selectStatus.disabled = (user.user_id === 'antmaster84');
+        }
+        if (user.user_id === 'antmaster84') {
+          if (btnDelete) btnDelete.classList.add('hidden');
+        } else {
           if (btnDelete) btnDelete.classList.remove('hidden');
-          if (selectStatus) selectStatus.disabled = false;
         }
       }
 

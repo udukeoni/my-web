@@ -326,7 +326,7 @@ export async function onRequestPut(context) {
             }
         }
 
-        if (isAdmin && status && (status === 'ACTIVE' || status === 'BLOCKED' || status === 'LOCKED')) {
+        if (isAdmin && user_id !== actor.user.user_id && status && (status === 'ACTIVE' || status === 'BLOCKED')) {
             updates.push("status = ?");
             params.push(status);
             if (status === 'ACTIVE') {
@@ -334,10 +334,6 @@ export async function onRequestPut(context) {
                 updates.push("is_locked = 0");
                 updates.push("locked_at = NULL");
                 updates.push("email_verified = 1");
-            } else if (status === 'LOCKED') {
-                updates.push("is_locked = 1");
-                updates.push("locked_at = ?");
-                params.push(getKstDateTimeString());
             }
         }
 

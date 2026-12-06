@@ -5,6 +5,12 @@ import { validateBoardText } from '../_utils/board-filter.js';
 
 const ALLOWED_CATEGORIES = new Set(['건의', '기능개선', '오류신고', '질문']);
 const ALLOWED_STATUSES = new Set(['OPEN', 'IN_PROGRESS', 'ANSWERED', 'CLOSED']);
+const PATCH_TARGET_STATUSES = new Set(['IN_PROGRESS', 'ANSWERED', 'CLOSED']);
+const ROLE_PATCH_ALLOWED_STATUSES = {
+    ADMIN: new Set(['IN_PROGRESS', 'ANSWERED', 'CLOSED']),
+    MNG: new Set(['IN_PROGRESS', 'ANSWERED']),
+    USER: new Set(['IN_PROGRESS'])
+};
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -68,6 +74,42 @@ async function resolveActiveUser(db, session) {
             isManager: normalizedRole === 'MNG'
         }
     };
+}
+
+async function checkSuggestionsAccess(db, actorUser) {
+    if (actorUser.isAdmin) {
+        return { ok: true };
+    }
+
+    let suggestionsEnabled = true;
+    let suggestionsScope = 'USER';
+
+    try {
+        const result = await db.prepare(
+            "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ('suggestions_enabled', 'suggestions_scope')"
+        ).all();
+
+        (result.results || []).forEach(row => {
+            if (row.setting_key === 'suggestions_enabled') {
+                const v = String(row.setting_value ?? '').trim().toLowerCase();
+                if (v === 'false' || v === '0' || v === 'off') suggestionsEnabled = false;
+            } else if (row.setting_key === 'suggestions_scope') {
+                const s = String(row.setting_value ?? '').trim().toUpperCase();
+                if (s === 'MNG' || s === 'USER') suggestionsScope = s;
+            }
+        });
+    } catch (_) {
+        // site_settings 테이블이 아직 없는 초기 상태는 기본값(공개) 유지
+    }
+
+    if (!suggestionsEnabled) {
+        return { ok: false, status: 403, error: '현재 건의 게시판이 비활성화되어 있습니다.' };
+    }
+    if (suggestionsScope === 'MNG' && actorUser.role !== 'MNG') {
+        return { ok: false, status: 403, error: '현재 건의 게시판은 매니저 이상만 이용할 수 있습니다.' };
+    }
+
+    return { ok: true };
 }
 
 async function ensureSuggestionsTables(db) {
@@ -152,6 +194,11 @@ export async function onRequestGet(context) {
         const actor = await resolveActiveUser(db, auth.session);
         if (!actor.ok) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        const access = await checkSuggestionsAccess(db, actor.user);
+        if (!access.ok) {
+            return jsonResponse({ success: false, error: access.error }, access.status);
         }
 
         await ensureSuggestionsTables(db);
@@ -311,6 +358,11 @@ export async function onRequestPost(context) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
         }
 
+        const access = await checkSuggestionsAccess(db, actor.user);
+        if (!access.ok) {
+            return jsonResponse({ success: false, error: access.error }, access.status);
+        }
+
         await ensureSuggestionsTables(db);
         const body = await request.json().catch(() => null);
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -443,7 +495,7 @@ export async function onRequestPost(context) {
     }
 }
 
-// 3. 게시글 상태 변경 (PATCH /api/suggestions - 관리자·매니저 전용)
+// 3. 게시글 상태 변경 (PATCH /api/suggestions - 역할별 상태 변경 권한 차등)
 export async function onRequestPatch(context) {
     const { request, env } = context;
     const auth = verifySession(request);
@@ -458,8 +510,9 @@ export async function onRequestPatch(context) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
         }
 
-        if (!actor.user.isAdmin && !actor.user.isManager) {
-            return jsonResponse({ success: false, error: '관리자 또는 매니저만 상태를 변경할 수 있습니다.' }, 403);
+        const access = await checkSuggestionsAccess(db, actor.user);
+        if (!access.ok) {
+            return jsonResponse({ success: false, error: access.error }, access.status);
         }
 
         await ensureSuggestionsTables(db);
@@ -467,8 +520,13 @@ export async function onRequestPatch(context) {
         const postId = Number(body.post_id);
         const nextStatus = String(body.status || '').trim().toUpperCase();
 
-        if (!Number.isInteger(postId) || postId <= 0 || !ALLOWED_STATUSES.has(nextStatus)) {
+        if (!Number.isInteger(postId) || postId <= 0 || !PATCH_TARGET_STATUSES.has(nextStatus)) {
             return jsonResponse({ success: false, error: '유효하지 않은 게시글 또는 상태 값입니다.' }, 400);
+        }
+
+        const allowedForRole = ROLE_PATCH_ALLOWED_STATUSES[actor.user.role] || ROLE_PATCH_ALLOWED_STATUSES.USER;
+        if (!allowedForRole.has(nextStatus)) {
+            return jsonResponse({ success: false, error: '해당 권한으로는 이 상태로 변경할 수 없습니다.' }, 403);
         }
 
         const existing = await db.prepare('SELECT post_id FROM suggestion_posts WHERE post_id = ?').bind(postId).first();
@@ -505,6 +563,11 @@ export async function onRequestDelete(context) {
         const actor = await resolveActiveUser(db, auth.session);
         if (!actor.ok) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        const access = await checkSuggestionsAccess(db, actor.user);
+        if (!access.ok) {
+            return jsonResponse({ success: false, error: access.error }, access.status);
         }
 
         await ensureSuggestionsTables(db);

@@ -3,8 +3,12 @@
 import { getKstDateTimeString } from '../_utils/mail.js';
 
 const DEFAULT_SETTINGS = {
-    signup_enabled: true
+    signup_enabled: true,
+    suggestions_enabled: true,
+    suggestions_scope: 'USER'
 };
+
+const ALLOWED_SUGGESTIONS_SCOPES = new Set(['MNG', 'USER']);
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -79,6 +83,11 @@ function parseBoolSetting(rawValue, fallback = true) {
     return fallback;
 }
 
+function parseSuggestionsScope(rawValue, fallback = 'USER') {
+    const normalized = String(rawValue || '').trim().toUpperCase();
+    return ALLOWED_SUGGESTIONS_SCOPES.has(normalized) ? normalized : fallback;
+}
+
 async function readAllSettings(db) {
     await ensureSettingsTable(db);
     const result = await db.prepare(
@@ -91,6 +100,10 @@ async function readAllSettings(db) {
     (result.results || []).forEach(row => {
         if (row.setting_key === 'signup_enabled') {
             settings.signup_enabled = parseBoolSetting(row.setting_value, true);
+        } else if (row.setting_key === 'suggestions_enabled') {
+            settings.suggestions_enabled = parseBoolSetting(row.setting_value, true);
+        } else if (row.setting_key === 'suggestions_scope') {
+            settings.suggestions_scope = parseSuggestionsScope(row.setting_value, 'USER');
         }
         meta[row.setting_key] = {
             updated_by: row.updated_by || null,
@@ -133,32 +146,64 @@ export async function onRequestPut(context) {
         }
 
         const body = await request.json().catch(() => ({}));
-        if (typeof body.signup_enabled !== 'boolean') {
+        const updates = [];
+
+        if (body.signup_enabled !== undefined) {
+            if (typeof body.signup_enabled !== 'boolean') {
+                return jsonResponse({
+                    success: false,
+                    error: 'signup_enabled(boolean) 값이 올바르지 않습니다.'
+                }, 400);
+            }
+            updates.push(['signup_enabled', body.signup_enabled ? 'true' : 'false']);
+        }
+
+        if (body.suggestions_enabled !== undefined) {
+            if (typeof body.suggestions_enabled !== 'boolean') {
+                return jsonResponse({
+                    success: false,
+                    error: 'suggestions_enabled(boolean) 값이 올바르지 않습니다.'
+                }, 400);
+            }
+            updates.push(['suggestions_enabled', body.suggestions_enabled ? 'true' : 'false']);
+        }
+
+        if (body.suggestions_scope !== undefined) {
+            const scopeVal = String(body.suggestions_scope || '').trim().toUpperCase();
+            if (!ALLOWED_SUGGESTIONS_SCOPES.has(scopeVal)) {
+                return jsonResponse({
+                    success: false,
+                    error: 'suggestions_scope 값은 MNG 또는 USER만 허용됩니다.'
+                }, 400);
+            }
+            updates.push(['suggestions_scope', scopeVal]);
+        }
+
+        if (updates.length === 0) {
             return jsonResponse({
                 success: false,
-                error: 'signup_enabled(boolean) 값이 필요합니다.'
+                error: '저장할 설정 항목이 없습니다.'
             }, 400);
         }
 
         await ensureSettingsTable(db);
         const kstNow = getKstDateTimeString();
-        const valueStr = body.signup_enabled ? 'true' : 'false';
 
-        await db.prepare(`
-            INSERT INTO site_settings (setting_key, setting_value, updated_by, updated_at)
-            VALUES ('signup_enabled', ?, ?, ?)
-            ON CONFLICT(setting_key) DO UPDATE SET
-                setting_value = excluded.setting_value,
-                updated_by = excluded.updated_by,
-                updated_at = excluded.updated_at
-        `).bind(valueStr, adminCheck.user.user_id, kstNow).run();
+        for (const [key, valueStr] of updates) {
+            await db.prepare(`
+                INSERT INTO site_settings (setting_key, setting_value, updated_by, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(setting_key) DO UPDATE SET
+                    setting_value = excluded.setting_value,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+            `).bind(key, valueStr, adminCheck.user.user_id, kstNow).run();
+        }
 
         const { settings, meta } = await readAllSettings(db);
         return jsonResponse({
             success: true,
-            message: body.signup_enabled
-                ? '홈페이지 회원가입 메뉴가 정상화(표시)되었습니다.'
-                : '홈페이지 회원가입 메뉴가 중지(숨김)되었습니다.',
+            message: '권한설정이 저장되었습니다.',
             settings,
             meta
         });

@@ -14,7 +14,7 @@
 </head>
 <body class="p-3 sm:p-6 text-slate-800">
 
-  <main class="max-w-6xl mx-auto space-y-4">
+  <main class="w-full max-w-7xl mx-auto space-y-4">
     
     <!-- 0. 상단 네비게이션 헤더 바 (모바일: 아이콘 전용 / PC: 아이콘+텍스트) -->
     <header class="bg-white px-3 sm:px-6 py-2.5 sm:py-3 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between gap-2 select-none">
@@ -63,7 +63,7 @@
     <div class="flex flex-col md:flex-row items-start gap-4">
 
       <!-- 좌측 메뉴바 -->
-      <aside aria-label="사용자 관리 메뉴" class="w-full md:w-56 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
+      <aside aria-label="사용자 관리 메뉴" class="w-full md:w-48 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
         <nav class="flex flex-wrap md:flex-col gap-1" role="tablist" aria-orientation="vertical">
           <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
                   onclick="switchAdminSection('logs')"
@@ -281,7 +281,6 @@
         <div class="flex items-center gap-2 flex-wrap">
           <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">건의 게시판</h2>
-          <span class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">닉네임만 공개 · 순수 텍스트 전용</span>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
@@ -315,10 +314,25 @@
       </div>
 
       <!-- 목록 뷰 -->
-      <div id="suggestionListView" class="divide-y divide-slate-100">
+      <div id="suggestionListView">
         <div id="suggestionListNotice" class="hidden px-4 py-2.5 text-xs font-medium" role="status" aria-live="polite"></div>
-        <div id="suggestionPostList" class="divide-y divide-slate-100">
-          <div class="py-10 text-center text-slate-400 text-xs">건의 게시판 글을 불러오는 중입니다...</div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-16">번호</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-24">말머리</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">제목</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-32">글쓴이</th>
+                <th class="py-2.5 px-3 text-center whitespace-nowrap w-36">작성일</th>
+              </tr>
+            </thead>
+            <tbody id="suggestionPostList" class="divide-y divide-slate-100">
+              <tr>
+                <td colspan="5" class="py-10 text-center text-slate-400 text-xs">건의 게시판 글을 불러오는 중입니다...</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div id="suggestionPaginationBar" class="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
           <span id="suggestionTotalText" class="font-medium">총 0건</span>
@@ -336,7 +350,7 @@
         </div>
       </div>
 
-      <!-- 글쓰기 뷰 (순수 텍스트만 입력, 파일 업로드 없음) -->
+      <!-- 글쓰기 뷰 -->
       <div id="suggestionWriteView" class="hidden p-4 sm:p-5 space-y-4">
         <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <h3 id="suggestionWriteHeading" class="text-sm sm:text-base font-bold text-slate-800">새 건의 글 작성</h3>
@@ -344,10 +358,6 @@
                   class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition cursor-pointer">
             목록으로
           </button>
-        </div>
-
-        <div class="rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-[11px] sm:text-xs text-amber-800 leading-relaxed">
-          보안 안내: 파일·이미지 업로드는 지원하지 않으며 <strong>순수 텍스트</strong>만 등록할 수 있습니다. HTML 태그(&lt;, &gt;), 외부 실행 링크 및 광고·성인·욕설 문구는 자동 차단되며, 작성자는 <strong>닉네임만</strong> 공개됩니다.
         </div>
 
         <form id="suggestionPostForm" action="/api/suggestions" method="POST" aria-labelledby="suggestionWriteHeading" class="space-y-4">
@@ -365,20 +375,16 @@
             <div class="sm:col-span-3 flex flex-col gap-1">
               <label for="suggestionTitleInput" class="text-xs font-semibold text-slate-700">제목 <span class="text-red-500" aria-hidden="true">*</span></label>
               <input type="text" id="suggestionTitleInput" name="title" maxlength="100" required
-                     aria-describedby="suggestionTitleHelp"
-                     placeholder="제목을 입력해 주세요 (2~100자)"
+                     placeholder="제목을 입력해 주세요"
                      class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <span id="suggestionTitleHelp" class="text-[11px] text-slate-400">2~100자 순수 텍스트</span>
             </div>
           </div>
 
           <div class="flex flex-col gap-1">
             <label for="suggestionContentInput" class="text-xs font-semibold text-slate-700">본문 <span class="text-red-500" aria-hidden="true">*</span></label>
             <textarea id="suggestionContentInput" name="content" rows="7" maxlength="2000" required
-                      aria-describedby="suggestionContentHelp"
-                      placeholder="건의 사항이나 문의 내용을 자유롭게 작성해 주세요."
+                      placeholder="내용을 입력해 주세요."
                       class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
-            <span id="suggestionContentHelp" class="text-[11px] text-slate-400">2~2,000자 순수 텍스트 (관리자·매니저·일반 유저 모두 댓글로 답변 가능)</span>
           </div>
 
           <div id="suggestionWriteError" role="alert" aria-live="polite" class="hidden rounded-lg px-3 py-2 text-xs font-medium bg-red-50 text-red-600 border border-red-200"></div>
@@ -410,7 +416,7 @@
               <label for="suggestionStatusSelect" class="text-[11px] font-semibold text-slate-500">상태</label>
               <select id="suggestionStatusSelect" onchange="updateSuggestionStatus(this.value)"
                       class="border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <option value="OPEN">접수</option>
+                <option value="" disabled hidden>상태 변경</option>
                 <option value="IN_PROGRESS">검토중</option>
                 <option value="ANSWERED">답변완료</option>
                 <option value="CLOSED">종료</option>
@@ -444,7 +450,6 @@
             <h4 id="suggestionCommentHeading" class="text-xs sm:text-sm font-bold text-slate-800">
               댓글 <span id="suggestionCommentCount" class="text-blue-600">0</span>
             </h4>
-            <span class="text-[11px] text-slate-400">관리자·매니저·일반 유저 모두 답변 작성 가능</span>
           </div>
 
           <div id="suggestionCommentsList" class="space-y-2.5"></div>
@@ -453,7 +458,7 @@
             <div class="flex flex-col gap-1">
               <label for="suggestionCommentInput" class="text-xs font-semibold text-slate-700">댓글 작성 <span class="text-red-500" aria-hidden="true">*</span></label>
               <textarea id="suggestionCommentInput" name="content" rows="3" maxlength="1000" required
-                        placeholder="도움이 되는 답변이나 추가 의견을 남겨 주세요. (순수 텍스트 전용)"
+                        placeholder="댓글을 입력해 주세요."
                         class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
             </div>
             <div id="suggestionCommentError" role="alert" aria-live="polite" class="hidden rounded-lg px-3 py-2 text-xs font-medium bg-red-50 text-red-600 border border-red-200"></div>
@@ -507,6 +512,46 @@
               <button type="button" id="btnPermSignupStop" onclick="setDraftSignupEnabled(false)"
                       class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
                 중지
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 건의 게시판 메뉴 노출 및 공개 범위 제어 -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs sm:text-sm font-bold text-slate-800">건의 게시판 공개 범위</span>
+              <span id="permSuggestionsStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                일반 유저까지 공개 (ADMIN/MNG/USER)
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              건의 게시판 메뉴 노출 및 접근 권한을 제어합니다. <strong class="text-slate-700">관리자(ADMIN)</strong>는 설정과 무관하게 항상 접근할 수 있습니다.
+            </p>
+            <p id="permSuggestionsUpdatedMeta" class="text-[11px] text-slate-400 hidden"></p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="group" aria-label="건의 게시판 활성화">
+              <button type="button" id="btnPermSuggestionsEnabled" onclick="setDraftSuggestionsEnabled(true)"
+                      class="px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer">
+                활성화
+              </button>
+              <button type="button" id="btnPermSuggestionsDisabled" onclick="setDraftSuggestionsEnabled(false)"
+                      class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+                숨김
+              </button>
+            </div>
+
+            <div id="permSuggestionsScopeGroup" class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="group" aria-label="건의 게시판 공개 범위">
+              <button type="button" id="btnPermSuggestionsScopeMng" onclick="setDraftSuggestionsScope('MNG')"
+                      class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+                매니저까지
+              </button>
+              <button type="button" id="btnPermSuggestionsScopeUser" onclick="setDraftSuggestionsScope('USER')"
+                      class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer">
+                일반 유저까지
               </button>
             </div>
           </div>
@@ -900,6 +945,13 @@
     let activeAdminTab = 'logs';
     let activeLoginSubTab = 'logs';
     let draftSignupEnabled = true;
+    let draftSuggestionsEnabled = true;
+    let draftSuggestionsScope = 'USER';
+    let sitePermissions = {
+      signup_enabled: true,
+      suggestions_enabled: true,
+      suggestions_scope: 'USER'
+    };
 
     const ADMIN_TABS = {
       logs: { sectionId: 'sectionLoginLogs', btnId: 'menuBtnLogs', adminOnly: true },
@@ -907,6 +959,15 @@
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
     };
+
+    function canCurrentUserAccessSuggestions() {
+      if (isCurrentUserAdmin) return true;
+      if (!sitePermissions.suggestions_enabled) return false;
+      if (sitePermissions.suggestions_scope === 'MNG') {
+        return currentLoginUserRole === 'MNG';
+      }
+      return true;
+    }
 
     function switchLoginManageSubTab(subTab) {
       activeLoginSubTab = (subTab === 'ipBlocks') ? 'ipBlocks' : 'logs';
@@ -919,7 +980,14 @@
         tab = 'logs';
       }
 
-      const targetTab = (ADMIN_TABS[tab] && (isCurrentUserAdmin || !ADMIN_TABS[tab].adminOnly))
+      const canAccessSuggestions = canCurrentUserAccessSuggestions();
+      const canAccessTab = Boolean(
+        ADMIN_TABS[tab]
+        && (isCurrentUserAdmin || !ADMIN_TABS[tab].adminOnly)
+        && (tab !== 'suggestions' || canAccessSuggestions)
+      );
+
+      const targetTab = canAccessTab
         ? tab
         : (isCurrentUserAdmin ? 'logs' : 'users');
       activeAdminTab = targetTab;
@@ -931,7 +999,7 @@
         const section = document.getElementById(cfg.sectionId);
         const btn = document.getElementById(cfg.btnId);
         const isActive = key === activeAdminTab;
-        const isHiddenForRole = cfg.adminOnly && !isCurrentUserAdmin;
+        const isHiddenForRole = (cfg.adminOnly && !isCurrentUserAdmin) || (key === 'suggestions' && !canAccessSuggestions);
 
         if (section && key !== 'logs') {
           section.classList.toggle('hidden', !isActive || isHiddenForRole);
@@ -1060,6 +1128,64 @@
       }
     }
 
+    function renderSuggestionsPermissionUI() {
+      const btnEnabled = document.getElementById('btnPermSuggestionsEnabled');
+      const btnDisabled = document.getElementById('btnPermSuggestionsDisabled');
+      const scopeGroup = document.getElementById('permSuggestionsScopeGroup');
+      const btnScopeMng = document.getElementById('btnPermSuggestionsScopeMng');
+      const btnScopeUser = document.getElementById('btnPermSuggestionsScopeUser');
+      const badge = document.getElementById('permSuggestionsStatusBadge');
+
+      if (btnEnabled && btnDisabled) {
+        if (draftSuggestionsEnabled) {
+          btnEnabled.className = 'px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer';
+          btnDisabled.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        } else {
+          btnEnabled.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+          btnDisabled.className = 'px-3 py-1.5 rounded-lg bg-white text-red-600 shadow-sm transition cursor-pointer';
+        }
+      }
+
+      if (btnScopeMng && btnScopeUser) {
+        if (draftSuggestionsScope === 'MNG') {
+          btnScopeMng.className = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer';
+          btnScopeUser.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        } else {
+          btnScopeMng.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+          btnScopeUser.className = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer';
+        }
+        btnScopeMng.disabled = !draftSuggestionsEnabled;
+        btnScopeUser.disabled = !draftSuggestionsEnabled;
+      }
+
+      if (scopeGroup) {
+        scopeGroup.classList.toggle('opacity-50', !draftSuggestionsEnabled);
+      }
+
+      if (badge) {
+        if (!draftSuggestionsEnabled) {
+          badge.textContent = '숨김 (ADMIN 전용)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200';
+        } else if (draftSuggestionsScope === 'MNG') {
+          badge.textContent = '매니저까지 공개 (ADMIN/MNG)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200';
+        } else {
+          badge.textContent = '일반 유저까지 공개 (ADMIN/MNG/USER)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        }
+      }
+    }
+
+    function setDraftSuggestionsEnabled(enabled) {
+      draftSuggestionsEnabled = Boolean(enabled);
+      renderSuggestionsPermissionUI();
+    }
+
+    function setDraftSuggestionsScope(scope) {
+      draftSuggestionsScope = String(scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
+      renderSuggestionsPermissionUI();
+    }
+
     function showPermissionSaveMessage(text, isSuccess) {
       const msgBox = document.getElementById('permSaveMessage');
       if (!msgBox) return;
@@ -1077,15 +1203,45 @@
 
     function updatePermissionMeta(meta) {
       const metaEl = document.getElementById('permSignupUpdatedMeta');
-      if (!metaEl) return;
-      const signupMeta = meta && meta.signup_enabled;
-      if (signupMeta && signupMeta.updated_at) {
-        const who = signupMeta.updated_by ? `${signupMeta.updated_by} · ` : '';
-        metaEl.textContent = `최근 변경: ${who}${signupMeta.updated_at} KST`;
-        metaEl.classList.remove('hidden');
-      } else {
-        metaEl.classList.add('hidden');
+      if (metaEl) {
+        const signupMeta = meta && meta.signup_enabled;
+        if (signupMeta && signupMeta.updated_at) {
+          const who = signupMeta.updated_by ? `${signupMeta.updated_by} · ` : '';
+          metaEl.textContent = `최근 변경: ${who}${signupMeta.updated_at} KST`;
+          metaEl.classList.remove('hidden');
+        } else {
+          metaEl.classList.add('hidden');
+        }
       }
+
+      const sugMetaEl = document.getElementById('permSuggestionsUpdatedMeta');
+      if (sugMetaEl) {
+        const sugMeta = (meta && (meta.suggestions_scope || meta.suggestions_enabled)) || null;
+        if (sugMeta && sugMeta.updated_at) {
+          const who = sugMeta.updated_by ? `${sugMeta.updated_by} · ` : '';
+          sugMetaEl.textContent = `최근 변경: ${who}${sugMeta.updated_at} KST`;
+          sugMetaEl.classList.remove('hidden');
+        } else {
+          sugMetaEl.classList.add('hidden');
+        }
+      }
+    }
+
+    function applySitePermissions(settings, meta) {
+      const signupEnabled = settings ? settings.signup_enabled !== false : true;
+      const suggestionsEnabled = settings ? settings.suggestions_enabled !== false : true;
+      const suggestionsScope = settings && String(settings.suggestions_scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
+
+      sitePermissions = {
+        signup_enabled: signupEnabled,
+        suggestions_enabled: suggestionsEnabled,
+        suggestions_scope: suggestionsScope
+      };
+
+      setDraftSignupEnabled(signupEnabled);
+      setDraftSuggestionsEnabled(suggestionsEnabled);
+      setDraftSuggestionsScope(suggestionsScope);
+      updatePermissionMeta(meta);
     }
 
     async function loadPermissionSettings() {
@@ -1093,12 +1249,9 @@
         const res = await fetch(`/api/site-settings?t=${Date.now()}`);
         const data = await res.json();
         if (!res.ok || !data.success) return;
-
-        const enabled = data.settings ? data.settings.signup_enabled !== false : true;
-        setDraftSignupEnabled(enabled);
-        updatePermissionMeta(data.meta);
+        applySitePermissions(data.settings, data.meta);
       } catch (_) {
-        setDraftSignupEnabled(true);
+        applySitePermissions(null, null);
       }
     }
 
@@ -1114,16 +1267,19 @@
         const res = await fetch('/api/site-settings', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ signup_enabled: draftSignupEnabled })
+          body: JSON.stringify({
+            signup_enabled: draftSignupEnabled,
+            suggestions_enabled: draftSuggestionsEnabled,
+            suggestions_scope: draftSuggestionsScope
+          })
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(data.error || '권한설정 저장에 실패했습니다.');
         }
 
-        const enabled = data.settings ? data.settings.signup_enabled !== false : draftSignupEnabled;
-        setDraftSignupEnabled(enabled);
-        updatePermissionMeta(data.meta);
+        applySitePermissions(data.settings, data.meta);
+        switchAdminSection(activeAdminTab);
         showPermissionSaveMessage(data.message || '권한설정이 저장되었습니다.', true);
       } catch (err) {
         showPermissionSaveMessage(err.message || '권한설정 저장 중 오류가 발생했습니다.', false);
@@ -1157,6 +1313,7 @@
         currentLoginUserId = String(data.currentUser || '');
         const currentUserRole = data.role || data.userRole || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].role : '');
         currentLoginUserRole = String(currentUserRole || (isCurrentUserAdmin ? 'ADMIN' : 'USER')).toUpperCase();
+        await loadPermissionSettings();
         applyRoleUI(isCurrentUserAdmin, currentUserRole);
 
         cachedUsersList = data.users || [];
@@ -1164,7 +1321,6 @@
         
         applyUserSearch();
         if (isCurrentUserAdmin) {
-          loadPermissionSettings();
           loadIpBlocks();
           if (hasExecutedLogSearch) {
             applyLogSearch();
@@ -2739,15 +2895,28 @@
       box.classList.remove('hidden');
     }
 
+    function getAllowedSuggestionStatusesForRole() {
+      if (isCurrentUserAdmin || currentLoginUserRole === 'ADMIN') {
+        return ['IN_PROGRESS', 'ANSWERED', 'CLOSED'];
+      }
+      if (currentLoginUserRole === 'MNG') {
+        return ['IN_PROGRESS', 'ANSWERED'];
+      }
+      return ['IN_PROGRESS'];
+    }
+
     async function loadSuggestions() {
       switchSuggestionSubView('list');
       const listEl = document.getElementById('suggestionPostList');
       if (listEl) {
         listEl.textContent = '';
-        const loadingDiv = document.createElement('div');
-        loadingDiv.className = 'py-10 text-center text-slate-400 text-xs';
-        loadingDiv.textContent = '건의 게시판 글을 불러오는 중입니다...';
-        listEl.appendChild(loadingDiv);
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'py-10 text-center text-slate-400 text-xs';
+        td.textContent = '건의 게시판 글을 불러오는 중입니다...';
+        tr.appendChild(td);
+        listEl.appendChild(tr);
       }
 
       const category = document.getElementById('suggestionCategoryFilter')?.value || '';
@@ -2786,10 +2955,13 @@
       } catch (err) {
         if (listEl) {
           listEl.textContent = '';
-          const errDiv = document.createElement('div');
-          errDiv.className = 'py-10 text-center text-red-500 text-xs';
-          errDiv.textContent = err.message || '목록을 불러오지 못했습니다.';
-          listEl.appendChild(errDiv);
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 5;
+          td.className = 'py-10 text-center text-red-500 text-xs';
+          td.textContent = err.message || '목록을 불러오지 못했습니다.';
+          tr.appendChild(td);
+          listEl.appendChild(tr);
         }
       }
     }
@@ -2800,51 +2972,66 @@
       listEl.textContent = '';
 
       if (!posts.length) {
-        const emptyDiv = document.createElement('div');
-        emptyDiv.className = 'py-12 text-center text-slate-400 text-xs';
-        emptyDiv.textContent = '등록된 건의 글이 없습니다. 첫 번째 글을 작성해 보세요.';
-        listEl.appendChild(emptyDiv);
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'py-12 text-center text-slate-400 text-xs';
+        td.textContent = '등록된 건의 글이 없습니다.';
+        tr.appendChild(td);
+        listEl.appendChild(tr);
         return;
       }
 
       posts.forEach((post) => {
-        const rowBtn = document.createElement('button');
-        rowBtn.type = 'button';
-        rowBtn.className = 'w-full text-left px-4 py-3.5 hover:bg-slate-50/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer';
-        rowBtn.addEventListener('click', () => openSuggestionDetail(post.post_id));
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50/80 transition cursor-pointer';
+        tr.addEventListener('click', () => openSuggestionDetail(post.post_id));
 
-        const leftWrap = document.createElement('div');
-        leftWrap.className = 'min-w-0 flex-1 space-y-1';
+        // 1. 번호
+        const tdNo = document.createElement('td');
+        tdNo.className = 'py-2.5 px-3 text-center text-slate-500 font-medium whitespace-nowrap';
+        tdNo.textContent = String(post.post_id ?? '');
 
-        const topLine = document.createElement('div');
-        topLine.className = 'flex items-center gap-1.5 flex-wrap';
-
+        // 2. 말머리
+        const tdCat = document.createElement('td');
+        tdCat.className = 'py-2.5 px-3 text-center whitespace-nowrap';
         const catBadge = document.createElement('span');
-        catBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0';
+        catBadge.className = 'text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700';
         catBadge.textContent = post.category || '건의';
+        tdCat.appendChild(catBadge);
+
+        // 3. 제목 (상태 배지 + 제목 + 댓글수)
+        const tdTitle = document.createElement('td');
+        tdTitle.className = 'py-2.5 px-3 min-w-[260px]';
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'flex items-center gap-1.5 min-w-0';
 
         const statusInfo = getSuggestionStatusBadgeInfo(post.status);
         const statusBadge = document.createElement('span');
         statusBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${statusInfo.cls}`;
         statusBadge.textContent = statusInfo.label;
 
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'text-xs sm:text-sm font-bold text-slate-800 truncate';
-        titleSpan.textContent = post.title || '';
+        const titleBtn = document.createElement('button');
+        titleBtn.type = 'button';
+        titleBtn.className = 'text-left text-xs sm:text-sm font-semibold text-slate-800 hover:text-blue-600 truncate cursor-pointer';
+        titleBtn.textContent = post.title || '';
 
-        topLine.appendChild(catBadge);
-        topLine.appendChild(statusBadge);
-        topLine.appendChild(titleSpan);
+        titleWrap.appendChild(statusBadge);
+        titleWrap.appendChild(titleBtn);
 
         if (Number(post.comment_count || 0) > 0) {
           const cntBadge = document.createElement('span');
           cntBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-600 shrink-0';
-          cntBadge.textContent = `댓글 ${post.comment_count}`;
-          topLine.appendChild(cntBadge);
+          cntBadge.textContent = `[${post.comment_count}]`;
+          titleWrap.appendChild(cntBadge);
         }
+        tdTitle.appendChild(titleWrap);
 
-        const metaLine = document.createElement('div');
-        metaLine.className = 'flex items-center gap-1.5 text-[11px] text-slate-500 flex-wrap';
+        // 4. 글쓴이
+        const tdAuthor = document.createElement('td');
+        tdAuthor.className = 'py-2.5 px-3 text-center whitespace-nowrap';
+        const authorWrap = document.createElement('div');
+        authorWrap.className = 'inline-flex items-center justify-center gap-1';
 
         const nickSpan = document.createElement('span');
         nickSpan.className = 'font-medium text-slate-700';
@@ -2855,22 +3042,21 @@
         roleBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full ${roleInfo.cls}`;
         roleBadge.textContent = roleInfo.label;
 
-        const dotSpan = document.createElement('span');
-        dotSpan.textContent = '·';
+        authorWrap.appendChild(nickSpan);
+        authorWrap.appendChild(roleBadge);
+        tdAuthor.appendChild(authorWrap);
 
-        const dateSpan = document.createElement('span');
-        dateSpan.className = 'text-slate-400';
-        dateSpan.textContent = post.created_at || '';
+        // 5. 작성일
+        const tdDate = document.createElement('td');
+        tdDate.className = 'py-2.5 px-3 text-center text-slate-400 whitespace-nowrap';
+        tdDate.textContent = post.created_at || '';
 
-        metaLine.appendChild(nickSpan);
-        metaLine.appendChild(roleBadge);
-        metaLine.appendChild(dotSpan);
-        metaLine.appendChild(dateSpan);
-
-        leftWrap.appendChild(topLine);
-        leftWrap.appendChild(metaLine);
-        rowBtn.appendChild(leftWrap);
-        listEl.appendChild(rowBtn);
+        tr.appendChild(tdNo);
+        tr.appendChild(tdCat);
+        tr.appendChild(tdTitle);
+        tr.appendChild(tdAuthor);
+        tr.appendChild(tdDate);
+        listEl.appendChild(tr);
       });
     }
 
@@ -3018,12 +3204,21 @@
         if (dateEl) dateEl.textContent = post.created_at || '';
         if (contentEl) contentEl.textContent = post.content || '';
 
-        const canManageStatus = isCurrentUserAdmin || currentLoginUserRole === 'MNG';
+        const allowedStatuses = getAllowedSuggestionStatusesForRole();
+        const canManageStatus = allowedStatuses.length > 0;
         if (statusCtrl) {
           statusCtrl.classList.toggle('hidden', !canManageStatus);
           statusCtrl.classList.toggle('flex', canManageStatus);
         }
-        if (statusSelect) statusSelect.value = post.status || 'OPEN';
+        if (statusSelect) {
+          Array.from(statusSelect.options).forEach((opt) => {
+            if (!opt.value) return;
+            const isAllowedOpt = allowedStatuses.includes(opt.value);
+            opt.disabled = !isAllowedOpt;
+            opt.hidden = !isAllowedOpt;
+          });
+          statusSelect.value = allowedStatuses.includes(post.status) ? post.status : '';
+        }
         if (btnDelPost) btnDelPost.classList.toggle('hidden', !(post.is_mine || isCurrentUserAdmin));
 
         renderSuggestionComments(comments);
@@ -3157,7 +3352,12 @@
     }
 
     async function updateSuggestionStatus(nextStatus) {
-      if (!activeSuggestionPostId) return;
+      if (!activeSuggestionPostId || !nextStatus) return;
+      const allowedStatuses = getAllowedSuggestionStatusesForRole();
+      if (!allowedStatuses.includes(nextStatus)) {
+        alert('해당 권한으로는 이 상태로 변경할 수 없습니다.');
+        return;
+      }
       try {
         const res = await fetch('/api/suggestions', {
           method: 'PATCH',

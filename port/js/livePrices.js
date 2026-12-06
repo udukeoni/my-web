@@ -104,11 +104,7 @@ const LivePrice = (() => {
 
         el.className = `inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap select-none cursor-pointer ${textColor}`;
         el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dot}"></span><span>${text}</span>`;
-
-        const syncTime = lastUpdatedKst
-            || (typeof localStorage !== 'undefined' ? localStorage.getItem('PORTFOLIO_LAST_SYNC') : null)
-            || '-';
-        el.title = `시세 기준: ${syncTime}`;
+        el.removeAttribute('title');
     }
 
     // ---------- 스케줄링 ----------

@@ -1,5 +1,5 @@
 // functions/api/portfolio.js
-import { DEFAULT_FALLBACK_USD_KRW, ensurePriceCacheTable, getUsdKrwRate } from '../_utils/quotes.js';
+import { DEFAULT_FALLBACK_USD_KRW, FX_TICKER, ensurePriceCacheTable, getUsdKrwRate, kstDateTimeString } from '../_utils/quotes.js';
 import {
     normalizeAccountType,
     roundCurrency,
@@ -418,15 +418,23 @@ export async function onRequestGet(context) {
             console.error("차트 데이터 조회 에러:", chartErr.message);
         }
 
-        // 9. 동기화 서버 시각 추출
+        // 9. 동기화 서버 시각 추출 (스냅샷 조회 시각이 아닌 실제 시세 캐시(price_cache) 기준)
         let serverSyncTime = null;
         try {
-            const snapshotTimeRes = await db.prepare(
-                "SELECT updated_at FROM daily_snapshots WHERE updated_at IS NOT NULL ORDER BY snapshot_date DESC, updated_at DESC LIMIT 1"
-            ).first();
-            
-            if (snapshotTimeRes && snapshotTimeRes.updated_at) {
-                serverSyncTime = snapshotTimeRes.updated_at;
+            let latestFetchedAt = holdings.reduce(
+                (max, h) => Math.max(max, Number(h.price_fetched_at) || 0),
+                0
+            );
+            if (!latestFetchedAt) {
+                const pcTimeRes = await db.prepare(
+                    "SELECT MAX(fetched_at) AS latest_fetched_at FROM price_cache WHERE ticker != ?"
+                ).bind(FX_TICKER).first();
+                if (pcTimeRes && Number(pcTimeRes.latest_fetched_at) > 0) {
+                    latestFetchedAt = Number(pcTimeRes.latest_fetched_at);
+                }
+            }
+            if (latestFetchedAt > 0) {
+                serverSyncTime = kstDateTimeString(new Date(latestFetchedAt));
             }
         } catch (_) {}
 

@@ -41,7 +41,11 @@ function getStoredDailyRates() {
 }
 
 function formatKstDateTime(isoString) {
+    if (typeof isoString === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(isoString.trim())) {
+        return isoString.trim();
+    }
     const d = isoString ? new Date(isoString) : new Date();
+    if (Number.isNaN(d.getTime())) return '';
     const pad = (n) => String(n).padStart(2, '0');
     
     const year = d.getFullYear();
@@ -54,12 +58,22 @@ function formatKstDateTime(isoString) {
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 }
 
-function updateSyncTooltipDisplay(serverTime) {
+function updateSyncTooltipDisplay(serverTime, userId) {
     const timeEl = document.getElementById('syncTooltipTime');
     if (!timeEl) return;
+    if (userId) {
+        const prevUser = localStorage.getItem('PORTFOLIO_LAST_SYNC_USER');
+        if (prevUser && prevUser !== userId) {
+            localStorage.removeItem('PORTFOLIO_LAST_SYNC');
+        }
+        localStorage.setItem('PORTFOLIO_LAST_SYNC_USER', userId);
+    }
     if (serverTime) {
         timeEl.textContent = serverTime;
         localStorage.setItem('PORTFOLIO_LAST_SYNC', serverTime);
+    } else if (serverTime === null) {
+        localStorage.removeItem('PORTFOLIO_LAST_SYNC');
+        timeEl.textContent = '확인 중...';
     } else {
         timeEl.textContent = localStorage.getItem('PORTFOLIO_LAST_SYNC') || '확인 중...';
     }
@@ -585,11 +599,9 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
         }
 
         if (!hasInitialPriceLoad) {
-            if (data.lastSyncTime) {
-                updateSyncTooltipDisplay(formatKstDateTime(data.lastSyncTime));
-            } else if (data.summary && data.summary.lastUpdated) {
-                updateSyncTooltipDisplay(formatKstDateTime(data.summary.lastUpdated));
-            }
+            const rawSyncTime = data.lastSyncTime || (data.summary && data.summary.lastUpdated) || null;
+            const formattedSyncTime = rawSyncTime ? formatKstDateTime(rawSyncTime) : null;
+            updateSyncTooltipDisplay(formattedSyncTime || null, data.currentUser);
         }
 
         populateAccountOptions(cachedAccounts);

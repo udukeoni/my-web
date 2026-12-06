@@ -197,9 +197,7 @@
     <!-- 하단 정책 안내 푸터 -->
     <footer class="pt-3 pb-2 border-t border-slate-200/70 flex items-center justify-end gap-2 text-[11px] text-slate-400">
       <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
-        <a href="policy.html" class="hover:text-blue-600 transition">이용약관 · 개인정보 · 면책</a>
-        <span class="text-slate-300">|</span>
-        <a href="policy.html#quote-disclaimer" class="hover:text-blue-600 transition">시세 면책</a>
+        <a href="policy.html" class="hover:text-blue-600 transition">이용약관</a>
       </div>
     </footer>
 
@@ -516,6 +514,11 @@
         btn.disabled = true;
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
       }
+
+      try {
+        localStorage.removeItem('PORTFOLIO_LAST_SYNC');
+        localStorage.removeItem('PORTFOLIO_LAST_SYNC_USER');
+      } catch (_) {}
 
       try {
         await fetch('/api/auth', { method: 'DELETE' });

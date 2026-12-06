@@ -137,28 +137,28 @@
         </div>
       </div>
 
-      <!-- 로그인 기록 테이블 (기본: 시각/사용자 ID/접속 상태, 토글 시 우측으로 접속 IP/디바이스·브라우저 가로 확장) -->
+      <!-- 로그인 기록 테이블 (PC: 5열 상시 표시, 모바일: 접속 상태 클릭 시 우측으로 접속 IP/디바이스·브라우저 가로 확장) -->
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
             <tr>
               <th class="py-2.5 px-3 sm:px-4 w-36 whitespace-nowrap">시각</th>
               <th class="py-2.5 px-3 w-28 whitespace-nowrap">사용자 ID</th>
-              <th onclick="toggleLogColumns()" class="py-2.5 px-3 text-center w-20 whitespace-nowrap cursor-pointer select-none">
+              <th onclick="toggleLogColumns(event)" class="py-2.5 px-3 text-center w-20 whitespace-nowrap cursor-pointer md:cursor-default select-none">
                 <button type="button" id="thToggleLogColumnsBtn"
                         aria-expanded="false"
                         title="클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기"
-                        class="inline-flex items-center justify-center hover:text-slate-800 transition cursor-pointer focus:outline-none">
+                        class="inline-flex items-center justify-center hover:text-slate-800 md:hover:text-slate-500 transition cursor-pointer md:cursor-default focus:outline-none">
                   <span>접속 상태</span>
                 </button>
               </th>
-              <th id="thLogIpCol" class="hidden py-2.5 px-3 font-mono w-32 whitespace-nowrap">접속 IP</th>
-              <th id="thLogUaCol" class="hidden py-2.5 px-4 text-slate-400 whitespace-nowrap">디바이스 / 브라우저</th>
+              <th id="thLogIpCol" class="hidden md:table-cell py-2.5 px-3 font-mono w-32 whitespace-nowrap">접속 IP</th>
+              <th id="thLogUaCol" class="hidden md:table-cell py-2.5 px-4 text-slate-400 whitespace-nowrap">디바이스 / 브라우저</th>
             </tr>
           </thead>
           <tbody id="logTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="3" class="py-8 text-center text-slate-400">검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)</td>
+              <td colspan="5" class="py-8 text-center text-slate-400">검색 항목을 선택하고 검색어를 입력한 뒤 <b>검색</b> 버튼을 누르거나 <b>Enter</b> 키를 입력해 로그인 기록을 조회하세요. (검색어 필수)</td>
             </tr>
           </tbody>
         </table>
@@ -564,7 +564,7 @@
           <div class="w-6 h-6 rounded-lg bg-rose-50 flex items-center justify-center text-rose-600 text-xs">
             <i class="fa-solid fa-ban"></i>
           </div>
-          <h3 id="failLogBlockModalTitle" class="font-bold text-slate-800 text-sm">로그인 실패 기록 확인</h3>
+          <h3 id="failLogBlockModalTitle" class="font-bold text-slate-800 text-sm">로그인 기록 확인</h3>
         </div>
         <button type="button" onclick="closeFailLogBlockModal()" class="text-slate-400 hover:text-slate-600 text-sm p-1 transition cursor-pointer" aria-label="닫기">
           <i class="fa-solid fa-xmark"></i>
@@ -1235,14 +1235,25 @@
       renderPaginatedLogs();
     }
 
-    function toggleLogColumns() {
+    function toggleLogColumns(e) {
+      if (window.matchMedia('(min-width: 768px)').matches) return;
+      if (e && typeof e.stopPropagation === 'function') {
+        e.stopPropagation();
+      }
+
       isLogColumnsExpanded = !isLogColumnsExpanded;
       const thIp = document.getElementById('thLogIpCol');
       const thUa = document.getElementById('thLogUaCol');
       const thBtn = document.getElementById('thToggleLogColumnsBtn');
 
-      if (thIp) thIp.classList.toggle('hidden', !isLogColumnsExpanded);
-      if (thUa) thUa.classList.toggle('hidden', !isLogColumnsExpanded);
+      if (thIp) {
+        thIp.classList.toggle('hidden', !isLogColumnsExpanded);
+        thIp.classList.toggle('md:table-cell', !isLogColumnsExpanded);
+      }
+      if (thUa) {
+        thUa.classList.toggle('hidden', !isLogColumnsExpanded);
+        thUa.classList.toggle('md:table-cell', !isLogColumnsExpanded);
+      }
       if (thBtn) {
         thBtn.setAttribute('aria-expanded', isLogColumnsExpanded ? 'true' : 'false');
         thBtn.title = isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기';
@@ -1258,7 +1269,7 @@
       const selectPage = document.getElementById('selectLogPage');
       const btnPrev = document.getElementById('btnPrevLogPage');
       const btnNext = document.getElementById('btnNextLogPage');
-      const colSpan = isLogColumnsExpanded ? 5 : 3;
+      const colSpan = 5;
 
       if (!tbody) return;
 
@@ -1308,7 +1319,7 @@
       tbody.innerHTML = pageLogs.map((l, idx) => {
         const statusUpper = String(l.login_status || '').trim().toUpperCase();
         const isSuccess = statusUpper === 'SUCCESS' || l.login_status === '성공';
-        const canBlockFailLog = !isSuccess && isCurrentUserAdmin;
+        const canBlockLog = isCurrentUserAdmin;
         const filteredIdx = startIdx + idx;
         const badgeHtml = isSuccess
           ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">성공</span>'
@@ -1317,31 +1328,31 @@
         const safeUserId = escapeHtml(l.user_id || '-');
         const safeIp = escapeHtml(l.ip_address || '-');
         const safeUa = escapeHtml(l.user_agent || '-');
-        const expandedCells = isLogColumnsExpanded
-          ? `<td class="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">${safeIp}</td>
-             <td class="py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>`
-          : '';
+        const ipUaCellClass = isLogColumnsExpanded ? '' : 'hidden md:table-cell';
+        const expandedCells = `<td class="${ipUaCellClass} py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">${safeIp}</td>
+             <td class="${ipUaCellClass} py-2.5 px-4 text-slate-400 truncate max-w-xs" title="${safeUa}">${safeUa}</td>`;
 
-        const rowClickAttr = canBlockFailLog
-          ? `data-fail-log-idx="${filteredIdx}" title="클릭하여 로그인 실패 정보 확인 및 IP 차단"`
+        const rowClickAttr = canBlockLog
+          ? `data-log-idx="${filteredIdx}" title="클릭하여 로그인 정보 확인 및 IP 차단"`
           : '';
-        const rowClass = canBlockFailLog
-          ? 'hover:bg-rose-50/50 transition border-b border-slate-100 text-[11px] cursor-pointer'
+        const rowClass = canBlockLog
+          ? (isSuccess
+              ? 'hover:bg-slate-50 transition border-b border-slate-100 text-[11px] cursor-pointer'
+              : 'hover:bg-rose-50/50 transition border-b border-slate-100 text-[11px] cursor-pointer')
           : 'hover:bg-slate-50 transition border-b border-slate-100 text-[11px]';
 
-        const statusCell = canBlockFailLog
-          ? `<td class="py-2.5 px-3 text-center whitespace-nowrap">
-               <button type="button" data-fail-log-idx="${filteredIdx}"
-                       title="클릭하여 로그인 실패 정보 확인 및 IP 차단"
+        const statusCell = isSuccess
+          ? `<td onclick="toggleLogColumns(event)" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
+               <button type="button"
+                       aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
+                       title="${canBlockLog ? '모바일: 상세 펼치기 / PC: 클릭하여 IP 차단' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
                        class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
                  ${badgeHtml}
                </button>
              </td>`
-          : `<td onclick="toggleLogColumns()" class="py-2.5 px-3 text-center whitespace-nowrap cursor-pointer">
-               <button type="button"
-                       aria-expanded="${isLogColumnsExpanded ? 'true' : 'false'}"
-                       title="${isLogColumnsExpanded ? '클릭하여 접속 IP, 디바이스 / 브라우저 접기' : '클릭하여 접속 IP, 디바이스 / 브라우저 가로 펼치기'}"
-                       class="inline-flex items-center justify-center rounded cursor-pointer hover:opacity-80 transition focus:outline-none">
+          : `<td class="py-2.5 px-3 text-center whitespace-nowrap">
+               <button type="button" ${canBlockLog ? `data-log-idx="${filteredIdx}" title="클릭하여 로그인 정보 확인 및 IP 차단"` : ''}
+                       class="inline-flex items-center justify-center rounded ${canBlockLog ? 'cursor-pointer hover:opacity-80' : ''} transition focus:outline-none">
                  ${badgeHtml}
                </button>
              </td>`;
@@ -2223,8 +2234,14 @@
     function openFailLogBlockModal(filteredIdx) {
       if (!isCurrentUserAdmin) return;
       const log = filteredLogs[filteredIdx];
-      const statusUpper = String(log?.login_status || '').trim().toUpperCase();
-      if (!log || statusUpper === 'SUCCESS' || log.login_status === '성공') return;
+      if (!log) return;
+
+      const rawStatus = String(log.login_status || '').trim();
+      const statusUpper = rawStatus.toUpperCase();
+      const isSuccess = statusUpper === 'SUCCESS' || rawStatus === '성공';
+      const statusLabel = isSuccess
+        ? '성공'
+        : (!rawStatus || statusUpper === 'FAIL' || statusUpper === 'FAILED' || rawStatus === '실패' ? '실패' : rawStatus);
 
       selectedFailLogForBlock = log;
       const modal = document.getElementById('failLogBlockModal');
@@ -2238,7 +2255,12 @@
       if (timeEl) timeEl.textContent = log.attempt_time || '-';
       if (userEl) userEl.textContent = log.user_id || '-';
       if (ipEl) ipEl.textContent = ipAddr || '-';
-      if (statusEl) statusEl.textContent = '실패';
+      if (statusEl) {
+        statusEl.textContent = statusLabel;
+        statusEl.className = isSuccess
+          ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700'
+          : 'px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700';
+      }
 
       const alreadyBlocked = ipAddr && cachedBlockedIps.some(item => String(item.ip_address || '').trim() === ipAddr);
       if (!ipAddr || ipAddr === '-') {
@@ -2284,6 +2306,10 @@
         btnConfirm.textContent = '차단 중...';
       }
 
+      const statusUpper = String(selectedFailLogForBlock.login_status || '').trim().toUpperCase();
+      const isSuccess = statusUpper === 'SUCCESS' || selectedFailLogForBlock.login_status === '성공';
+      const blockReason = isSuccess ? '로그인 기록에서 차단' : '로그인 실패 기록에서 차단';
+
       try {
         const res = await fetch('/api/ip-blocks', {
           method: 'POST',
@@ -2292,7 +2318,7 @@
             ip_address: ipAddress,
             user_id: selectedFailLogForBlock.user_id || '',
             attempt_time: selectedFailLogForBlock.attempt_time || '',
-            reason: '로그인 실패 기록에서 차단'
+            reason: blockReason
           })
         });
         const data = await res.json();
@@ -2350,9 +2376,9 @@
       const logTableBodyEl = document.getElementById('logTableBody');
       if (logTableBodyEl) {
         logTableBodyEl.addEventListener('click', (e) => {
-          const failTarget = e.target.closest('[data-fail-log-idx]');
-          if (!failTarget) return;
-          const idx = Number(failTarget.getAttribute('data-fail-log-idx'));
+          const logTarget = e.target.closest('[data-log-idx]');
+          if (!logTarget) return;
+          const idx = Number(logTarget.getAttribute('data-log-idx'));
           if (Number.isInteger(idx) && idx >= 0) {
             openFailLogBlockModal(idx);
           }

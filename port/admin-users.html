@@ -72,18 +72,6 @@
       <!-- 좌측 메뉴바 -->
       <aside aria-label="사용자 관리 메뉴" class="w-full md:w-48 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
         <nav class="flex flex-wrap md:flex-col gap-1" role="tablist" aria-orientation="vertical">
-          <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
-                  onclick="switchAdminSection('logs')"
-                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>로그인 관리</span>
-          </button>
-          <button type="button" id="menuBtnUsers" role="tab" aria-selected="false" aria-controls="sectionUsersList"
-                  onclick="switchAdminSection('users')"
-                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span id="menuBtnUsersLabel">회원관리</span>
-          </button>
           <button type="button" id="menuBtnSuggestions" role="tab" aria-selected="false" aria-controls="sectionSuggestions"
                   onclick="switchAdminSection('suggestions')"
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
@@ -98,6 +86,18 @@
               <span>쪽지함</span>
             </span>
             <span id="sidebarMsgUnreadBadge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">0</span>
+          </button>
+          <button type="button" id="menuBtnUsers" role="tab" aria-selected="false" aria-controls="sectionUsersList"
+                  onclick="switchAdminSection('users')"
+                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span id="menuBtnUsersLabel">회원관리</span>
+          </button>
+          <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
+                  onclick="switchAdminSection('logs')"
+                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>로그인 관리</span>
           </button>
           <button type="button" id="menuBtnPermissions" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionPermissions"
                   onclick="switchAdminSection('permissions')"
@@ -458,18 +458,18 @@
           <h2 class="font-bold text-slate-800 text-sm sm:text-base">건의 게시판</h2>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 w-full min-w-0 lg:w-auto">
-          <search class="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-initial">
-            <form id="suggestionSearchForm" action="/api/suggestions" method="GET" class="flex items-center gap-1.5 w-full min-w-0 flex-wrap sm:flex-nowrap">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-1.5 w-full min-w-0 lg:w-auto">
+          <search class="w-full sm:w-auto min-w-0">
+            <form id="suggestionSearchForm" action="/api/suggestions" method="GET" class="flex items-center gap-1.5 w-full min-w-0 flex-nowrap">
               <label for="suggestionCategoryFilter" class="sr-only">분류 필터</label>
-              <select id="suggestionCategoryFilter" name="category" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-full">
+              <select id="suggestionCategoryFilter" name="category" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0">
                 <option value="">전체 분류</option>
                 <option value="건의">건의</option>
                 <option value="기능개선">기능개선</option>
                 <option value="오류신고">오류신고</option>
                 <option value="질문">질문</option>
               </select>
-              <div class="relative flex-1 min-w-[120px] sm:min-w-0 sm:w-52">
+              <div class="relative flex-1 min-w-0 sm:w-52">
                 <label for="suggestionSearchKeyword" class="sr-only">검색어</label>
                 <input type="search" id="suggestionSearchKeyword" name="q" placeholder="제목·내용·닉네임 검색"
                        autocorrect="off" autocapitalize="none" spellcheck="false"
@@ -482,7 +482,7 @@
             </form>
           </search>
           <button type="button" id="btnOpenSuggestionWrite" onclick="openSuggestionWriteView()"
-                  class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shadow-sm shrink-0">
+                  class="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer whitespace-nowrap shadow-sm shrink-0 text-center">
             + 글쓰기
           </button>
         </div>
@@ -1184,7 +1184,7 @@
         .replace(/'/g, '&#39;');
     }
 
-    let activeAdminTab = 'logs';
+    let activeAdminTab = 'suggestions';
     let activeLoginSubTab = 'logs';
     let draftSignupEnabled = true;
     let draftSuggestionsEnabled = true;
@@ -1343,7 +1343,7 @@
         if (userPaginationBar) userPaginationBar.classList.add('hidden');
         if (thUserNoCol) thUserNoCol.classList.add('hidden');
         if (thMessageCol) thMessageCol.classList.add('hidden');
-        switchAdminSection('users');
+        switchAdminSection(activeAdminTab);
       }
     }
 
@@ -3234,7 +3234,7 @@
       if (currentLoginUserRole === 'MNG') {
         return ['IN_PROGRESS', 'ANSWERED'];
       }
-      return ['IN_PROGRESS'];
+      return [];
     }
 
     async function loadSuggestions() {
@@ -3670,6 +3670,8 @@
         if (contentEl) contentEl.textContent = post.content || '';
 
         const allowedStatuses = getAllowedSuggestionStatusesForRole();
+        const isPostClosed = String(post.status || '').toUpperCase() === 'CLOSED';
+        const isClosedLockedForRole = !isCurrentUserAdmin && currentLoginUserRole !== 'ADMIN' && isPostClosed;
         const canManageStatus = allowedStatuses.length > 0 && !post.is_deleted;
         if (statusCtrl) {
           statusCtrl.classList.toggle('hidden', !canManageStatus);
@@ -3679,10 +3681,13 @@
           Array.from(statusSelect.options).forEach((opt) => {
             if (!opt.value) return;
             const isAllowedOpt = allowedStatuses.includes(opt.value);
-            opt.disabled = !isAllowedOpt;
-            opt.hidden = !isAllowedOpt;
+            const keepVisibleForClosed = isClosedLockedForRole && opt.value === 'CLOSED';
+            opt.disabled = !isAllowedOpt || isClosedLockedForRole;
+            opt.hidden = !isAllowedOpt && !keepVisibleForClosed;
           });
-          statusSelect.value = allowedStatuses.includes(post.status) ? post.status : '';
+          statusSelect.disabled = !canManageStatus || isClosedLockedForRole;
+          statusSelect.title = isClosedLockedForRole ? '종료된 게시글은 관리자만 상태를 변경할 수 있습니다.' : '';
+          statusSelect.value = (allowedStatuses.includes(post.status) || isClosedLockedForRole) ? post.status : '';
         }
         const canModifyPost = (post.is_mine || isCurrentUserAdmin) && !post.is_deleted;
         if (btnEditPost) btnEditPost.classList.toggle('hidden', !canModifyPost);
@@ -3959,8 +3964,12 @@
     async function updateSuggestionStatus(nextStatus) {
       if (!activeSuggestionPostId || !nextStatus) return;
       const allowedStatuses = getAllowedSuggestionStatusesForRole();
-      if (!allowedStatuses.includes(nextStatus)) {
+      if (allowedStatuses.length === 0 || !allowedStatuses.includes(nextStatus)) {
         alert('해당 권한으로는 이 상태로 변경할 수 없습니다.');
+        return;
+      }
+      if (!isCurrentUserAdmin && currentLoginUserRole !== 'ADMIN' && String(activeSuggestionPostData?.status || '').toUpperCase() === 'CLOSED') {
+        alert('종료된 게시글은 관리자만 상태를 변경할 수 있습니다.');
         return;
       }
       try {

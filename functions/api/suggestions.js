@@ -9,7 +9,7 @@ const PATCH_TARGET_STATUSES = new Set(['IN_PROGRESS', 'ANSWERED', 'CLOSED']);
 const ROLE_PATCH_ALLOWED_STATUSES = {
     ADMIN: new Set(['IN_PROGRESS', 'ANSWERED', 'CLOSED']),
     MNG: new Set(['IN_PROGRESS', 'ANSWERED']),
-    USER: new Set(['IN_PROGRESS'])
+    USER: new Set()
 };
 
 function jsonResponse(body, status = 200) {
@@ -632,6 +632,10 @@ export async function onRequestPatch(context) {
             });
         }
 
+        if (actor.user.role === 'USER') {
+            return jsonResponse({ success: false, error: '일반 회원은 게시글 상태를 변경할 수 없습니다.' }, 403);
+        }
+
         const postId = Number(body.post_id);
         const nextStatus = String(body.status || '').trim().toUpperCase();
 
@@ -644,9 +648,13 @@ export async function onRequestPatch(context) {
             return jsonResponse({ success: false, error: '해당 권한으로는 이 상태로 변경할 수 없습니다.' }, 403);
         }
 
-        const existing = await db.prepare('SELECT post_id FROM suggestion_posts WHERE post_id = ? AND COALESCE(is_deleted, 0) = 0').bind(postId).first();
+        const existing = await db.prepare('SELECT post_id, status FROM suggestion_posts WHERE post_id = ? AND COALESCE(is_deleted, 0) = 0').bind(postId).first();
         if (!existing) {
             return jsonResponse({ success: false, error: '게시글을 찾을 수 없습니다.' }, 404);
+        }
+
+        if (!actor.user.isAdmin && String(existing.status || '').toUpperCase() === 'CLOSED') {
+            return jsonResponse({ success: false, error: '종료된 게시글은 관리자만 상태를 변경할 수 있습니다.' }, 403);
         }
 
         const nowKst = getKstDateTimeString();

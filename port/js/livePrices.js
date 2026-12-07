@@ -114,9 +114,51 @@ const LivePrice = (() => {
         nextRunAt = 0;
     }
 
+    function effectivePollSec() {
+        const session = currentSession();
+        if (serverPollSec !== null && serverPollSec !== undefined && !Number.isNaN(serverPollSec)) {
+            return Math.max(0, serverPollSec);
+        }
+        return POLL_SEC[session] || 0;
+    }
+
     function scheduleNext() {
         clearTimer();
         updateBadge();
+        if (!started || document.hidden) return;
+
+        const pollSec = effectivePollSec();
+        if (pollSec <= 0) {
+            // 장마감 / 주말 / 공휴일: 폴링 중지 후 다음 장 구간 시작 시각에 자동 기상
+            const wakeMs = Math.min(msUntilNextBoundary() + 1000, MAX_SLEEP_MS);
+            nextRunAt = Date.now() + wakeMs;
+            timer = setTimeout(() => {
+                timer = null;
+                nextRunAt = 0;
+                if (document.hidden) return;
+                const nextSession = currentSession();
+                if ((POLL_SEC[nextSession] || 0) > 0) {
+                    refresh('session');
+                } else {
+                    scheduleNext();
+                }
+            }, wakeMs);
+            return;
+        }
+
+        const baseMs = pollSec * 1000;
+        const delayMs = errorCount > 0
+            ? Math.min(baseMs * Math.pow(2, errorCount - 1), MAX_BACKOFF_MS)
+            : baseMs;
+
+        nextRunAt = Date.now() + delayMs;
+        timer = setTimeout(() => {
+            timer = null;
+            nextRunAt = 0;
+            if (!document.hidden) {
+                refresh('poll');
+            }
+        }, delayMs);
     }
 
     // ---------- 조회 ----------
@@ -181,8 +223,26 @@ const LivePrice = (() => {
     }
 
     function handleVisibility() {
-        clearTimer();
+        if (document.hidden) {
+            clearTimer();
+            updateBadge();
+            return;
+        }
+
         updateBadge();
+        if (!started) return;
+
+        const pollSec = effectivePollSec();
+        if (pollSec > 0) {
+            const elapsed = Date.now() - lastFetchAt;
+            if (elapsed >= MIN_REFRESH_GAP_ACTIVE_MS) {
+                refresh('visibility');
+            } else {
+                scheduleNext();
+            }
+        } else {
+            scheduleNext();
+        }
     }
 
     function start({ getTickers, needsFx, onUpdate }) {

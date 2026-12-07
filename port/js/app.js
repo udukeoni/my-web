@@ -616,6 +616,10 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
             ensureFxRateLoaded();
         }
 
+        if (!skipPriceRefresh && typeof LivePrice !== 'undefined') {
+            LivePrice.refresh('initial');
+        }
+
     } catch (err) {
         console.error("D1 API 호출 에러:", err);
         const tbody = document.getElementById('tableBody');

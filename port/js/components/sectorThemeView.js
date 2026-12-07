@@ -18,6 +18,22 @@ const DEFAULT_SECTOR_LABEL = '기타';
 const DEFAULT_MARKET_CAP_LABEL = '기타';
 const DEFAULT_ETF_TYPE_LABEL = '개별주';
 
+const UNCLASSIFIED_SECTOR_COLOR = '#94a3b8';
+const SECTOR_PALETTE = [
+    '#14b8a6', // teal
+    '#2563eb', // blue
+    '#4f46e5', // indigo
+    '#7c3aed', // violet
+    '#e11d48', // rose/crimson
+    '#f59e0b', // amber
+    '#10b981', // emerald
+    '#06b6d4', // cyan
+    '#ea580c', // orange
+    '#0ea5e9', // sky
+    '#a855f7', // purple
+    '#84cc16'  // lime
+];
+
 const SECTOR_RULES = [
     {
         label: '반도체·AI',
@@ -51,7 +67,7 @@ const SECTOR_RULES = [
     },
     {
         label: '바이오·헬스케어',
-        color: '#ec4899',
+        color: '#e11d48',
         tickers: ['LLY', 'NVO', 'UNH', 'JNJ', '207940', '068270', '196170'],
         keywords: ['바이오', '헬스케어', '제약', '의약품', '비만치료제', '의료기기']
     },
@@ -63,7 +79,7 @@ const SECTOR_RULES = [
     },
     {
         label: '채권·금리·현금성',
-        color: '#64748b',
+        color: '#06b6d4',
         tickers: ['TLT', 'TMF', 'SGOV', 'BIL', 'SHY', 'IEF', '459580', '423160', '449170', '305080', '453810'],
         keywords: ['채권', '국채', '회사채', '금리', 'CD금리', 'KOFR', '머니마켓', 'MMF', '단기채', '초단기', '미국채', 'TLT', 'SGOV']
     },
@@ -186,6 +202,22 @@ function isEtfHolding(holding) {
     return false;
 }
 
+function isUnclassifiedSectorLabel(label) {
+    const normalized = String(label || '').trim();
+    return !normalized || normalized === DEFAULT_SECTOR_LABEL || normalized === '미분류';
+}
+
+function getFallbackSectorColor(label) {
+    if (isUnclassifiedSectorLabel(label)) return UNCLASSIFIED_SECTOR_COLOR;
+    const text = String(label);
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) {
+        hash = ((hash << 5) - hash) + text.charCodeAt(i);
+        hash |= 0;
+    }
+    return SECTOR_PALETTE[Math.abs(hash) % SECTOR_PALETTE.length];
+}
+
 function classifyHolding(holding) {
     const tickerKey = String(holding.ticker || '').trim().toUpperCase();
     const nameKey = String(holding.asset_name || holding.name || '').trim();
@@ -200,7 +232,9 @@ function classifyHolding(holding) {
     const sectorMatch = !primarySector ? matchRuleList(holding, SECTOR_RULES) : null;
     const sector = primarySector || (sectorMatch ? sectorMatch.label : DEFAULT_SECTOR_LABEL);
     const matchedColorRule = sectorMatch || SECTOR_RULES.find(r => r.label === sector);
-    const sectorColor = matchedColorRule ? matchedColorRule.color : '#94a3b8';
+    const sectorColor = isUnclassifiedSectorLabel(sector)
+        ? UNCLASSIFIED_SECTOR_COLOR
+        : (matchedColorRule ? matchedColorRule.color : getFallbackSectorColor(sector));
 
     const capMatch = !primaryMarketCap ? matchRuleList(holding, MARKET_CAP_RULES) : null;
     const marketCap = primaryMarketCap || (capMatch ? capMatch.label : DEFAULT_MARKET_CAP_LABEL);
@@ -311,7 +345,45 @@ function aggregateSectorThemeData(holdings) {
         }))
         .sort((a, b) => b.evalAmount - a.evalAmount);
 
-    const sectors = toSortedList(sectorMap);
+    const sectors = toSortedList(sectorMap).sort((a, b) => {
+        const aUnclassified = isUnclassifiedSectorLabel(a.label);
+        const bUnclassified = isUnclassifiedSectorLabel(b.label);
+        if (aUnclassified !== bUnclassified) {
+            return aUnclassified ? 1 : -1;
+        }
+        return b.evalAmount - a.evalAmount;
+    });
+
+    const usedColors = new Set();
+    let paletteIdx = 0;
+    sectors.forEach(sec => {
+        if (isUnclassifiedSectorLabel(sec.label)) {
+            sec.color = UNCLASSIFIED_SECTOR_COLOR;
+            return;
+        }
+        const matchedRule = SECTOR_RULES.find(r => r.label === sec.label);
+        if (matchedRule && !usedColors.has(matchedRule.color)) {
+            sec.color = matchedRule.color;
+            usedColors.add(matchedRule.color);
+            return;
+        }
+        let nextColor = null;
+        for (let i = 0; i < SECTOR_PALETTE.length; i++) {
+            const candidate = SECTOR_PALETTE[(paletteIdx + i) % SECTOR_PALETTE.length];
+            if (!usedColors.has(candidate)) {
+                nextColor = candidate;
+                paletteIdx = (paletteIdx + i + 1) % SECTOR_PALETTE.length;
+                break;
+            }
+        }
+        if (!nextColor) {
+            nextColor = SECTOR_PALETTE[paletteIdx % SECTOR_PALETTE.length];
+            paletteIdx = (paletteIdx + 1) % SECTOR_PALETTE.length;
+        }
+        sec.color = nextColor;
+        usedColors.add(nextColor);
+    });
+
     const marketCaps = toSortedList(capMap);
     const etfTypes = toSortedList(etfTypeMap);
 

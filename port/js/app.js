@@ -511,10 +511,12 @@ function renderPortfolioView(mode = 'full', changedTickers = {}) {
         renderSummaryCard(summary, cachedPortfolioData.chartData);
     }
 
-    // 2) 우측 자산비중 / 섹터·테마 패널 (현재 선택된 탭 기준으로 즉시 갱신)
+    // 2) 우측 자산비중 / 섹터·테마 / 자산구성 패널 (현재 선택된 탭 기준으로 즉시 갱신)
     const activeAllocTab = (typeof getAllocationPanelTab === 'function') ? getAllocationPanelTab() : 'ALLOCATION';
     if (activeAllocTab === 'SECTOR' && typeof renderSectorThemeView === 'function') {
         renderSectorThemeView(holdings);
+    } else if (activeAllocTab === 'COMPOSITION' && typeof renderAssetCompositionView === 'function') {
+        renderAssetCompositionView(holdings, summary);
     } else if (typeof renderTreemapChart === 'function') {
         renderTreemapChart(holdings);
     }

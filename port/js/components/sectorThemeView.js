@@ -135,8 +135,17 @@ const ETF_TYPE_RULES = [
     }
 ];
 
-let currentAllocationTab = 'ALLOCATION'; // 'ALLOCATION' | 'SECTOR'
+let currentAllocationTab = 'ALLOCATION'; // 'ALLOCATION' | 'SECTOR' | 'COMPOSITION'
 let lastSectorHoldings = null;
+let lastCompositionHoldings = null;
+let lastCompositionSummary = null;
+
+const COMPOSITION_COLORS = [
+    '#3b82f6', '#6366f1', '#0ea5e9', '#8b5cf6', '#ec4899',
+    '#f59e0b', '#14b8a6', '#f97316', '#ef4444', '#84cc16',
+    '#06b6d4', '#a855f7'
+];
+const CASH_COMPOSITION_COLOR = '#10b981';
 
 function resolvePrimaryField(holding, fieldKeys) {
     if (!holding || typeof holding !== 'object') return null;
@@ -315,6 +324,7 @@ function aggregateSectorThemeData(holdings) {
     }
 
     return {
+        totalEval,
         top3Weight,
         top3Names,
         top3Badge,
@@ -340,24 +350,21 @@ function renderSectorThemeView(holdings) {
         return;
     }
 
-    const sectorRowsHtml = stats.sectors.map(sec => {
-        const barWidth = Math.max(2, Math.min(100, sec.weight));
-        return `
-            <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                        <span class="w-2 h-2 rounded-full shrink-0" style="background-color:${sec.color}"></span>
-                        <span class="font-semibold text-slate-700 truncate">${escapeHtmlSafe(sec.label)}</span>
-                        <span class="text-[10px] text-slate-400 shrink-0">${sec.count}종목</span>
-                    </div>
-                    <span class="font-bold text-slate-800 tabular-nums shrink-0 ml-2">${sec.weight}%</span>
-                </div>
-                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full rounded-full transition-all duration-300" style="width:${barWidth}%; background-color:${sec.color}"></div>
-                </div>
-            </div>
-        `;
+    const stackedSegmentsHtml = stats.sectors.map(sec => {
+        const exactPct = stats.totalEval > 0 ? (sec.evalAmount / stats.totalEval) * 100 : 0;
+        if (exactPct <= 0) return '';
+        return `<div class="h-full transition-all duration-300 first:rounded-l-full last:rounded-r-full" style="width:${exactPct.toFixed(2)}%; background-color:${sec.color}" title="${escapeHtmlSafe(sec.label)} ${sec.weight}%"></div>`;
     }).join('');
+
+    const sectorLegendHtml = stats.sectors.map(sec => `
+        <div class="flex items-center justify-between gap-2 min-w-0 py-0.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${sec.color}"></span>
+                <span class="text-xs font-medium text-slate-700 truncate">${escapeHtmlSafe(sec.label)}</span>
+            </div>
+            <span class="text-xs font-bold text-slate-900 tabular-nums shrink-0">${sec.weight}%</span>
+        </div>
+    `).join('');
 
     const renderTagPills = (list, toneClass) => list.map(item => `
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${toneClass}">
@@ -392,25 +399,166 @@ function renderSectorThemeView(holdings) {
                 </div>
             </div>
 
-            <!-- 중앙: 섹터·테마별 가로 막대 / 퍼센트 목록 -->
-            <div class="space-y-2 max-h-[145px] overflow-y-auto pr-1">
-                ${sectorRowsHtml}
+            <!-- 중앙: 가로 누적 스택 바 + 범례 목록 -->
+            <div class="flex flex-col gap-3 my-auto">
+                <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex gap-[1px]">
+                    ${stackedSegmentsHtml}
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 max-h-[120px] overflow-y-auto pr-1">
+                    ${sectorLegendHtml}
+                </div>
             </div>
 
-            <!-- 하단: 기업 규모 및 ETF 유형 태그 -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100">
-                <div>
-                    <div class="text-[11px] font-semibold text-slate-500 mb-1.5">기업 규모</div>
-                    <div class="flex flex-wrap gap-1.5">
-                        ${renderTagPills(stats.marketCaps, 'bg-slate-100/90 text-slate-700 border-slate-200/80')}
+            <!-- 하단: ETF 유형 태그 -->
+            <div class="pt-2.5 border-t border-slate-100">
+                <div class="text-[11px] font-semibold text-slate-500 mb-1.5">ETF 유형</div>
+                <div class="flex flex-wrap gap-1.5">
+                    ${renderTagPills(stats.etfTypes, 'bg-blue-50/80 text-blue-700 border-blue-200/70')}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function aggregateAssetCompositionData(holdings, summary) {
+    const resolvedSummary = summary || (typeof cachedSummary !== 'undefined' ? cachedSummary : null);
+    const mergedMap = new Map();
+    let fallbackCash = 0;
+
+    (holdings || []).forEach(h => {
+        const evalAmt = Number(h.eval_amount || 0);
+        if (evalAmt <= 0) return;
+        if (h.isCash) {
+            fallbackCash += evalAmt;
+            return;
+        }
+        const key = h.ticker || h.asset_name;
+        if (!mergedMap.has(key)) {
+            mergedMap.set(key, {
+                label: h.asset_name || h.ticker || '기타',
+                evalAmount: 0,
+                isCash: false
+            });
+        }
+        mergedMap.get(key).evalAmount += evalAmt;
+    });
+
+    const cashBalance = resolvedSummary && resolvedSummary.cashBalance !== undefined
+        ? Number(resolvedSummary.cashBalance || 0)
+        : fallbackCash;
+    const currency = (resolvedSummary && resolvedSummary.currency) || 'KRW';
+
+    const items = Array.from(mergedMap.values());
+    if (cashBalance > 0) {
+        items.push({
+            label: currency === 'USD' ? '현금 (USD)' : '현금 (KRW)',
+            evalAmount: cashBalance,
+            isCash: true
+        });
+    }
+
+    const sumItems = items.reduce((sum, item) => sum + item.evalAmount, 0);
+    const totalAsset = (resolvedSummary && Number(resolvedSummary.netWorth) > 0)
+        ? Number(resolvedSummary.netWorth)
+        : sumItems;
+
+    if (items.length === 0 || totalAsset <= 0) return null;
+
+    items.sort((a, b) => b.evalAmount - a.evalAmount);
+
+    let colorIdx = 0;
+    const enriched = items.map(item => {
+        const color = item.isCash
+            ? CASH_COMPOSITION_COLOR
+            : COMPOSITION_COLORS[colorIdx++ % COMPOSITION_COLORS.length];
+        const ratio = item.evalAmount / totalAsset;
+        const weight = Number((ratio * 100).toFixed(1));
+        return {
+            ...item,
+            color,
+            ratio,
+            weight
+        };
+    });
+
+    return {
+        totalAsset,
+        currency,
+        items: enriched
+    };
+}
+
+function renderAssetCompositionView(holdings, summary) {
+    lastCompositionHoldings = holdings;
+    if (summary !== undefined) {
+        lastCompositionSummary = summary;
+    }
+
+    const container = document.getElementById('assetCompositionView');
+    if (!container) return;
+
+    const data = aggregateAssetCompositionData(holdings, lastCompositionSummary);
+    if (!data) {
+        container.innerHTML = `
+            <div class="h-[310px] flex items-center justify-center text-slate-400 text-sm bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                보유 자산이 없어 자산구성을 표시할 수 없습니다.
+            </div>`;
+        return;
+    }
+
+    const totalAssetText = (typeof formatMoney === 'function')
+        ? formatMoney(data.totalAsset, data.currency)
+        : `${data.currency === 'USD' ? '$' : '₩'}${Math.round(data.totalAsset).toLocaleString('ko-KR')}`;
+
+    const radius = 64;
+    const circumference = 2 * Math.PI * radius;
+    let cumulativeOffset = 0;
+
+    const donutSegmentsHtml = data.items.map(item => {
+        const dashLen = Math.max(0, item.ratio * circumference);
+        const segment = `
+            <circle
+                cx="88" cy="88" r="${radius}"
+                fill="none"
+                stroke="${item.color}"
+                stroke-width="20"
+                stroke-dasharray="${dashLen.toFixed(2)} ${circumference.toFixed(2)}"
+                stroke-dashoffset="${(-cumulativeOffset).toFixed(2)}"
+                transform="rotate(-90 88 88)"
+            >
+                <title>${escapeHtmlSafe(item.label)} ${item.weight}%</title>
+            </circle>`;
+        cumulativeOffset += dashLen;
+        return segment;
+    }).join('');
+
+    const legendHtml = data.items.map(item => `
+        <div class="flex items-center justify-between gap-2 min-w-0 py-0.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${item.color}"></span>
+                <span class="text-xs font-medium text-slate-700 truncate" title="${escapeHtmlSafe(item.label)}">${escapeHtmlSafe(item.label)}</span>
+            </div>
+            <span class="text-xs font-bold text-slate-900 tabular-nums shrink-0">${item.weight}%</span>
+        </div>
+    `).join('');
+
+    container.innerHTML = `
+        <div class="flex flex-col justify-between h-full min-h-[310px] gap-3">
+            <div class="flex items-center justify-center py-1 flex-grow">
+                <div class="relative w-[176px] h-[176px] shrink-0">
+                    <svg viewBox="0 0 176 176" class="w-full h-full">
+                        <circle cx="88" cy="88" r="${radius}" fill="none" stroke="#f1f5f9" stroke-width="20"></circle>
+                        ${donutSegmentsHtml}
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
+                        <span class="text-[11px] font-medium text-slate-400">총 자산</span>
+                        <span class="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5 truncate max-w-[112px]" title="${escapeHtmlSafe(totalAssetText)}">${escapeHtmlSafe(totalAssetText)}</span>
                     </div>
                 </div>
-                <div>
-                    <div class="text-[11px] font-semibold text-slate-500 mb-1.5">ETF 유형</div>
-                    <div class="flex flex-wrap gap-1.5">
-                        ${renderTagPills(stats.etfTypes, 'bg-blue-50/80 text-blue-700 border-blue-200/70')}
-                    </div>
-                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5 max-h-[115px] overflow-y-auto pr-1 pt-2.5 border-t border-slate-100">
+                ${legendHtml}
             </div>
         </div>
     `;
@@ -421,7 +569,7 @@ function getAllocationPanelTab() {
 }
 
 function setAllocationPanelTab(tabName) {
-    const nextTab = tabName === 'SECTOR' ? 'SECTOR' : 'ALLOCATION';
+    const nextTab = (tabName === 'SECTOR' || tabName === 'COMPOSITION') ? tabName : 'ALLOCATION';
     currentAllocationTab = nextTab;
 
     const buttons = document.querySelectorAll('.allocation-tab-btn');
@@ -435,19 +583,34 @@ function setAllocationPanelTab(tabName) {
     const treemapTabs = document.getElementById('treemapModeTabs');
     const treemapChart = document.getElementById('treemapChart');
     const sectorView = document.getElementById('sectorThemeView');
+    const compositionView = document.getElementById('assetCompositionView');
 
     if (nextTab === 'SECTOR') {
         if (treemapTabs) treemapTabs.classList.add('hidden');
         if (treemapChart) treemapChart.classList.add('hidden');
+        if (compositionView) compositionView.classList.add('hidden');
         if (sectorView) sectorView.classList.remove('hidden');
         const sourceHoldings = (typeof cachedHoldings !== 'undefined' && Array.isArray(cachedHoldings))
             ? cachedHoldings
             : (lastSectorHoldings || []);
         renderSectorThemeView(sourceHoldings);
+    } else if (nextTab === 'COMPOSITION') {
+        if (treemapTabs) treemapTabs.classList.add('hidden');
+        if (treemapChart) treemapChart.classList.add('hidden');
+        if (sectorView) sectorView.classList.add('hidden');
+        if (compositionView) compositionView.classList.remove('hidden');
+        const sourceHoldings = (typeof cachedHoldings !== 'undefined' && Array.isArray(cachedHoldings))
+            ? cachedHoldings
+            : (lastCompositionHoldings || []);
+        const sourceSummary = (typeof cachedSummary !== 'undefined' && cachedSummary)
+            ? cachedSummary
+            : lastCompositionSummary;
+        renderAssetCompositionView(sourceHoldings, sourceSummary);
     } else {
         if (treemapTabs) treemapTabs.classList.remove('hidden');
         if (treemapChart) treemapChart.classList.remove('hidden');
         if (sectorView) sectorView.classList.add('hidden');
+        if (compositionView) compositionView.classList.add('hidden');
         const sourceHoldings = (typeof cachedHoldings !== 'undefined' && Array.isArray(cachedHoldings))
             ? cachedHoldings
             : (typeof lastTreemapHoldings !== 'undefined' ? lastTreemapHoldings : []);
@@ -473,6 +636,7 @@ window.ETF_TYPE_RULES = ETF_TYPE_RULES;
 window.HOLDING_CLASSIFICATION_OVERRIDES = HOLDING_CLASSIFICATION_OVERRIDES;
 window.classifyHolding = classifyHolding;
 window.renderSectorThemeView = renderSectorThemeView;
+window.renderAssetCompositionView = renderAssetCompositionView;
 window.getAllocationPanelTab = getAllocationPanelTab;
 window.setAllocationPanelTab = setAllocationPanelTab;
 window.setupAllocationPanelTabs = setupAllocationPanelTabs;

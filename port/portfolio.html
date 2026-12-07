@@ -135,6 +135,7 @@
           <div id="allocationPanelTabs" class="flex gap-1 text-xs sm:text-sm bg-slate-100 p-1 rounded-lg">
             <button type="button" data-panel-tab="ALLOCATION" class="allocation-tab-btn bg-white px-2.5 py-1 rounded shadow-sm font-bold text-slate-800 transition">자산비중</button>
             <button type="button" data-panel-tab="SECTOR" class="allocation-tab-btn px-2.5 py-1 rounded font-semibold text-slate-500 hover:text-slate-800 transition">섹터·테마</button>
+            <button type="button" data-panel-tab="COMPOSITION" class="allocation-tab-btn px-2.5 py-1 rounded font-semibold text-slate-500 hover:text-slate-800 transition">자산구성</button>
           </div>
           <div id="treemapModeTabs" class="flex gap-1 text-xs bg-slate-100 p-1 rounded-lg">
             <button type="button" data-mode="DAILY" class="treemap-mode-btn bg-white px-2.5 py-1 rounded shadow-sm font-semibold text-slate-800 transition">일간</button>
@@ -143,6 +144,7 @@
         </div>
         <div id="treemapChart" class="w-full flex-grow min-h-[310px]"></div>
         <div id="sectorThemeView" class="hidden w-full flex-grow min-h-[310px]"></div>
+        <div id="assetCompositionView" class="hidden w-full flex-grow min-h-[310px]"></div>
       </div>
     </div>
 
@@ -536,10 +538,10 @@
 
   <script src="js/components/summaryCard.js?v=33"></script>
   <script src="js/components/treemapChart.js?v=31"></script>
-  <script src="js/components/sectorThemeView.js?v=1"></script>
+  <script src="js/components/sectorThemeView.js?v=2"></script>
   <script src="js/components/dividendChart.js?v=30"></script>
   <script src="js/components/assetListTable.js?v=32"></script>
   <script src="js/livePrices.js?v=5"></script>
-  <script src="js/app.js?v=38"></script>
+  <script src="js/app.js?v=39"></script>
 </body>
 </html>

@@ -488,6 +488,36 @@ function aggregateAssetCompositionData(holdings, summary) {
     };
 }
 
+function formatCompactUnit(value, decimals = 1) {
+    const rounded = Number(value.toFixed(decimals));
+    return rounded.toLocaleString('ko-KR');
+}
+
+function formatDonutTotalAsset(amount, currency = 'KRW') {
+    const num = Number(amount || 0);
+    if (!Number.isFinite(num)) return currency === 'USD' ? '$0' : '0원';
+
+    const sign = num < 0 ? '-' : '';
+    const abs = Math.abs(num);
+
+    if (currency === 'USD') {
+        if (abs >= 1_000_000) return `${sign}$${formatCompactUnit(abs / 1_000_000, 1)}M`;
+        if (abs >= 1_000) return `${sign}$${formatCompactUnit(abs / 1_000, 1)}K`;
+        return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+    }
+
+    if (abs >= 100_000_000) {
+        return `${sign}${formatCompactUnit(abs / 100_000_000, 1)}억`;
+    }
+    if (abs >= 10_000_000) {
+        return `${sign}${formatCompactUnit(abs / 1_000_000, 1)}백만`;
+    }
+    if (abs >= 10_000) {
+        return `${sign}${Math.round(abs / 10_000).toLocaleString('ko-KR')}만`;
+    }
+    return `${sign}${Math.round(abs).toLocaleString('ko-KR')}원`;
+}
+
 function renderAssetCompositionView(holdings, summary) {
     lastCompositionHoldings = holdings;
     if (summary !== undefined) {
@@ -506,9 +536,10 @@ function renderAssetCompositionView(holdings, summary) {
         return;
     }
 
-    const totalAssetText = (typeof formatMoney === 'function')
+    const fullTotalAssetText = (typeof formatMoney === 'function')
         ? formatMoney(data.totalAsset, data.currency)
         : `${data.currency === 'USD' ? '$' : '₩'}${Math.round(data.totalAsset).toLocaleString('ko-KR')}`;
+    const compactTotalAssetText = formatDonutTotalAsset(data.totalAsset, data.currency);
 
     const radius = 64;
     const circumference = 2 * Math.PI * radius;
@@ -533,32 +564,34 @@ function renderAssetCompositionView(holdings, summary) {
     }).join('');
 
     const legendHtml = data.items.map(item => `
-        <div class="flex items-center justify-between gap-2 min-w-0 py-0.5">
-            <div class="flex items-center gap-1.5 min-w-0">
+        <div class="flex items-center justify-between gap-2.5 min-w-0 w-full py-1">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${item.color}"></span>
-                <span class="text-xs font-medium text-slate-700 truncate" title="${escapeHtmlSafe(item.label)}">${escapeHtmlSafe(item.label)}</span>
+                <span class="text-xs sm:text-[13px] font-medium text-slate-700 truncate min-w-0" title="${escapeHtmlSafe(item.label)}">${escapeHtmlSafe(item.label)}</span>
             </div>
-            <span class="text-xs font-bold text-slate-900 tabular-nums shrink-0">${item.weight}%</span>
+            <span class="text-xs sm:text-[13px] font-bold text-slate-900 tabular-nums shrink-0 whitespace-nowrap">${item.weight}%</span>
         </div>
     `).join('');
 
     container.innerHTML = `
-        <div class="flex flex-col justify-between h-full min-h-[310px] gap-3">
-            <div class="flex items-center justify-center py-1 flex-grow">
-                <div class="relative w-[176px] h-[176px] shrink-0">
-                    <svg viewBox="0 0 176 176" class="w-full h-full">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 items-center h-full min-h-[310px]">
+            <div class="flex items-center justify-center min-w-0 py-1">
+                <div class="relative w-[184px] h-[184px] sm:w-[200px] sm:h-[200px] shrink-0">
+                    <svg viewBox="0 0 176 176" class="block w-full h-full">
                         <circle cx="88" cy="88" r="${radius}" fill="none" stroke="#f1f5f9" stroke-width="20"></circle>
                         ${donutSegmentsHtml}
                     </svg>
                     <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
                         <span class="text-[11px] font-medium text-slate-400">총 자산</span>
-                        <span class="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5 truncate max-w-[112px]" title="${escapeHtmlSafe(totalAssetText)}">${escapeHtmlSafe(totalAssetText)}</span>
+                        <span class="text-base sm:text-lg font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5 truncate max-w-[118px]" title="${escapeHtmlSafe(fullTotalAssetText)}">${escapeHtmlSafe(compactTotalAssetText)}</span>
                     </div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5 max-h-[115px] overflow-y-auto pr-1 pt-2.5 border-t border-slate-100">
-                ${legendHtml}
+            <div class="min-w-0 w-full border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:border-l sm:pl-5">
+                <div class="flex flex-col gap-0.5 max-h-[250px] sm:max-h-[290px] overflow-y-auto pr-1">
+                    ${legendHtml}
+                </div>
             </div>
         </div>
     `;

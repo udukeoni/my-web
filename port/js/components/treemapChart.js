@@ -403,7 +403,8 @@ window.setupTreemapModeTabs = setupTreemapModeTabs;
 document.addEventListener('DOMContentLoaded', setupTreemapModeTabs);
 
 window.addEventListener('resize', () => {
-    if (lastTreemapHoldings) {
+    const isAllocationTab = (typeof getAllocationPanelTab !== 'function') || getAllocationPanelTab() === 'ALLOCATION';
+    if (isAllocationTab && lastTreemapHoldings) {
         renderTreemapChart(lastTreemapHoldings);
     }
 });

@@ -131,14 +131,18 @@
     <div id="overviewContainer" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
       <div id="summarySection" class="lg:col-span-5 h-full"></div>
       <div class="lg:col-span-7 bg-white p-5 rounded-xl shadow-sm border border-slate-100 flex flex-col justify-between">
-        <div class="flex justify-between items-center mb-2.5">
-          <span class="font-bold text-slate-800 text-sm sm:text-base whitespace-nowrap">자산 비중</span>
+        <div class="flex justify-between items-center mb-2.5 gap-2">
+          <div id="allocationPanelTabs" class="flex gap-1 text-xs sm:text-sm bg-slate-100 p-1 rounded-lg">
+            <button type="button" data-panel-tab="ALLOCATION" class="allocation-tab-btn bg-white px-2.5 py-1 rounded shadow-sm font-bold text-slate-800 transition">자산비중</button>
+            <button type="button" data-panel-tab="SECTOR" class="allocation-tab-btn px-2.5 py-1 rounded font-semibold text-slate-500 hover:text-slate-800 transition">섹터·테마</button>
+          </div>
           <div id="treemapModeTabs" class="flex gap-1 text-xs bg-slate-100 p-1 rounded-lg">
-            <button data-mode="DAILY" class="treemap-mode-btn bg-white px-2.5 py-1 rounded shadow-sm font-semibold text-slate-800 transition">일간</button>
-            <button data-mode="CUMULATIVE" class="treemap-mode-btn px-2.5 py-1 rounded text-slate-500 hover:text-slate-800 transition">누적</button>
+            <button type="button" data-mode="DAILY" class="treemap-mode-btn bg-white px-2.5 py-1 rounded shadow-sm font-semibold text-slate-800 transition">일간</button>
+            <button type="button" data-mode="CUMULATIVE" class="treemap-mode-btn px-2.5 py-1 rounded text-slate-500 hover:text-slate-800 transition">누적</button>
           </div>
         </div>
         <div id="treemapChart" class="w-full flex-grow min-h-[310px]"></div>
+        <div id="sectorThemeView" class="hidden w-full flex-grow min-h-[310px]"></div>
       </div>
     </div>
 
@@ -531,10 +535,11 @@
   </script>
 
   <script src="js/components/summaryCard.js?v=33"></script>
-  <script src="js/components/treemapChart.js?v=30"></script>
+  <script src="js/components/treemapChart.js?v=31"></script>
+  <script src="js/components/sectorThemeView.js?v=1"></script>
   <script src="js/components/dividendChart.js?v=30"></script>
   <script src="js/components/assetListTable.js?v=32"></script>
   <script src="js/livePrices.js?v=5"></script>
-  <script src="js/app.js?v=37"></script>
+  <script src="js/app.js?v=38"></script>
 </body>
 </html>

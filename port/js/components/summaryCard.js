@@ -198,11 +198,67 @@ function renderSummaryCard(data, chartData) {
     setupTrendPeriodTabs();
 }
 
+function formatTrendShortDate(dateStr) {
+    const parts = String(dateStr || '').split('-');
+    return parts.length === 3 ? `${parts[1]}.${parts[2]}` : String(dateStr || '');
+}
+
+function buildTrendXAxisLabelMap(filtered, categories, dailyLabels, period) {
+    const labelMap = {};
+    const n = filtered.length;
+    if (n === 0) return labelMap;
+
+    if (period === '1W') {
+        for (let i = 0; i < n; i++) {
+            labelMap[categories[i]] = dailyLabels[i];
+        }
+        return labelMap;
+    }
+
+    // 1개월 이상 기간: 일별 포인트는 유지하되 X축 하단은 월 전환/기준 라벨 위주로 간격 배치
+    const minGap = Math.max(2, Math.ceil(n / 6));
+    const labelByIdx = new Array(n).fill('');
+    const getYearMonth = (idx) => {
+        const parts = String((filtered[idx] && filtered[idx].snapshot_date) || '').split('-');
+        return parts.length === 3 ? `${parts[0]}-${parts[1]}` : '';
+    };
+    const getMonthLabel = (idx) => {
+        const parts = String((filtered[idx] && filtered[idx].snapshot_date) || '').split('-');
+        const m = parts.length === 3 ? Number(parts[1]) : NaN;
+        return Number.isFinite(m) && m >= 1 && m <= 12 ? `${m}월` : dailyLabels[idx];
+    };
+
+    let lastPlaced = -Infinity;
+    let firstTransitionIdx = -1;
+    for (let i = 1; i < n; i++) {
+        const ym = getYearMonth(i);
+        const prevYm = getYearMonth(i - 1);
+        if (ym && prevYm && ym !== prevYm && (i - lastPlaced) >= minGap) {
+            labelByIdx[i] = getMonthLabel(i);
+            lastPlaced = i;
+            if (firstTransitionIdx === -1) firstTransitionIdx = i;
+        }
+    }
+
+    if (firstTransitionIdx === -1 || firstTransitionIdx >= minGap) {
+        labelByIdx[0] = getMonthLabel(0);
+        if (lastPlaced < 0) lastPlaced = 0;
+    }
+
+    if (n > 1 && (n - 1 - lastPlaced) >= minGap) {
+        labelByIdx[n - 1] = dailyLabels[n - 1];
+    }
+
+    for (let i = 0; i < n; i++) {
+        labelMap[categories[i]] = labelByIdx[i];
+    }
+    return labelMap;
+}
+
 function renderAssetTrendChart() {
     const chartEl = document.getElementById('assetTrendChart');
     if (!chartEl || typeof ApexCharts === 'undefined') return;
 
-    let categories = [];
     let netWorthSeries = [];
     let costSeries = [];
 
@@ -229,11 +285,11 @@ function renderAssetTrendChart() {
         filtered = dailyData.filter(d => d.snapshot_date >= cutoff);
     }
 
-    // 날짜 형식 깔끔하게 포맷 (2026-10-20 -> 10.20)
-    categories = filtered.map(d => {
-        const parts = (d.snapshot_date || '').split('-');
-        return parts.length === 3 ? `${parts[1]}.${parts[2]}` : d.snapshot_date;
-    });
+    // 고유 날짜 키(YYYY-MM-DD) 유지 + 툴팁용 일별 MM.DD 포맷 + X축 라벨 맵 분리
+    const categories = filtered.map((d, idx) => d.snapshot_date || `pt-${idx}`);
+    const dailyLabels = filtered.map(d => formatTrendShortDate(d.snapshot_date));
+    const xAxisLabelMap = buildTrendXAxisLabelMap(filtered, categories, dailyLabels, currentTrendPeriod);
+
     netWorthSeries = filtered.map(d => d.net_worth);
     costSeries = filtered.map(d => d.invested);
 
@@ -286,6 +342,11 @@ function renderAssetTrendChart() {
         xaxis: {
             categories: categories,
             labels: {
+                rotate: 0,
+                rotateAlways: false,
+                hideOverlappingLabels: true,
+                trim: false,
+                formatter: (val) => Object.prototype.hasOwnProperty.call(xAxisLabelMap, val) ? xAxisLabelMap[val] : '',
                 style: { colors: '#94a3b8', fontSize: '10px' }
             },
             axisBorder: { show: false },
@@ -301,6 +362,12 @@ function renderAssetTrendChart() {
         tooltip: {
             shared: true,
             theme: 'dark',
+            x: {
+                formatter: (val, opts) => {
+                    const idx = opts && typeof opts.dataPointIndex === 'number' ? opts.dataPointIndex : -1;
+                    return (idx >= 0 && dailyLabels[idx]) ? dailyLabels[idx] : formatTrendShortDate(val);
+                }
+            },
             y: {
                 formatter: (val) => formatMoney(val, cur)
             }

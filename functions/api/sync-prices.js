@@ -6,7 +6,7 @@
 //     price_cache(D1)·assets.current_price 가 함께 갱신되어 두 경로의 값이 어긋나지 않음
 //   - force 모드: 10초 이내에 받아온 값만 재사용하고 나머지는 네이버에서 새로 조회
 // ------------------------------------------------------------------
-import { getQuotes, normalizeTickers } from '../_utils/quotes.js';
+import { getQuotes, getUsdKrwRate, normalizeTickers } from '../_utils/quotes.js';
 
 export async function onRequestPost(context) {
     const { env } = context;
@@ -24,9 +24,12 @@ export async function onRequestPost(context) {
             });
         }
 
-        // 2. 공용 시세 모듈로 일괄 조회 (assets.current_price 동기 반영)
+        // 2. 공용 시세 모듈로 일괄 조회 (assets.current_price 및 USD/KRW 환율 동기 반영)
         const { valid } = normalizeTickers(assets.map(a => a.ticker));
-        const { quotes } = await getQuotes({ db, tickers: valid, force: true, ttlSec: 30, ctx: null, persistAssets: true });
+        const [{ quotes, failed }, fxRateObj] = await Promise.all([
+            getQuotes({ db, tickers: valid, force: true, ttlSec: 30, ctx: null, persistAssets: true }),
+            getUsdKrwRate({ db, force: true, ttlSec: 30, ctx: null }).catch(() => null)
+        ]);
 
         const updatedList = Object.values(quotes)
             .filter(q => !q.stale)
@@ -36,6 +39,9 @@ export async function onRequestPost(context) {
             success: true,
             totalCount: assets.length,
             updatedCount: updatedList.length,
+            failedCount: failed.length,
+            failedTickers: failed,
+            fxRate: fxRateObj ? fxRateObj.rate : null,
             updatedAt: new Date().toISOString(),
             dailyRates: updatedList.reduce((acc, cur) => {
                 acc[cur.ticker] = cur.dailyRate;

@@ -418,20 +418,22 @@ export async function onRequestGet(context) {
             console.error("차트 데이터 조회 에러:", chartErr.message);
         }
 
-        // 9. 동기화 서버 시각 추출 (스냅샷 조회 시각이 아닌 실제 시세 캐시(price_cache) 기준)
+        // 9. 단일 시스템 동기화 시각 추출 (계좌 선택과 무관하게 시스템이 가장 최근 시세를 일괄 수집/갱신한 price_cache 기준)
         let serverSyncTime = null;
         try {
-            let latestFetchedAt = holdings.reduce(
-                (max, h) => Math.max(max, Number(h.price_fetched_at) || 0),
-                0
-            );
+            let latestFetchedAt = 0;
+            await ensurePriceCacheTable(db);
+            const pcTimeRes = await db.prepare(
+                "SELECT MAX(fetched_at) AS latest_fetched_at FROM price_cache WHERE ticker != ?"
+            ).bind(FX_TICKER).first();
+            if (pcTimeRes && Number(pcTimeRes.latest_fetched_at) > 0) {
+                latestFetchedAt = Number(pcTimeRes.latest_fetched_at);
+            }
             if (!latestFetchedAt) {
-                const pcTimeRes = await db.prepare(
-                    "SELECT MAX(fetched_at) AS latest_fetched_at FROM price_cache WHERE ticker != ?"
-                ).bind(FX_TICKER).first();
-                if (pcTimeRes && Number(pcTimeRes.latest_fetched_at) > 0) {
-                    latestFetchedAt = Number(pcTimeRes.latest_fetched_at);
-                }
+                latestFetchedAt = holdings.reduce(
+                    (max, h) => Math.max(max, Number(h.price_fetched_at) || 0),
+                    0
+                );
             }
             if (latestFetchedAt > 0) {
                 serverSyncTime = kstDateTimeString(new Date(latestFetchedAt));

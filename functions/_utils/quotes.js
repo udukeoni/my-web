@@ -129,8 +129,10 @@ const toNumber = (v) => {
 
 export function parseNaverBasic(ticker, data) {
     if (!data) return null;
-    const price = toNumber(data.nowPrice || data.closePrice);
-    if (!Number.isFinite(price) || price <= 0) return null;
+    const price = [data.nowPrice, data.closePrice, data.overMarketPriceInfo?.overPrice]
+        .map(toNumber)
+        .find(v => Number.isFinite(v) && v > 0);
+    if (!price) return null;
 
     const code = data.compareToPreviousPrice ? String(data.compareToPreviousPrice.code || '') : '';
     const isDown = code === '4' || code === '5';
@@ -175,7 +177,8 @@ async function fetchJsonWithTimeout(url) {
         const res = await fetch(url, {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                'Accept': 'application/json'
+                'Accept': 'application/json',
+                'Referer': 'https://m.stock.naver.com/'
             },
             signal: controller.signal
         });
@@ -197,14 +200,21 @@ async function resolveOverseasUrls(ticker) {
         if (acRes.ok && acRes.data && Array.isArray(acRes.data.items)) {
             const rawList = Array.isArray(acRes.data.items[0]) ? acRes.data.items[0] : acRes.data.items;
             const exact = rawList.find(item => {
-                if (!item || typeof item !== 'object') return false;
+                if (!item) return false;
+                if (Array.isArray(item)) {
+                    const code = String(item[1] || '').trim().toUpperCase();
+                    return code === ticker || code.split('.')[0] === ticker;
+                }
+                if (typeof item !== 'object') return false;
                 const code = String(item.code || '').trim().toUpperCase();
                 const reuters = String(item.reutersCode || '').trim().toUpperCase();
                 return code === ticker || reuters === ticker || reuters.split('.')[0] === ticker;
             });
             if (exact) {
-                const reutersCode = String(exact.reutersCode || exact.code || ticker).trim();
-                const itemUrl = String(exact.url || '');
+                const reutersCode = Array.isArray(exact)
+                    ? String(exact[1] || ticker).trim()
+                    : String(exact.reutersCode || exact.code || ticker).trim();
+                const itemUrl = Array.isArray(exact) ? '' : String(exact.url || '');
                 if (itemUrl.includes('/worldstock/etf/')) {
                     candidates.push(`https://api.stock.naver.com/etf/${encodeURIComponent(reutersCode)}/basic`);
                 } else if (itemUrl.includes('/worldstock/stock/')) {
@@ -223,9 +233,12 @@ async function resolveOverseasUrls(ticker) {
     const fallbacks = [
         `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.O/basic`,
         `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.N/basic`,
-        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}/basic`,
+        `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.K/basic`,
+        `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}.A/basic`,
         `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}.K/basic`,
         `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}.O/basic`,
+        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}.N/basic`,
+        `https://api.stock.naver.com/etf/${encodeURIComponent(ticker)}/basic`,
         `https://api.stock.naver.com/stock/${encodeURIComponent(ticker)}/basic`
     ];
     for (const u of fallbacks) {

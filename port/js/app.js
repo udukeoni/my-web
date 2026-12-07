@@ -598,10 +598,12 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
             applyFxRateData(data.fxRate);
         }
 
-        if (!hasInitialPriceLoad) {
-            const rawSyncTime = data.lastSyncTime || (data.summary && data.summary.lastUpdated) || null;
-            const formattedSyncTime = rawSyncTime ? formatKstDateTime(rawSyncTime) : null;
-            updateSyncTooltipDisplay(formattedSyncTime || null, data.currentUser);
+        const rawSyncTime = data.lastSyncTime || (data.summary && data.summary.lastUpdated) || '';
+        const formattedSyncTime = rawSyncTime ? formatKstDateTime(rawSyncTime) : '';
+        if (formattedSyncTime) {
+            updateSyncTooltipDisplay(formattedSyncTime, data.currentUser);
+        } else {
+            updateSyncTooltipDisplay(undefined, data.currentUser);
         }
 
         populateAccountOptions(cachedAccounts);

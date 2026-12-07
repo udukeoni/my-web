@@ -36,6 +36,7 @@ const LivePrice = (() => {
     let holidayDateKst = null;
     let serverPollSec = null;
     let serverMarketLabel = null;
+    let lastTickersKey = '';
 
     // ---------- KST 시간 계산 (UTC+9 고정) ----------
     const kstNow = (now = Date.now()) => new Date(now + 9 * 3600 * 1000);
@@ -80,8 +81,10 @@ const LivePrice = (() => {
         const el = document.getElementById('liveStatusBadge');
         if (!el) return;
         const session = currentSession();
+        const activeTickers = (tickersProvider() || []).filter(Boolean);
+        const hasOverseasTicker = activeTickers.some(t => !/^[0-9]{5}[0-9A-Z]$/.test(String(t).trim().toUpperCase()));
         const poll = (serverPollSec !== null && serverPollSec !== undefined) ? serverPollSec : POLL_SEC[session];
-        const isOverseasOpen = serverMarketLabel === '해외 장중';
+        const isOverseasOpen = hasOverseasTicker && serverMarketLabel === '해외 장중';
         let dot = 'bg-slate-300';
         let text = isOverseasOpen ? '해외장중' : (LABEL[session] || '장마감');
         let textColor = 'text-slate-400';
@@ -112,6 +115,16 @@ const LivePrice = (() => {
         if (timer) clearTimeout(timer);
         timer = null;
         nextRunAt = 0;
+    }
+
+    function resetMarketState() {
+        serverPollSec = null;
+        serverMarketLabel = null;
+        lastTickersKey = '';
+        lastFetchAt = 0;
+        errorCount = 0;
+        clearTimer();
+        updateBadge();
     }
 
     function effectivePollSec() {
@@ -168,10 +181,18 @@ const LivePrice = (() => {
             try { await inFlight; } catch (_) {}
         }
 
-        const tickers = [...new Set((tickersProvider() || []).filter(Boolean))];
+        const tickers = [...new Set((tickersProvider() || []).map(t => String(t || '').trim().toUpperCase()).filter(Boolean))];
+        const tickersKey = tickers.join(',');
+        if (tickersKey !== lastTickersKey) {
+            serverPollSec = null;
+            serverMarketLabel = null;
+            lastTickersKey = tickersKey;
+        }
         const needFx = Boolean(fxNeededProvider());
         if (tickers.length === 0 && !needFx) {
             // 주식 보유가 없는 국내 계좌(은행/저축은행/CMA 등)는 시세 호출 자체를 생략
+            serverPollSec = null;
+            serverMarketLabel = null;
             scheduleNext();
             return null;
         }
@@ -206,6 +227,9 @@ const LivePrice = (() => {
                 if (data.market && data.market.pollIntervalSec !== undefined) {
                     serverPollSec = Number(data.market.pollIntervalSec);
                     serverMarketLabel = data.market.label || null;
+                } else {
+                    serverPollSec = null;
+                    serverMarketLabel = null;
                 }
 
                 try { onQuotes(data, reason); } catch (cbErr) { console.error('시세 반영 오류:', cbErr); }
@@ -249,7 +273,13 @@ const LivePrice = (() => {
         if (typeof getTickers === 'function') tickersProvider = getTickers;
         if (typeof needsFx === 'function') fxNeededProvider = needsFx;
         if (typeof onUpdate === 'function') onQuotes = onUpdate;
-        if (started) return;
+        serverPollSec = null;
+        serverMarketLabel = null;
+        lastTickersKey = '';
+        if (started) {
+            updateBadge();
+            return;
+        }
         started = true;
         document.addEventListener('visibilitychange', handleVisibility);
         window.addEventListener('pageshow', (e) => { if (e.persisted) handleVisibility(); }); // bfcache 복귀
@@ -268,6 +298,7 @@ const LivePrice = (() => {
         start,
         refresh,
         updateBadge,
+        resetMarketState,
         setLastUpdatedKst,
         getSession: currentSession,
         getLastUpdatedKst: () => lastUpdatedKst,

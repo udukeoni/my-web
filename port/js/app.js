@@ -1590,6 +1590,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     txAcc.value = currentAccount;
                 }
             }
+            if (typeof LivePrice !== 'undefined' && typeof LivePrice.resetMarketState === 'function') {
+                LivePrice.resetMarketState();
+            }
             fetchD1Portfolio();
         });
     }

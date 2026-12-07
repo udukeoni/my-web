@@ -16,7 +16,8 @@ const NAVER_AC_URL = (query) => `https://ac.stock.naver.com/ac?q=${encodeURIComp
 const NAVER_FX_URL = 'https://api.stock.naver.com/marketindex/exchange/FX_USDKRW';
 const EDGE_CACHE_ORIGIN = 'https://price-cache.internal/quote/';
 const TICKER_RE = /^[0-9A-Z.\-]{1,12}$/;
-const KRX_TICKER_RE = /^[0-9]{5}[0-9A-Z]$/;
+export const KRX_TICKER_RE = /^[0-9]{5}[0-9A-Z]$/;
+const OVERSEAS_OPEN_STATUSES = new Set(['OPEN', 'PRE', 'PRE_MARKET', 'AFTER', 'AFTER_MARKET']);
 const FETCH_TIMEOUT_MS = 4500;
 const MAX_CONCURRENCY = 8;
 
@@ -50,6 +51,43 @@ let priceCacheTableReady = false;
 //    CLOSED  : 평일 그 외 시간
 //    WEEKEND : 토/일
 // ---------------------------------------------------------------
+export function isKrxTicker(ticker) {
+    return KRX_TICKER_RE.test(String(ticker || '').trim().toUpperCase());
+}
+
+export function isOverseasOpenStatus(status) {
+    return OVERSEAS_OPEN_STATUSES.has(String(status || '').trim().toUpperCase());
+}
+
+// 미국 동부시간(ET, 서머타임 자동 반영) 기준 미장 운영 구간 판별
+//   OPEN     : 평일 09:30 ~ 16:00 ET (정규장)
+//   EXTENDED : 평일 04:00 ~ 09:30, 16:00 ~ 20:00 ET (프리/애프터마켓)
+//   CLOSED   : 그 외 시간 및 주말
+export function getUsMarketSession(now = new Date()) {
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York',
+            weekday: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        }).formatToParts(now);
+        const get = (type) => (parts.find(p => p.type === type) || {}).value || '';
+        const weekday = get('weekday');
+        if (weekday === 'Sat' || weekday === 'Sun') return 'CLOSED';
+        const hour = Number(get('hour')) % 24;
+        const minute = Number(get('minute'));
+        const totalMin = hour * 60 + minute;
+        if (totalMin >= 9 * 60 + 30 && totalMin < 16 * 60) return 'OPEN';
+        if ((totalMin >= 4 * 60 && totalMin < 9 * 60 + 30) || (totalMin >= 16 * 60 && totalMin < 20 * 60)) {
+            return 'EXTENDED';
+        }
+        return 'CLOSED';
+    } catch (_) {
+        return 'CLOSED';
+    }
+}
+
 export function getMarketSession(now = new Date()) {
     const kst = new Date(now.getTime() + 9 * 3600 * 1000);
     const day = kst.getUTCDay();
@@ -156,6 +194,12 @@ export function parseNaverBasic(ticker, data) {
     }
 
     const prevClose = Number((price - change).toFixed(4));
+    const rawStatus = String(data.marketStatus || '').trim().toUpperCase();
+    const overStatus = String(data.overMarketPriceInfo?.overMarketStatus || '').trim().toUpperCase();
+    let marketStatus = rawStatus || null;
+    if (!isKrxTicker(ticker) && !isOverseasOpenStatus(rawStatus) && isOverseasOpenStatus(overStatus)) {
+        marketStatus = overStatus;
+    }
 
     return {
         ticker,
@@ -164,7 +208,7 @@ export function parseNaverBasic(ticker, data) {
         prevClose: prevClose > 0 ? prevClose : null,
         change: Number(change.toFixed(4)),
         changeRate: Number(changeRate.toFixed(2)),
-        marketStatus: data.marketStatus || null,
+        marketStatus,
         tradedAt: data.localTradedAt || null,
         fetchedAt: Date.now()
     };

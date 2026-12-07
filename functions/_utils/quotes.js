@@ -31,12 +31,12 @@ export const FORCE_MIN_AGE_SEC = 2;
 
 // 장 상태별 서버 캐시 TTL(초) 및 클라이언트 권장 폴링 주기(초, 0 = 폴링 중지)
 export const SESSION_POLICY = {
-    OPEN:    { ttl: 30,   poll: 30,   label: '장중' },
-    PRE:     { ttl: 60,   poll: 60,   label: '장 시작 전' },
-    POST:    { ttl: 60,   poll: 120,  label: '장 마감 정리' },
-    CLOSED:  { ttl: 1800, poll: 0,    label: '장 마감' },
-    WEEKEND: { ttl: 3600, poll: 0,    label: '주말 휴장' },
-    HOLIDAY: { ttl: 1800, poll: 0,    label: '휴장일' }
+    OPEN:    { ttl: 30,   poll: 30,   label: '국내장중' },
+    PRE:     { ttl: 60,   poll: 0,    label: '장마감' },
+    POST:    { ttl: 60,   poll: 0,    label: '장마감' },
+    CLOSED:  { ttl: 1800, poll: 0,    label: '장마감' },
+    WEEKEND: { ttl: 3600, poll: 0,    label: '휴장' },
+    HOLIDAY: { ttl: 1800, poll: 0,    label: '휴장' }
 };
 
 const memoryCache = new Map();   // ticker -> quote

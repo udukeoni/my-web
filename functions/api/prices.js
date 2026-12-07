@@ -98,9 +98,12 @@ async function handle(context, rawTickers, force, includeFx = false) {
     const finalPolicy = SESSION_POLICY[session];
     const overseasQuotes = quoteList.filter(q => !isKrxTicker(q.ticker));
     const hasOverseasOpenQuote = overseasQuotes.some(q => isOverseasOpenStatus(q.marketStatus));
-    const effectivePollSec = hasOverseasOpenQuote
-        ? Math.min(finalPolicy.poll || 30, 30)
-        : (hasOverseasTicker && usSession !== 'CLOSED' ? Math.max(finalPolicy.poll || 0, 60) : finalPolicy.poll);
+    const isDomesticOpen = session === 'OPEN';
+    const isMarketOpen = isDomesticOpen || hasOverseasOpenQuote;
+    const marketLabel = isDomesticOpen
+        ? '국내장중'
+        : (hasOverseasOpenQuote ? '해외장중' : finalPolicy.label);
+    const effectivePollSec = isMarketOpen ? 30 : 0;
 
     const latestFetchedAt = quoteList.reduce((max, q) => Math.max(max, q.fetchedAt || 0), 0);
 
@@ -110,9 +113,9 @@ async function handle(context, rawTickers, force, includeFx = false) {
         updatedAt: latestFetchedAt ? new Date(latestFetchedAt).toISOString() : null,
         updatedAtKst: latestFetchedAt ? kstDateTimeString(new Date(latestFetchedAt)) : null,
         market: {
-            session: hasOverseasOpenQuote && session !== 'OPEN' ? 'OPEN' : session,
-            label: hasOverseasOpenQuote && session !== 'OPEN' ? '해외 장중' : finalPolicy.label,
-            isOpen: session === 'OPEN' || hasOverseasOpenQuote,
+            session: hasOverseasOpenQuote && !isDomesticOpen ? 'OPEN' : session,
+            label: marketLabel,
+            isOpen: isMarketOpen,
             cacheTtlSec: hasOverseasTicker ? Math.min(finalPolicy.ttl, overseasTtl) : finalPolicy.ttl,
             pollIntervalSec: effectivePollSec
         },

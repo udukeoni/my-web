@@ -12,9 +12,9 @@
 //  - 실패 시 지수 백오프(최대 5분), 동시 요청 병합, 서버 휴장일 힌트 반영
 // ------------------------------------------------------------------
 const LivePrice = (() => {
-    const POLL_SEC = { OPEN: 30, PRE: 60, POST: 120, CLOSED: 0, WEEKEND: 0, HOLIDAY: 0 };
+    const POLL_SEC = { OPEN: 30, PRE: 0, POST: 0, CLOSED: 0, WEEKEND: 0, HOLIDAY: 0 };
     const LABEL = {
-        OPEN: '실시간', PRE: '프리장', POST: '장마감',
+        OPEN: '국내장중', PRE: '장마감', POST: '장마감',
         CLOSED: '장마감', WEEKEND: '휴장', HOLIDAY: '휴장'
     };
     const SESSION_BOUNDARIES_MIN = [8 * 60 + 30, 9 * 60, 15 * 60 + 30, 16 * 60];
@@ -84,9 +84,14 @@ const LivePrice = (() => {
         const activeTickers = (tickersProvider() || []).filter(Boolean);
         const hasOverseasTicker = activeTickers.some(t => !/^[0-9]{5}[0-9A-Z]$/.test(String(t).trim().toUpperCase()));
         const poll = (serverPollSec !== null && serverPollSec !== undefined) ? serverPollSec : POLL_SEC[session];
-        const isOverseasOpen = hasOverseasTicker && serverMarketLabel === '해외 장중';
+        const isOverseasOpen = hasOverseasTicker && (serverMarketLabel === '해외장중' || serverMarketLabel === '해외 장중') && poll > 0;
+        const isDomesticOpen = session === 'OPEN';
+        const closedLabel = (serverMarketLabel === '휴장' || session === 'WEEKEND' || session === 'HOLIDAY')
+            ? '휴장'
+            : (LABEL[session] || '장마감');
+
         let dot = 'bg-slate-300';
-        let text = isOverseasOpen ? '해외장중' : (LABEL[session] || '장마감');
+        let text = closedLabel;
         let textColor = 'text-slate-400';
 
         if (document.hidden) {
@@ -95,14 +100,14 @@ const LivePrice = (() => {
             dot = 'bg-rose-500';
             text = '재연결';
             textColor = 'text-rose-500';
-        } else if (session === 'OPEN' || (poll > 0 && isOverseasOpen)) {
+        } else if (isDomesticOpen) {
             dot = 'bg-emerald-500 animate-pulse';
-            text = isOverseasOpen ? '해외장중' : '실시간';
+            text = '국내장중';
             textColor = 'text-emerald-600';
-        } else if (poll > 0) {
-            dot = 'bg-amber-400';
-            text = LABEL[session] || '프리장';
-            textColor = 'text-amber-600';
+        } else if (isOverseasOpen) {
+            dot = 'bg-emerald-500 animate-pulse';
+            text = '해외장중';
+            textColor = 'text-emerald-600';
         }
 
         el.className = `inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap select-none cursor-pointer ${textColor}`;

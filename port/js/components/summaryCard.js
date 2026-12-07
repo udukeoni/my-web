@@ -215,42 +215,15 @@ function buildTrendXAxisLabelMap(filtered, categories, dailyLabels, period) {
         return labelMap;
     }
 
-    // 1개월 이상 기간: 일별 포인트는 유지하되 X축 하단은 월 전환/기준 라벨 위주로 간격 배치
-    const minGap = Math.max(2, Math.ceil(n / 6));
-    const labelByIdx = new Array(n).fill('');
-    const getYearMonth = (idx) => {
-        const parts = String((filtered[idx] && filtered[idx].snapshot_date) || '').split('-');
-        return parts.length === 3 ? `${parts[0]}-${parts[1]}` : '';
-    };
-    const getMonthLabel = (idx) => {
-        const parts = String((filtered[idx] && filtered[idx].snapshot_date) || '').split('-');
-        const m = parts.length === 3 ? Number(parts[1]) : NaN;
-        return Number.isFinite(m) && m >= 1 && m <= 12 ? `${m}월` : dailyLabels[idx];
-    };
-
-    let lastPlaced = -Infinity;
-    let firstTransitionIdx = -1;
-    for (let i = 1; i < n; i++) {
-        const ym = getYearMonth(i);
-        const prevYm = getYearMonth(i - 1);
-        if (ym && prevYm && ym !== prevYm && (i - lastPlaced) >= minGap) {
-            labelByIdx[i] = getMonthLabel(i);
-            lastPlaced = i;
-            if (firstTransitionIdx === -1) firstTransitionIdx = i;
-        }
-    }
-
-    if (firstTransitionIdx === -1 || firstTransitionIdx >= minGap) {
-        labelByIdx[0] = getMonthLabel(0);
-        if (lastPlaced < 0) lastPlaced = 0;
-    }
-
-    if (n > 1 && (n - 1 - lastPlaced) >= minGap) {
-        labelByIdx[n - 1] = dailyLabels[n - 1];
-    }
-
+    // 1개월 이상 기간: 일별 포인트는 유지하되 X축 하단은 각 월의 1일(-01) 포인트에만 'M월' 라벨 표시
     for (let i = 0; i < n; i++) {
-        labelMap[categories[i]] = labelByIdx[i];
+        const parts = String((filtered[i] && filtered[i].snapshot_date) || '').split('-');
+        if (parts.length === 3 && parts[2] === '01') {
+            const m = Number(parts[1]);
+            labelMap[categories[i]] = (Number.isFinite(m) && m >= 1 && m <= 12) ? `${m}월` : '';
+        } else {
+            labelMap[categories[i]] = '';
+        }
     }
     return labelMap;
 }
@@ -344,7 +317,7 @@ function renderAssetTrendChart() {
             labels: {
                 rotate: 0,
                 rotateAlways: false,
-                hideOverlappingLabels: true,
+                hideOverlappingLabels: currentTrendPeriod === '1W',
                 trim: false,
                 formatter: (val) => Object.prototype.hasOwnProperty.call(xAxisLabelMap, val) ? xAxisLabelMap[val] : '',
                 style: { colors: '#94a3b8', fontSize: '10px' }

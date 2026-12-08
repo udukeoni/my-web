@@ -1,0 +1,16 @@
+# .github/workflows/sync-interest-rates.yml
+name: 예금·CMA 적용 금리 일일 동기화 (매일 09:00 KST)
+
+on:
+  schedule:
+    # 한국 시간(KST, UTC+9) 매일 09:00 = UTC 00:00
+    - cron: '0 0 * * *'
+  workflow_dispatch: # 필요 시 깃허브 Actions 탭에서 수동 즉시 실행 가능
+
+jobs:
+  sync-interest-rates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 예금·CMA 금리 D1 DB 동기화 API 호출
+        run: |
+          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-interest-rates"

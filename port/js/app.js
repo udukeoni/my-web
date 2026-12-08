@@ -511,14 +511,36 @@ function renderPortfolioView(mode = 'full', changedTickers = {}) {
         renderSummaryCard(summary, cachedPortfolioData.chartData);
     }
 
-    // 2) 우측 자산비중 / 섹터·테마 / 자산구성 패널 (현재 선택된 탭 기준으로 즉시 갱신)
-    const activeAllocTab = (typeof getAllocationPanelTab === 'function') ? getAllocationPanelTab() : 'ALLOCATION';
-    if (activeAllocTab === 'SECTOR' && typeof renderSectorThemeView === 'function') {
-        renderSectorThemeView(holdings);
-    } else if (activeAllocTab === 'COMPOSITION' && typeof renderAssetCompositionView === 'function') {
-        renderAssetCompositionView(holdings, summary);
-    } else if (typeof renderTreemapChart === 'function') {
-        renderTreemapChart(holdings);
+    // 2) 우측 자산비중 / 섹터·테마 / 자산구성 / 예상이자 패널
+    const isInterestMode = (typeof isInterestRateAccount === 'function')
+        && isInterestRateAccount(currentAccount, cachedAccounts);
+
+    if (isInterestMode && typeof renderExpectedInterestView === 'function') {
+        const currentAccObj = cachedAccounts.find(a => a.account_id === currentAccount) || null;
+        renderExpectedInterestView({
+            accountId: currentAccount,
+            account: currentAccObj,
+            summary
+        });
+    } else {
+        const activeAllocTab = (typeof getAllocationPanelTab === 'function') ? getAllocationPanelTab() : 'ALLOCATION';
+        const interestViewEl = document.getElementById('expectedInterestView');
+        const wasInterestVisible = Boolean(interestViewEl && !interestViewEl.classList.contains('hidden'));
+
+        if (wasInterestVisible && typeof setAllocationPanelTab === 'function') {
+            setAllocationPanelTab(activeAllocTab);
+        } else {
+            if (typeof syncRightPanelInterestMode === 'function') {
+                syncRightPanelInterestMode(false);
+            }
+            if (activeAllocTab === 'SECTOR' && typeof renderSectorThemeView === 'function') {
+                renderSectorThemeView(holdings);
+            } else if (activeAllocTab === 'COMPOSITION' && typeof renderAssetCompositionView === 'function') {
+                renderAssetCompositionView(holdings, summary);
+            } else if (typeof renderTreemapChart === 'function') {
+                renderTreemapChart(holdings);
+            }
+        }
     }
 
     // 3) 보유 종목 / 리밸런싱 테이블
@@ -837,7 +859,14 @@ function setupTabButtons() {
             btn.className = 'tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap';
 
             currentView = btn.getAttribute('data-view');
-            fetchD1Portfolio();
+            if (typeof loadInterestRates === 'function') {
+        loadInterestRates().then(() => {
+            if (cachedPortfolioData && typeof isInterestRateAccount === 'function' && isInterestRateAccount(currentAccount, cachedAccounts)) {
+                renderPortfolioView('full');
+            }
+        });
+    }
+    fetchD1Portfolio();
         });
     });
 }
@@ -1860,7 +1889,14 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof LivePrice !== 'undefined' && typeof LivePrice.resetMarketState === 'function') {
                 LivePrice.resetMarketState();
             }
-            fetchD1Portfolio();
+            if (typeof loadInterestRates === 'function') {
+        loadInterestRates().then(() => {
+            if (cachedPortfolioData && typeof isInterestRateAccount === 'function' && isInterestRateAccount(currentAccount, cachedAccounts)) {
+                renderPortfolioView('full');
+            }
+        });
+    }
+    fetchD1Portfolio();
         });
     }
 
@@ -1876,6 +1912,13 @@ document.addEventListener('DOMContentLoaded', () => {
             getTickers: getLiveTickers,
             needsFx: needsFxSync,
             onUpdate: handleLivePriceUpdate
+        });
+    }
+    if (typeof loadInterestRates === 'function') {
+        loadInterestRates().then(() => {
+            if (cachedPortfolioData && typeof isInterestRateAccount === 'function' && isInterestRateAccount(currentAccount, cachedAccounts)) {
+                renderPortfolioView('full');
+            }
         });
     }
     fetchD1Portfolio();

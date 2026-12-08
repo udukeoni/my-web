@@ -674,10 +674,21 @@ function getAllocationPanelTab() {
 }
 
 function setAllocationPanelTab(tabName) {
+    if (tabName === 'INTEREST') {
+        if (typeof syncRightPanelInterestMode === 'function') {
+            syncRightPanelInterestMode(true);
+        }
+        return;
+    }
+
     const nextTab = (tabName === 'SECTOR' || tabName === 'COMPOSITION') ? tabName : 'ALLOCATION';
     currentAllocationTab = nextTab;
 
-    const buttons = document.querySelectorAll('.allocation-tab-btn');
+    if (typeof syncRightPanelInterestMode === 'function') {
+        syncRightPanelInterestMode(false);
+    }
+
+    const buttons = document.querySelectorAll('#allocationPanelTabs .allocation-tab-btn[data-panel-tab="ALLOCATION"], #allocationPanelTabs .allocation-tab-btn[data-panel-tab="SECTOR"], #allocationPanelTabs .allocation-tab-btn[data-panel-tab="COMPOSITION"]');
     buttons.forEach(btn => {
         const isActive = btn.getAttribute('data-panel-tab') === nextTab;
         btn.className = isActive

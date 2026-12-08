@@ -111,3 +111,15 @@ CREATE TABLE IF NOT EXISTS login_logs (
     login_status TEXT NOT NULL,
     attempt_time TEXT DEFAULT (datetime('now', 'localtime'))
 );
+
+-- 9. 예금/CMA 계좌 현재 적용 금리 (account_interest_rates) - 계좌별 1건만 유지
+CREATE TABLE IF NOT EXISTS account_interest_rates (
+    account_id TEXT PRIMARY KEY,
+    product_name TEXT,
+    annual_rate REAL NOT NULL,
+    base_rate REAL,
+    tax_rate REAL DEFAULT 15.4,
+    source_type TEXT,
+    rate_as_of TEXT,
+    updated_at TEXT
+);

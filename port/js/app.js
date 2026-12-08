@@ -1391,6 +1391,43 @@ function extractAmountByRegexList(text, regexList, isUsd = false, preferNonZero 
     return zeroFallback;
 }
 
+function isValidKrwBalanceCandidate(rawToken, immediateTrailing = '', isUsd = false) {
+    if (!rawToken) return false;
+    if (/%|pt\b/i.test(immediateTrailing)) {
+        return false;
+    }
+    const compact = String(rawToken).trim().replace(/\s+/g, '');
+    if (!isUsd && /\.\d{1,2}$/.test(compact)) {
+        return false;
+    }
+    return true;
+}
+
+function extractSamsungCmaAssetAmount(cleanText, isUsd = false) {
+    // 1순위: CMA 또는 계좌번호 패턴이 나타난 상단 영역 이후의 '자산' 금액
+    const cmaHeaderMatch = /(?:CMA|\d{2,}-\d{2,}(?:-\d+)?)/i.exec(cleanText);
+    const searchScopes = cmaHeaderMatch
+        ? [cleanText.slice(cmaHeaderMatch.index), cleanText]
+        : [cleanText];
+
+    const assetRegex = /(?:^|[\s\n])(?:총\s*)?자산[\s:：\-]*([0-9][0-9.,]*)(\s*(?:원|KRW)?\s*(?:\([^)\n]*\)|%|pt\b)?)/gi;
+
+    for (const scope of searchScopes) {
+        assetRegex.lastIndex = 0;
+        let match;
+        while ((match = assetRegex.exec(scope)) !== null) {
+            const rawToken = match[1];
+            const immediateTrailing = match[2] || '';
+            if (!isValidKrwBalanceCandidate(rawToken, immediateTrailing, isUsd)) continue;
+            const parsed = parseOcrAmountToken(rawToken, isUsd);
+            if (parsed !== null && parsed > 0) {
+                return parsed;
+            }
+        }
+    }
+    return null;
+}
+
 function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
     const normalizedText = String(rawText || '').replace(/\r/g, '\n');
     const cleanText = normalizedText.replace(/[ \t]+/g, ' ');
@@ -1414,24 +1451,17 @@ function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
         }
     }
 
-    // 2. 삼성증권 CMA: CMA 상품 평가금액 또는 상단 자산 큰 금액 최우선 추출
+    // 2. 삼성증권 CMA: 상단 계좌번호(CMA) 영역의 '자산' 다음 금액 최우선 추출
     if (isSamsungCma) {
+        const cmaAssetVal = extractSamsungCmaAssetAmount(cleanText, isUsd);
+        if (cmaAssetVal !== null) {
+            return { amount: cmaAssetVal, sourceLabel: 'CMA 자산' };
+        }
+
         const cmaEvalVal = extractAmountByRegexList(cleanText, [
             /CMA[^\n]{0,40}평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i,
             /평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i
         ], isUsd, true);
-        if (cmaEvalVal !== null && cmaEvalVal > 0) {
-            return { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
-        }
-
-        const topAssetVal = extractAmountByRegexList(cleanText, [
-            /(?:^|[\s\n])(?:총\s*)?자산[\s:：\-]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:원|KRW)?/,
-            /(?:^|[\s\n])(?:총\s*)?자산[\s:：\-]*([0-9][0-9.,]*)\s*원/
-        ], isUsd, true);
-        if (topAssetVal !== null && topAssetVal > 0) {
-            return { amount: topAssetVal, sourceLabel: '상단 자산' };
-        }
-
         if (cmaEvalVal !== null) {
             return { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
         }

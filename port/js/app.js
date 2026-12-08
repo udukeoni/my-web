@@ -1302,7 +1302,7 @@ function setupAddAccountModal() {
     }
 }
 
-function setupOcrEngine() {
+async function setupOcrEngine() {
     const fileInput = document.getElementById('ocrFileInput');
     if (!fileInput) return;
 
@@ -1337,7 +1337,7 @@ function setupOcrEngine() {
                 }
             );
 
-            populateFieldsFromOcr(text);
+            await populateFieldsFromOcr(text);
 
         } catch (err) {
             console.error('OCR 실패:', err);
@@ -1349,142 +1349,179 @@ function setupOcrEngine() {
     });
 }
 
-function populateFieldsFromOcr(rawText) {
-    const cleanText = rawText.replace(/\s+/g, ' ');
-    const noSpaceText = rawText.replace(/[\s\r\n\t]/g, '');
+function parseOcrAmountToken(rawToken, isUsd = false) {
+    if (!rawToken) return null;
+    let cleaned = String(rawToken).trim().replace(/\s+/g, '');
+    if (!cleaned) return null;
 
-    let detectedAccountId = '';
-    if (/[-*]01\b|[-*]01\D/.test(cleanText) || noSpaceText.includes('-01') || noSpaceText.includes('*****01')) {
-        detectedAccountId = 'SAMSUNG_GEN';
-    } else if (/[-*]14\b|[-*]14\D/.test(cleanText) || noSpaceText.includes('-14') || noSpaceText.includes('*****14')) {
-        detectedAccountId = 'SAMSUNG_ISA';
-    } else if (/[-*]15\b|[-*]15\D/.test(cleanText) || noSpaceText.includes('-15') || noSpaceText.includes('*****15')) {
-        detectedAccountId = 'SAMSUNG_PENSION';
-    } else if (/[-*]05\b|[-*]05\D/.test(cleanText) || noSpaceText.includes('-05') || noSpaceText.includes('*****05')) {
-        detectedAccountId = 'SAMSUNG_CMA';
-    } else if (/80-0/.test(cleanText) || noSpaceText.includes('80-0')) {
-        detectedAccountId = 'MIRAE_PENSION';
-    } else if (/40-0/.test(cleanText) || noSpaceText.includes('40-0')) {
-        detectedAccountId = 'MIRAE_01';
+    if (isUsd) {
+        cleaned = cleaned.replace(/,/g, '');
+        const val = Number(cleaned);
+        return Number.isFinite(val) ? Number(val.toFixed(2)) : null;
     }
 
-    let detectedDate = new Date().toISOString().split('T')[0];
-    const dateMatch = cleanText.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/);
-    if (dateMatch) {
-        const y = dateMatch[1];
-        const m = String(dateMatch[2]).padStart(2, '0');
-        const d = String(dateMatch[3]).padStart(2, '0');
-        detectedDate = `${y}-${m}-${d}`;
+    // 한국어 OCR에서 쉼표(,)가 마침표(.)로 오인식되는 경우(예: 1.234.567) 보정
+    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(cleaned)) {
+        cleaned = cleaned.replace(/[.,]/g, '');
+    } else {
+        cleaned = cleaned.replace(/,/g, '');
     }
 
-    let detectedTicker = '';
-    let detectedName = '';
-    const stockSelect = document.getElementById('txStock');
+    const val = Number(cleaned);
+    return Number.isFinite(val) ? Math.round(val) : null;
+}
 
-    const codeMatch = cleanText.match(/A([0-9A-Z]{6})\b/i) || noSpaceText.match(/A([0-9A-Z]{6})/i);
-    let strippedTicker = codeMatch ? codeMatch[1].toUpperCase() : '';
-
-    if (stockSelect) {
-        if (strippedTicker) {
-            for (let i = 0; i < stockSelect.options.length; i++) {
-                if (stockSelect.options[i].value.toUpperCase() === strippedTicker) {
-                    detectedTicker = stockSelect.options[i].value;
-                    detectedName = stockSelect.options[i].text.split('(')[0].trim();
-                    break;
-                }
+function extractAmountByRegexList(text, regexList, isUsd = false, preferNonZero = false) {
+    let zeroFallback = null;
+    for (const regex of regexList) {
+        const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+        const globalRegex = new RegExp(regex.source, flags);
+        let match;
+        while ((match = globalRegex.exec(text)) !== null) {
+            const parsed = parseOcrAmountToken(match[1], isUsd);
+            if (parsed === null) continue;
+            if (!preferNonZero || parsed > 0) {
+                return parsed;
             }
-        }
-
-        if (!detectedTicker) {
-            let rawTargetName = '';
-            const nameBlockMatch = cleanText.match(/(?:종목명|ETF분배금)\s*[:：]?\s*([^\n\r]+)/);
-            if (nameBlockMatch) {
-                rawTargetName = nameBlockMatch[1].replace(/[\s\r\n\t\-_:：]/g, '');
-            } else {
-                rawTargetName = noSpaceText;
-            }
-
-            const searchSlice13 = rawTargetName.substring(0, 13);
-            const searchSlice8 = rawTargetName.substring(0, 8);
-
-            for (let i = 0; i < stockSelect.options.length; i++) {
-                const optVal = stockSelect.options[i].value;
-                const optRawText = stockSelect.options[i].text;
-                const optCleanName = optRawText.split('(')[0].replace(/[\s\r\n\t\-_:：]/g, '');
-
-                if (optVal === 'CASH' || optVal === 'INTEREST') continue;
-
-                const isMatch = (
-                    (searchSlice13.length >= 6 && optCleanName.includes(searchSlice13)) ||
-                    (optCleanName.length >= 6 && searchSlice13.includes(optCleanName.substring(0, 13))) ||
-                    (searchSlice8.length >= 6 && optCleanName.includes(searchSlice8)) ||
-                    noSpaceText.includes(optCleanName.substring(0, 8))
-                );
-
-                if (isMatch) {
-                    detectedTicker = optVal;
-                    detectedName = optRawText.split('(')[0].trim();
-                    break;
-                }
+            if (zeroFallback === null) {
+                zeroFallback = parsed;
             }
         }
     }
+    return zeroFallback;
+}
 
-    const extractAmount = (regex) => {
-        const match = cleanText.match(regex);
-        if (!match) return 0;
-        const numStr = match[1].replace(/[^0-9]/g, '');
-        return Number(numStr) || 0;
-    };
+function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
+    const normalizedText = String(rawText || '').replace(/\r/g, '\n');
+    const cleanText = normalizedText.replace(/[ \t]+/g, ' ');
+    const accountName = String(accountInfo?.account_name || '');
+    const accountType = String(accountInfo?.account_type || '');
 
-    let totalTax = 0;
-    const singleTax = extractAmount(/(?:^|\s)세\s*금\s*[:：]?\s*([0-9,]+)\s*원/);
-    if (singleTax > 0) {
-        totalTax = singleTax;
-    } else {
-        const incTax = extractAmount(/소득세\s*[:：]?\s*([0-9,]+)\s*원/);
-        const locTax = extractAmount(/지방소득세\s*[:：]?\s*([0-9,]+)\s*원/);
-        totalTax = incTax + locTax;
+    const isMirae = accountName.includes('미래') || /(?:D|0)\s*\+\s*2\s*추정\s*현금성\s*자산|미래에셋/i.test(cleanText);
+    const isSamsungCma = accountName.includes('삼성')
+        || accountName.toUpperCase().includes('CMA')
+        || accountType === 'CMA'
+        || /삼성증권|CMA|MMW|현금잔고/i.test(cleanText);
+
+    // 1. 미래에셋: D+2 추정현금성자산 최우선 추출
+    if (isMirae) {
+        const miraeVal = extractAmountByRegexList(cleanText, [
+            /(?:D|0)\s*\+\s*2\s*추정\s*현금성\s*자산[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i,
+            /추정\s*현금성\s*자산[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+        ], isUsd, true);
+        if (miraeVal !== null) {
+            return { amount: miraeVal, sourceLabel: 'D+2 추정현금성자산' };
+        }
     }
 
-    let grossAmount = 0;
-    const grossPatternMatch = cleanText.match(/(?:배정금액|세전\s*분배금액)[^0-9]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\s*원/);
-    if (grossPatternMatch) {
-        grossAmount = Number(grossPatternMatch[1].replace(/[^0-9]/g, '')) || 0;
-    } else {
-        grossAmount = extractAmount(/(?:배정금액|세전\s*분배금액)\s*[:：]?\s*([0-9,]+)\s*원/);
+    // 2. 삼성증권 CMA: CMA 상품 평가금액 또는 상단 자산 큰 금액 최우선 추출
+    if (isSamsungCma) {
+        const cmaEvalVal = extractAmountByRegexList(cleanText, [
+            /CMA[^\n]{0,40}평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i,
+            /평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i
+        ], isUsd, true);
+        if (cmaEvalVal !== null && cmaEvalVal > 0) {
+            return { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
+        }
+
+        const topAssetVal = extractAmountByRegexList(cleanText, [
+            /(?:^|[\s\n])(?:총\s*)?자산[\s:：\-]*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:원|KRW)?/,
+            /(?:^|[\s\n])(?:총\s*)?자산[\s:：\-]*([0-9][0-9.,]*)\s*원/
+        ], isUsd, true);
+        if (topAssetVal !== null && topAssetVal > 0) {
+            return { amount: topAssetVal, sourceLabel: '상단 자산' };
+        }
+
+        if (cmaEvalVal !== null) {
+            return { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
+        }
     }
 
+    // 3. 기타/폴백: 출금가능금액 또는 예수금
+    const fallbackVal = extractAmountByRegexList(cleanText, [
+        /출금\s*가능\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i,
+        /예수금(?:\s*\([^)]*\))?[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+    ], isUsd, true);
+    if (fallbackVal !== null) {
+        return { amount: fallbackVal, sourceLabel: '예수금/출금가능금액' };
+    }
+
+    return null;
+}
+
+async function fetchLatestAccountRecord(accountId) {
+    const cached = (Array.isArray(cachedAccounts) ? cachedAccounts : []).find(a => a.account_id === accountId) || null;
+    try {
+        const res = await fetch('/api/accounts', { cache: 'no-store' });
+        if (!res.ok) return cached;
+        const data = await res.json();
+        if (data && data.success && Array.isArray(data.accounts)) {
+            const found = data.accounts.find(a => a.account_id === accountId);
+            if (found) return found;
+        }
+    } catch (_) {}
+    return cached;
+}
+
+async function populateFieldsFromOcr(rawText) {
     const inputDate = document.getElementById('txDate');
     const selectAcc = document.getElementById('txAccount');
     const selectType = document.getElementById('txType');
+    const selectStock = document.getElementById('txStock');
+    const hiddenStockName = document.getElementById('txStockName');
     const inputAmount = document.getElementById('txAmount');
     const inputTax = document.getElementById('txTax');
     const inputMemo = document.getElementById('txMemo');
     const modalTitle = document.getElementById('txModalTitle');
 
-    if (inputDate) inputDate.value = detectedDate;
-    if (selectAcc && detectedAccountId) selectAcc.value = detectedAccountId;
-    if (selectType) selectType.value = '분배금';
-    
-    if (stockSelect && detectedTicker) {
-        stockSelect.value = detectedTicker;
-    }
-    
-    if (inputAmount) inputAmount.value = grossAmount || '';
-    if (inputTax) inputTax.value = totalTax;
+    const selectedAccountId = (selectAcc && selectAcc.value)
+        ? selectAcc.value
+        : ((currentAccount && currentAccount !== 'ALL') ? currentAccount : '');
 
-    const monthStr = detectedDate.split('-')[1] || '';
-    const cleanMonth = monthStr ? Number(monthStr) + '월 ' : '';
+    if (!selectedAccountId) {
+        alert('먼저 계좌를 선택해 주세요.');
+        return;
+    }
+
+    const accountInfo = await fetchLatestAccountRecord(selectedAccountId);
+    const isUsd = (typeof getAccountCurrency === 'function')
+        ? getAccountCurrency(selectedAccountId) === 'USD'
+        : (accountInfo?.currency === 'USD');
+
+    const extracted = extractCashBalanceFromOcr(rawText, accountInfo, isUsd);
+    if (!extracted) {
+        alert('이미지에서 예수금(또는 CMA 평가금액)을 인식하지 못했습니다. 직접 입력해 주세요.');
+        return;
+    }
+
+    const dbCashBalance = roundCurrencyValue(accountInfo?.cash_balance || 0, isUsd ? 'USD' : 'KRW');
+    const extractedAmount = roundCurrencyValue(extracted.amount, isUsd ? 'USD' : 'KRW');
+    const diff = roundCurrencyValue(extractedAmount - dbCashBalance, isUsd ? 'USD' : 'KRW');
+    const absDiff = roundCurrencyValue(Math.abs(diff), isUsd ? 'USD' : 'KRW');
+
+    if (inputDate && !inputDate.value) {
+        inputDate.value = new Date().toISOString().split('T')[0];
+    }
+    if (selectAcc) selectAcc.value = selectedAccountId;
+    if (selectType) selectType.value = '이자';
+    if (hiddenStockName) hiddenStockName.value = '';
+
+    toggleQtyAndPriceFields();
+    if (selectStock) selectStock.value = 'INTEREST';
+
+    if (inputAmount) inputAmount.value = absDiff;
+    if (inputTax) inputTax.value = '0';
+
+    const accountName = (accountInfo?.account_name || (selectAcc?.selectedOptions?.[0]?.text || '')).trim();
     if (inputMemo) {
-        inputMemo.value = detectedName ? `${detectedName} ${cleanMonth}분배금` : '분배금 입금';
+        inputMemo.value = accountName ? `${accountName} 이자` : '이자';
     }
 
     if (modalTitle) {
-        modalTitle.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles text-emerald-600 mr-1.5"></i> 이미지 인식 완료 (확인 후 저장)';
+        const unit = isUsd ? '$' : '원';
+        const fmt = (v) => isUsd ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(v).toLocaleString('ko-KR');
+        modalTitle.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles text-emerald-600 mr-1.5"></i> 예수금 차액 입력 (${extracted.sourceLabel} ${fmt(extractedAmount)}${unit} - DB ${fmt(dbCashBalance)}${unit})`;
     }
-
-    toggleQtyAndPriceFields();
 }
 
 function setupLiveStatusTooltip() {

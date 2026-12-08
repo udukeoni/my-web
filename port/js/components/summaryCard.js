@@ -100,7 +100,7 @@ function buildSummaryMetricsHtml(data) {
                 <!-- 상단: 총순자산(좌측) + 시인성을 대폭 높인 손익 블록(우측) -->
                 <div class="flex items-center justify-between mb-3">
                     <div>
-                        <span class="text-xs text-slate-500 font-medium block mb-1">총 순자산 (Net Worth)</span>
+                        <span class="text-xs text-slate-500 font-medium block mb-1">총 순자산</span>
                         <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
                             ${formatSummaryVal('netWorth')}
                         </div>

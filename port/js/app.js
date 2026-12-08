@@ -1403,6 +1403,48 @@ function isValidKrwBalanceCandidate(rawToken, immediateTrailing = '', isUsd = fa
     return true;
 }
 
+function extractSamsungCmaMmwAmount(normalizedText, cleanText, isUsd = false) {
+    const texts = [normalizedText, cleanText];
+    const anchorRegexes = [/CMA\s*MMW\s*개인/gi, /CMA\s*MMW/gi];
+    const tokenRegex = /([0-9][0-9.,]*)(\s*(?:원|KRW)?\s*(?:\([^)\n]*\)|%|pt\b)?)/gi;
+
+    for (const text of texts) {
+        if (!text) continue;
+        for (const anchorRegex of anchorRegexes) {
+            anchorRegex.lastIndex = 0;
+            let anchorMatch;
+            while ((anchorMatch = anchorRegex.exec(text)) !== null) {
+                const windowText = text.slice(anchorMatch.index, anchorMatch.index + 160);
+                let fallbackUnformatted = null;
+
+                tokenRegex.lastIndex = 0;
+                let tokenMatch;
+                while ((tokenMatch = tokenRegex.exec(windowText)) !== null) {
+                    const rawToken = tokenMatch[1];
+                    const immediateTrailing = tokenMatch[2] || '';
+                    if (!isValidKrwBalanceCandidate(rawToken, immediateTrailing, isUsd)) continue;
+
+                    const parsed = parseOcrAmountToken(rawToken, isUsd);
+                    if (parsed === null || parsed <= 0) continue;
+
+                    // 쉼표(또는 OCR 마침표 보정) 3자리 구분 금액 최우선 채택
+                    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(rawToken.trim())) {
+                        return parsed;
+                    }
+                    if (fallbackUnformatted === null) {
+                        fallbackUnformatted = parsed;
+                    }
+                }
+
+                if (fallbackUnformatted !== null) {
+                    return fallbackUnformatted;
+                }
+            }
+        }
+    }
+    return null;
+}
+
 function extractSamsungCmaAssetAmount(cleanText, isUsd = false) {
     // 1순위: CMA 또는 계좌번호 패턴이 나타난 상단 영역 이후의 '자산' 금액
     const cmaHeaderMatch = /(?:CMA|\d{2,}-\d{2,}(?:-\d+)?)/i.exec(cleanText);
@@ -1429,6 +1471,7 @@ function extractSamsungCmaAssetAmount(cleanText, isUsd = false) {
 }
 
 function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
+    console.log('[OCR] Raw text:', rawText);
     const normalizedText = String(rawText || '').replace(/\r/g, '\n');
     const cleanText = normalizedText.replace(/[ \t]+/g, ' ');
     const accountName = String(accountInfo?.account_name || '');
@@ -1447,15 +1490,26 @@ function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
             /추정\s*현금성\s*자산[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
         ], isUsd, true);
         if (miraeVal !== null) {
-            return { amount: miraeVal, sourceLabel: 'D+2 추정현금성자산' };
+            const res = { amount: miraeVal, sourceLabel: 'D+2 추정현금성자산' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
         }
     }
 
-    // 2. 삼성증권 CMA: 상단 계좌번호(CMA) 영역의 '자산' 다음 금액 최우선 추출
+    // 2. 삼성증권 CMA: 'CMA MMW 개인' 행 평가금액 최우선 추출 후 기존 CMA 자산/평가금액 폴백
     if (isSamsungCma) {
+        const mmwVal = extractSamsungCmaMmwAmount(normalizedText, cleanText, isUsd);
+        if (mmwVal !== null) {
+            const res = { amount: mmwVal, sourceLabel: 'CMA MMW 개인 평가금액' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
+        }
+
         const cmaAssetVal = extractSamsungCmaAssetAmount(cleanText, isUsd);
         if (cmaAssetVal !== null) {
-            return { amount: cmaAssetVal, sourceLabel: 'CMA 자산' };
+            const res = { amount: cmaAssetVal, sourceLabel: 'CMA 자산' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
         }
 
         const cmaEvalVal = extractAmountByRegexList(cleanText, [
@@ -1463,7 +1517,9 @@ function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
             /평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i
         ], isUsd, true);
         if (cmaEvalVal !== null) {
-            return { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
+            const res = { amount: cmaEvalVal, sourceLabel: 'CMA 평가금액' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
         }
     }
 
@@ -1473,9 +1529,12 @@ function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
         /예수금(?:\s*\([^)]*\))?[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
     ], isUsd, true);
     if (fallbackVal !== null) {
-        return { amount: fallbackVal, sourceLabel: '예수금/출금가능금액' };
+        const res = { amount: fallbackVal, sourceLabel: '예수금/출금가능금액' };
+        console.log('[OCR] Extracted balance:', res);
+        return res;
     }
 
+    console.warn('[OCR] Failed to extract cash balance. Raw text:', rawText, 'Account:', accountInfo);
     return null;
 }
 

@@ -66,7 +66,7 @@
     <div class="bg-white p-3 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 overflow-visible">
       <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 overflow-visible">
         <h2 class="font-bold text-slate-700 text-xs sm:text-sm whitespace-nowrap shrink-0">내 자산 현황</h2>
-        <select id="selectAccount" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-[160px] sm:max-w-none">
+        <select id="selectAccount" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-[160px] sm:max-w-[220px]">
           <option value="ALL">전체 계좌 종합</option>
         </select>
 
@@ -104,25 +104,16 @@
         </div>
       </div>
 
-      <!-- 6대 뷰 모드 전환 탭 -->
-      <div id="viewTabs" class="grid grid-cols-6 sm:flex sm:items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium w-full xl:w-auto shrink-0">
-        <button data-view="OVERVIEW" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap">
-          <span class="sm:hidden">현황</span><span class="hidden sm:inline">자산 현황</span>
+      <!-- 3대 뷰 모드 전환 탭 -->
+      <div id="viewTabs" class="grid grid-cols-3 sm:flex sm:items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium w-full xl:w-auto shrink-0">
+        <button type="button" data-view="OVERVIEW" class="tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap">
+          자산현황
         </button>
-        <button data-view="HOLDINGS" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
-          <span class="sm:hidden">잔고</span><span class="hidden sm:inline">종목 잔고</span>
+        <button type="button" data-view="HOLDINGS" class="tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
+          종목잔고
         </button>
-        <button data-view="ALL_LOGS" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
-          <span class="sm:hidden">전체</span><span class="hidden sm:inline">전체 내역</span>
-        </button>
-        <button data-view="TRADE" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
-          <span class="sm:hidden">매매</span><span class="hidden sm:inline">매수/매도</span>
-        </button>
-        <button data-view="DIVIDEND" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
-          <span class="sm:hidden">배당</span><span class="hidden sm:inline">분배/배당금</span>
-        </button>
-        <button data-view="TRANSFER" class="tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
-          <span class="sm:hidden">입출금</span><span class="hidden sm:inline">입금/출금</span>
+        <button type="button" data-view="TRANSACTIONS" class="tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
+          거래내역
         </button>
       </div>
     </div>
@@ -150,7 +141,25 @@
       </div>
     </div>
 
-    <!-- 3. 화면 중앙 전환 영역 B: [분배금 추이 차트 (분배/배당금 탭 전용)] -->
+    <!-- 2-2. 거래내역 2차 하위 탭 (거래내역 탭 전용) -->
+    <div id="txSubTabsContainer" class="hidden bg-white px-3 sm:px-4 py-2.5 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between gap-2">
+      <div id="txSubTabs" class="grid grid-cols-2 sm:flex sm:items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium w-full sm:w-auto">
+        <button type="button" data-tx-subtab="ALL_LOGS" class="tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap">
+          전체내역
+        </button>
+        <button type="button" data-tx-subtab="TRADE" class="tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
+          매수/매도
+        </button>
+        <button type="button" data-tx-subtab="DIVIDEND" class="tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
+          분배/배당금
+        </button>
+        <button type="button" data-tx-subtab="TRANSFER" class="tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap">
+          입금/출금/이자
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. 화면 중앙 전환 영역 B: [분배금 추이 차트 (분배/배당금 하위 탭 전용)] -->
     <div id="dividendTrendSection" class="hidden mb-5"></div>
 
     <!-- 3-2. 화면 중앙 전환 영역 B-2: [이자 추이 차트 (입금/출금 탭 전용)] -->
@@ -545,6 +554,6 @@
   <script src="js/components/dividendChart.js?v=30"></script>
   <script src="js/components/assetListTable.js?v=32"></script>
   <script src="js/livePrices.js?v=5"></script>
-  <script src="js/app.js?v=42"></script>
+  <script src="js/app.js?v=43"></script>
 </body>
 </html>

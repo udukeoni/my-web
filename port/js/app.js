@@ -1,6 +1,7 @@
 // port/js/app.js
 let currentAccount = 'ALL';
 let currentView = 'OVERVIEW';
+let currentTxSubTab = 'ALL_LOGS';
 let cachedAccounts = [];
 let cachedHoldings = [];
 let cachedLogs = [];
@@ -606,7 +607,9 @@ function handleLivePriceUpdate(data, reason) {
 async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
     const requestSeq = ++portfolioRequestSeq;
     try {
-        const apiView = currentView === 'OVERVIEW' ? 'HOLDINGS' : currentView;
+        const apiView = currentView === 'OVERVIEW'
+            ? 'HOLDINGS'
+            : (currentView === 'TRANSACTIONS' ? 'ALL_LOGS' : currentView);
         const res = await fetch(`/api/portfolio?account=${currentAccount}&view=${apiView}`);
         if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
         
@@ -656,46 +659,71 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
     }
 }
 
+function filterTransactionLogs(logs, subTab) {
+    const list = Array.isArray(logs) ? logs : [];
+    if (subTab === 'TRADE') {
+        return list.filter(item => item.trade_type === '매수' || item.trade_type === '매도');
+    }
+    if (subTab === 'DIVIDEND') {
+        return list.filter(item => item.trade_type === '분배금' || item.trade_type === '배당금');
+    }
+    if (subTab === 'TRANSFER') {
+        return list.filter(item => item.trade_type === '입금' || item.trade_type === '출금' || item.trade_type === '이자');
+    }
+    return list;
+}
+
 function applyViewSwitching(holdingsData) {
     const overviewBox = document.getElementById('overviewContainer');
+    const txSubTabsBox = document.getElementById('txSubTabsContainer');
     const dividendTrendBox = document.getElementById('dividendTrendSection');
     const interestTrendBox = document.getElementById('interestTrendSection');
     const tableBox = document.getElementById('tableContainer');
 
     if (currentView === 'OVERVIEW') {
         if (overviewBox) overviewBox.classList.remove('hidden');
+        if (txSubTabsBox) txSubTabsBox.classList.add('hidden');
         if (dividendTrendBox) dividendTrendBox.classList.add('hidden');
         if (interestTrendBox) interestTrendBox.classList.add('hidden');
         if (tableBox) tableBox.classList.add('hidden');
-    } else {
-        if (overviewBox) overviewBox.classList.add('hidden');
-        if (tableBox) tableBox.classList.remove('hidden');
+        return;
+    }
 
-        if (dividendTrendBox) {
-            if (currentView === 'DIVIDEND') {
-                dividendTrendBox.classList.remove('hidden');
-                if (typeof renderDividendTrendCard === 'function') {
-                    renderDividendTrendCard(cachedLogs);
-                }
-            } else {
-                dividendTrendBox.classList.add('hidden');
+    if (overviewBox) overviewBox.classList.add('hidden');
+    if (tableBox) tableBox.classList.remove('hidden');
+
+    const isTransactions = currentView === 'TRANSACTIONS';
+    if (txSubTabsBox) {
+        txSubTabsBox.classList.toggle('hidden', !isTransactions);
+    }
+
+    if (dividendTrendBox) {
+        if (isTransactions && currentTxSubTab === 'DIVIDEND') {
+            dividendTrendBox.classList.remove('hidden');
+            if (typeof renderDividendTrendCard === 'function') {
+                renderDividendTrendCard(cachedLogs);
             }
+        } else {
+            dividendTrendBox.classList.add('hidden');
         }
+    }
 
-        if (interestTrendBox) {
-            if (currentView === 'TRANSFER') {
-                interestTrendBox.classList.remove('hidden');
-                if (typeof renderInterestTrendCard === 'function') {
-                    renderInterestTrendCard(cachedLogs);
-                }
-            } else {
-                interestTrendBox.classList.add('hidden');
+    if (interestTrendBox) {
+        if (isTransactions && currentTxSubTab === 'TRANSFER') {
+            interestTrendBox.classList.remove('hidden');
+            if (typeof renderInterestTrendCard === 'function') {
+                renderInterestTrendCard(cachedLogs);
             }
+        } else {
+            interestTrendBox.classList.add('hidden');
         }
+    }
 
-        if (typeof renderDataTable === 'function') {
-            const listToRender = currentView === 'HOLDINGS' ? holdingsData : cachedLogs;
-            renderDataTable(currentView, listToRender);
+    if (typeof renderDataTable === 'function') {
+        if (isTransactions) {
+            renderDataTable(currentTxSubTab, filterTransactionLogs(cachedLogs, currentTxSubTab));
+        } else {
+            renderDataTable(currentView, holdingsData);
         }
     }
 }
@@ -851,24 +879,54 @@ function toggleQtyAndPriceFields() {
 
 function setupTabButtons() {
     const tabButtons = document.querySelectorAll('.tab-btn');
+    const baseClass = 'tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition whitespace-nowrap';
+    const inactiveClass = `${baseClass} text-slate-500 hover:text-slate-800`;
+    const activeClass = `${baseClass} bg-white shadow-sm text-blue-600 font-bold`;
+
     tabButtons.forEach(btn => {
         btn.addEventListener('click', () => {
             tabButtons.forEach(b => {
-                b.className = 'tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap';
+                b.className = inactiveClass;
             });
-            btn.className = 'tab-btn w-full text-center px-1 sm:px-2.5 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap';
+            btn.className = activeClass;
 
             currentView = btn.getAttribute('data-view');
             if (typeof loadInterestRates === 'function') {
-        loadInterestRates().then(() => {
-            if (cachedPortfolioData && typeof isInterestRateAccount === 'function' && isInterestRateAccount(currentAccount, cachedAccounts)) {
-                renderPortfolioView('full');
+                loadInterestRates().then(() => {
+                    if (cachedPortfolioData && typeof isInterestRateAccount === 'function' && isInterestRateAccount(currentAccount, cachedAccounts)) {
+                        renderPortfolioView('full');
+                    }
+                });
             }
-        });
-    }
-    fetchD1Portfolio();
+            fetchD1Portfolio();
         });
     });
+}
+
+function syncTxSubTabButtons() {
+    const subTabButtons = document.querySelectorAll('.tx-subtab-btn');
+    const baseClass = 'tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition whitespace-nowrap';
+    const inactiveClass = `${baseClass} text-slate-500 hover:text-slate-800`;
+    const activeClass = `${baseClass} bg-white shadow-sm text-blue-600 font-bold`;
+
+    subTabButtons.forEach(btn => {
+        const isActive = btn.getAttribute('data-tx-subtab') === currentTxSubTab;
+        btn.className = isActive ? activeClass : inactiveClass;
+    });
+}
+
+function setupTxSubTabButtons() {
+    const subTabButtons = document.querySelectorAll('.tx-subtab-btn');
+    subTabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nextSubTab = btn.getAttribute('data-tx-subtab') || 'ALL_LOGS';
+            if (currentTxSubTab === nextSubTab && currentView === 'TRANSACTIONS') return;
+            currentTxSubTab = nextSubTab;
+            syncTxSubTabButtons();
+            applyViewSwitching(cachedHoldings);
+        });
+    });
+    syncTxSubTabButtons();
 }
 
 // 💡 네이버 증권 종목 실시간 검색 및 콤보박스 연동 엔진 (최신 원본 100% 보존)
@@ -1901,6 +1959,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     setupTabButtons();
+    setupTxSubTabButtons();
     setupUsdCurrencyToggle();
     setupLiveStatusTooltip();
     setupStockSearchEngine(); // 💡 네이버 실시간 종목 검색 엔진 유지

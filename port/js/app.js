@@ -1470,18 +1470,120 @@ function extractSamsungCmaAssetAmount(cleanText, isUsd = false) {
     return null;
 }
 
+function extractSamsungPensionMmfAmount(normalizedText, cleanText, isUsd = false) {
+    const texts = [normalizedText, cleanText];
+    const anchorRegexes = [
+        /삼성\s*신종\s*종류형\s*MMF(?:\s*제\s*4\s*호(?:\s*-\s*CP)?)?/gi,
+        /MMF\s*제\s*4\s*호(?:\s*-\s*CP)?/gi,
+        /(?:^|[\s\n])MMF(?:\b|[\s\n\-]|제)/gi
+    ];
+    const tokenRegex = /([0-9][0-9.,]*)(\s*(?:원|KRW)?\s*(?:\([^)\n]*\)|%|pt\b)?)/gi;
+
+    for (const text of texts) {
+        if (!text) continue;
+        for (const anchorRegex of anchorRegexes) {
+            anchorRegex.lastIndex = 0;
+            let anchorMatch;
+            while ((anchorMatch = anchorRegex.exec(text)) !== null) {
+                let startIdx = anchorMatch.index + anchorMatch[0].length;
+                let windowText = text.slice(startIdx, startIdx + 240);
+                // 줄바꿈 분리된 '제4호-CP' 접미사 및 다음 행('현금잔고') 이전으로 탐색 범위 제한
+                windowText = windowText.replace(/^\s*(?:제\s*\d+\s*호)?(?:\s*-\s*CP)?/i, '');
+                const nextRowIdx = windowText.search(/현금\s*잔고/i);
+                if (nextRowIdx !== -1) {
+                    windowText = windowText.slice(0, nextRowIdx);
+                }
+
+                const explicitEval = extractAmountByRegexList(windowText, [
+                    /평가\s*금액[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i
+                ], isUsd, true);
+                if (explicitEval !== null && explicitEval > 0) {
+                    return explicitEval;
+                }
+
+                let fallbackUnformatted = null;
+                tokenRegex.lastIndex = 0;
+                let tokenMatch;
+                while ((tokenMatch = tokenRegex.exec(windowText)) !== null) {
+                    const rawToken = tokenMatch[1];
+                    const immediateTrailing = tokenMatch[2] || '';
+                    if (!isValidKrwBalanceCandidate(rawToken, immediateTrailing, isUsd)) continue;
+
+                    const parsed = parseOcrAmountToken(rawToken, isUsd);
+                    if (parsed === null || parsed <= 0) continue;
+
+                    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(rawToken.trim())) {
+                        return parsed;
+                    }
+                    if (fallbackUnformatted === null) {
+                        fallbackUnformatted = parsed;
+                    }
+                }
+
+                if (fallbackUnformatted !== null) {
+                    return fallbackUnformatted;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+function extractSamsungPensionCashRowAmount(normalizedText, cleanText, isUsd = false) {
+    const texts = [normalizedText, cleanText];
+    const anchorRegex = /현금\s*잔고(?:\s*\(\s*예수금\s*\))?/gi;
+    const tokenRegex = /([0-9][0-9.,]*)(\s*(?:원|KRW)?\s*(?:\([^)\n]*\)|%|pt\b)?)/gi;
+
+    for (const text of texts) {
+        if (!text) continue;
+        anchorRegex.lastIndex = 0;
+        let anchorMatch;
+        while ((anchorMatch = anchorRegex.exec(text)) !== null) {
+            const startIdx = anchorMatch.index + anchorMatch[0].length;
+            const windowText = text.slice(startIdx, startIdx + 120);
+
+            const explicitDeposit = extractAmountByRegexList(windowText, [
+                /예수금[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW)?/i
+            ], isUsd, false);
+            if (explicitDeposit !== null) {
+                return explicitDeposit;
+            }
+
+            tokenRegex.lastIndex = 0;
+            let tokenMatch;
+            while ((tokenMatch = tokenRegex.exec(windowText)) !== null) {
+                const rawToken = tokenMatch[1];
+                const immediateTrailing = tokenMatch[2] || '';
+                if (!isValidKrwBalanceCandidate(rawToken, immediateTrailing, isUsd)) continue;
+
+                const parsed = parseOcrAmountToken(rawToken, isUsd);
+                if (parsed !== null && parsed >= 0) {
+                    return parsed;
+                }
+            }
+        }
+    }
+    return null;
+}
+
 function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
     console.log('[OCR] Raw text:', rawText);
     const normalizedText = String(rawText || '').replace(/\r/g, '\n');
     const cleanText = normalizedText.replace(/[ \t]+/g, ' ');
+    const accountId = String(accountInfo?.account_id || '');
     const accountName = String(accountInfo?.account_name || '');
     const accountType = String(accountInfo?.account_type || '');
 
     const isMirae = accountName.includes('미래') || /(?:D|0)\s*\+\s*2\s*추정\s*현금성\s*자산|미래에셋/i.test(cleanText);
-    const isSamsungCma = accountName.includes('삼성')
+    const isSamsungPension = accountId === 'SAMSUNG_PENSION'
+        || (accountName.includes('삼성') && (accountName.includes('연금') || accountType === '연금저축'))
+        || (/연금\s*저축|삼성\s*신종\s*종류형/i.test(cleanText) && !/CMA\s*MMW/i.test(cleanText));
+    const isSamsungCma = !isSamsungPension && (
+        accountName.includes('삼성')
         || accountName.toUpperCase().includes('CMA')
         || accountType === 'CMA'
-        || /삼성증권|CMA|MMW|현금잔고/i.test(cleanText);
+        || /삼성증권|CMA|MMW|현금잔고/i.test(cleanText)
+    );
 
     // 1. 미래에셋: D+2 추정현금성자산 최우선 추출
     if (isMirae) {
@@ -1496,7 +1598,37 @@ function extractCashBalanceFromOcr(rawText, accountInfo, isUsd = false) {
         }
     }
 
-    // 2. 삼성증권 CMA: 'CMA MMW 개인' 행 평가금액 최우선 추출 후 기존 CMA 자산/평가금액 폴백
+    // 2. 삼성증권 연금저축: 종합잔고(MMF 평가금액 + 현금잔고) 또는 예수금 탭(출금가능)
+    if (isSamsungPension) {
+        const mmfVal = extractSamsungPensionMmfAmount(normalizedText, cleanText, isUsd);
+        const cashRowVal = extractSamsungPensionCashRowAmount(normalizedText, cleanText, isUsd);
+        if (mmfVal !== null) {
+            const totalAmount = mmfVal + (cashRowVal !== null ? cashRowVal : 0);
+            const res = {
+                amount: totalAmount,
+                sourceLabel: cashRowVal !== null ? 'MMF 평가금액 + 현금잔고' : 'MMF 평가금액'
+            };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
+        }
+
+        const withdrawableVal = extractAmountByRegexList(cleanText, [
+            /출금\s*가능(?:\s*금액)?(?:\s*\([^)]*\))?[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+        ], isUsd, true);
+        if (withdrawableVal !== null) {
+            const res = { amount: withdrawableVal, sourceLabel: '출금가능' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
+        }
+
+        if (cashRowVal !== null) {
+            const res = { amount: cashRowVal, sourceLabel: '현금잔고(예수금)' };
+            console.log('[OCR] Extracted balance:', res);
+            return res;
+        }
+    }
+
+    // 3. 삼성증권 CMA: 'CMA MMW 개인' 행 평가금액 최우선 추출 후 기존 CMA 자산/평가금액 폴백
     if (isSamsungCma) {
         const mmwVal = extractSamsungCmaMmwAmount(normalizedText, cleanText, isUsd);
         if (mmwVal !== null) {
@@ -1602,8 +1734,12 @@ async function populateFieldsFromOcr(rawText) {
     if (inputTax) inputTax.value = '0';
 
     const accountName = (accountInfo?.account_name || (selectAcc?.selectedOptions?.[0]?.text || '')).trim();
+    const isSamsungPensionAccount = selectedAccountId === 'SAMSUNG_PENSION'
+        || (accountName.includes('삼성') && (accountName.includes('연금') || accountInfo?.account_type === '연금저축'));
     if (inputMemo) {
-        inputMemo.value = accountName ? `${accountName} 이자` : '이자';
+        inputMemo.value = isSamsungPensionAccount
+            ? '이자 삼성 연금저축'
+            : (accountName ? `${accountName} 이자` : '이자');
     }
 
     if (modalTitle) {

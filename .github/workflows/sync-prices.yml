@@ -22,3 +22,7 @@ jobs:
       - name: 당일 일별 최종 자산 영구 저장
         run: |
           curl -s -X POST "https://sleepingant.pages.dev/api/snapshot-daily"
+
+      - name: 종목별 배당·분배금 이력 동기화 (20시간 TTL 캐시)
+        run: |
+          curl -s -X POST "https://sleepingant.pages.dev/api/sync-dividends" || true

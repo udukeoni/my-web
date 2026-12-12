@@ -9,8 +9,7 @@ let currentDataList = [];
 let isRebalanceExpanded = false;
 let isTargetWeightEditMode = false;
 
-const mobilePriceViewToggle = new Map();
-const mobileProfitViewToggle = new Map();
+let isMobileDetailAltMode = false;
 
 // 모바일 툴팁 타이머 전역 관리
 let mobileTooltipTimer = null;
@@ -857,9 +856,8 @@ function renderPaginatedRows() {
                 const profitColor = isPositive ? 'text-red-500' : 'text-blue-500';
                 const sign = isPositive ? '+' : '';
 
-                const isPriceToggled = mobilePriceViewToggle.get(item.ticker) === true;
                 let priceHtml = '';
-                if (!isPriceToggled) {
+                if (!isMobileDetailAltMode) {
                     priceHtml = `<span>매입 ${fmt(item.buy_amount || 0)} · 평가 ${fmt(item.eval_amount)}</span>`;
                 } else {
                     const avgPriceStr = fmt(item.avg_buy_price || 0);
@@ -869,27 +867,26 @@ function renderPaginatedRows() {
                     priceHtml = `<span>평균단가: ${avgPriceStr} · 현재가: ${curPriceStr} (${qtyStr})</span>`;
                 }
 
-                const isProfitToggled = mobileProfitViewToggle.get(item.ticker) === true;
                 let profitHtml = '';
                 if (item.isCash) {
                     profitHtml = `<span class="font-bold ${profitColor}">+0%</span>`;
-                } else if (!isProfitToggled) {
+                } else if (!isMobileDetailAltMode) {
                     profitHtml = `<span class="font-bold ${profitColor}">${sign}${item.profit_rate}%</span>`;
                 } else {
                     profitHtml = `<span class="font-bold ${profitColor}">${fmt(item.profit_amount, true)}</span>`;
                 }
 
                 return `
-                    <div ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="py-2 px-2.5 bg-white border-b border-slate-100 text-xs select-none">
+                    <div ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="mobile-holding-card-toggle py-2 px-2.5 bg-white border-b border-slate-100 text-xs select-none cursor-pointer active:opacity-75 transition">
                         <div class="flex justify-between items-center mb-1">
                             <div class="font-bold text-slate-900 truncate max-w-[190px]">${item.asset_name}</div>
                             <div class="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-[11px]">${item.weight}%</div>
                         </div>
                         <div class="flex justify-between items-center text-[11px] text-slate-600">
-                            <div class="mobile-price-toggle-btn cursor-pointer py-0.5 active:opacity-60 transition" data-ticker="${item.ticker}">
+                            <div class="py-0.5">
                                 ${priceHtml}
                             </div>
-                            <div class="mobile-profit-toggle-btn cursor-pointer py-0.5 active:opacity-60 transition" data-ticker="${item.ticker}">
+                            <div class="py-0.5">
                                 ${profitHtml}
                             </div>
                         </div>
@@ -897,24 +894,11 @@ function renderPaginatedRows() {
                 `;
             }).join('');
 
-            const priceBtns = mobileList.querySelectorAll('.mobile-price-toggle-btn');
-            priceBtns.forEach(btn => {
-                btn.addEventListener('click', (e) => {
+            const holdingCards = mobileList.querySelectorAll('.mobile-holding-card-toggle');
+            holdingCards.forEach(card => {
+                card.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const ticker = btn.dataset.ticker;
-                    const curState = mobilePriceViewToggle.get(ticker) || false;
-                    mobilePriceViewToggle.set(ticker, !curState);
-                    renderPaginatedRows();
-                });
-            });
-
-            const profitBtns = mobileList.querySelectorAll('.mobile-profit-toggle-btn');
-            profitBtns.forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const ticker = btn.dataset.ticker;
-                    const curState = mobileProfitViewToggle.get(ticker) || false;
-                    mobileProfitViewToggle.set(ticker, !curState);
+                    isMobileDetailAltMode = !isMobileDetailAltMode;
                     renderPaginatedRows();
                 });
             });

@@ -393,22 +393,22 @@ function renderDataTable(viewType, dataList) {
 
         } else {
             const weightHeaderHtml = isSupported 
-                ? `<th id="thToggleRebalance" title="클릭 시 자산배분 밴드리밸런싱 분석 확장" class="py-2 px-2.5 text-right bg-blue-50/80 hover:bg-blue-100 text-blue-800 cursor-pointer transition select-none">
-                    <span class="inline-flex items-center justify-end gap-1">비중 <svg class="w-2.5 h-2.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></span>
+                ? `<th id="thToggleRebalance" title="클릭 시 자산배분 밴드리밸런싱 분석 확장" class="py-2.5 pl-2.5 pr-4 text-right bg-blue-50/80 hover:bg-blue-100 text-blue-800 cursor-pointer transition select-none min-w-[68px]">
+                    <span class="inline-flex items-center justify-end gap-1">비중 <svg class="w-3 h-3 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></span>
                    </th>`
-                : `<th class="py-2 px-2.5 text-right bg-blue-50/60 text-blue-800">비중</th>`;
+                : `<th class="py-2.5 pl-2.5 pr-4 text-right bg-blue-50/60 text-blue-800 min-w-[68px]">비중</th>`;
 
             thead.innerHTML = `
-                <tr class="bg-slate-100 text-slate-700 text-[11px] font-bold border-b border-slate-200 select-none whitespace-nowrap">
-                  <th class="py-2 px-3 text-left">종목명</th>
-                  <th class="py-2 px-2 text-center">코드</th>
-                  <th class="py-2 px-2.5 text-right bg-slate-200/40">매입금액</th>
-                  <th class="py-2 px-2.5 text-right">평균단가</th>
-                  <th class="py-2 px-2.5 text-right">수량</th>
-                  <th class="py-2 px-2.5 text-right">현재가</th>
-                  <th class="py-2 px-3 text-right bg-slate-200/50">평가금액</th>
-                  <th class="py-2 px-3 text-right">평가손익</th>
-                  <th class="py-2 px-2.5 text-right">수익률</th>
+                <tr class="bg-slate-100 text-slate-700 text-xs font-bold border-b border-slate-200 select-none whitespace-nowrap">
+                  <th class="py-2.5 pl-4 pr-2 text-left min-w-[180px]">종목명</th>
+                  <th class="py-2.5 px-2 text-center w-[72px]">코드</th>
+                  <th class="py-2.5 px-2.5 text-right bg-slate-200/40 min-w-[104px]">매입금액</th>
+                  <th class="py-2.5 px-2.5 text-right min-w-[88px]">평균단가</th>
+                  <th class="py-2.5 px-2 text-right min-w-[60px]">수량</th>
+                  <th class="py-2.5 px-2.5 text-right min-w-[88px]">현재가</th>
+                  <th class="py-2.5 px-3 text-right bg-slate-200/50 min-w-[108px]">평가금액</th>
+                  <th class="py-2.5 px-3 text-right min-w-[108px]">평가손익</th>
+                  <th class="py-2.5 px-2.5 text-right min-w-[80px]">수익률</th>
                   ${weightHeaderHtml}
                 </tr>
             `;
@@ -831,17 +831,17 @@ function renderPaginatedRows() {
                 const sign = isPositive ? '+' : '';
 
                 return `
-                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
-                      <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
-                      <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
-                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-800">${item.weight}%</td>
+                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[13px] leading-snug whitespace-nowrap">
+                      <td class="py-2.5 pl-4 pr-2 font-bold text-slate-900">${item.asset_name}</td>
+                      <td class="py-2.5 px-2 text-center font-mono tabular-nums text-[11px] font-medium text-slate-400">${item.ticker}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700">${fmt(item.avg_buy_price || 0)}</td>
+                      <td class="py-2.5 px-2 text-right tabular-nums font-medium text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-semibold text-slate-800">${fmt(item.current_price)}</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums text-[13.5px] font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums text-[13.5px] font-bold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums text-[13px] font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
+                      <td class="py-2.5 pl-2.5 pr-4 text-right tabular-nums text-[13px] font-bold text-slate-800">${item.weight}%</td>
                     </tr>
                 `;
             }).join('');

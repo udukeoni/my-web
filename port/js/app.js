@@ -41,6 +41,15 @@ function getStoredDailyRates() {
     }
 }
 
+function getTodayKstDate() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Seoul',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(new Date());
+}
+
 function formatKstDateTime(isoString) {
     if (typeof isoString === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(isoString.trim())) {
         return isoString.trim();
@@ -1095,7 +1104,7 @@ function setupTxModal() {
             if (form) form.reset();
             if (inputId) inputId.value = '';
             if (hiddenStockName) hiddenStockName.value = '';
-            if (inputDate) inputDate.value = new Date().toISOString().split('T')[0];
+            if (inputDate) inputDate.value = getTodayKstDate();
             if (inputTax) inputTax.value = '0';
             const isFixedAccount = Boolean(currentAccount && currentAccount !== 'ALL');
             if (selectAcc) {
@@ -1185,6 +1194,19 @@ function setupTxModal() {
         selectType.addEventListener('change', toggleQtyAndPriceFields);
     }
 
+async function submitTradeRecord(payload, isEdit = false) {
+    const res = await fetch('/api/trade', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const result = await res.json();
+    if (!result.success) {
+        throw new Error(result.error || '알 수 없는 오류');
+    }
+    return result;
+}
+
     if (form) {
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -1217,21 +1239,11 @@ function setupTxModal() {
             };
 
             try {
-                const res = await fetch('/api/trade', {
-                    method: isEdit ? 'PUT' : 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const result = await res.json();
-
-                if (result.success) {
-                    closeModal();
-                    await fetchD1Portfolio();
-                } else {
-                    alert('처리 실패: ' + (result.error || '알 수 없는 오류'));
-                }
+                await submitTradeRecord(payload, isEdit);
+                closeModal();
+                await fetchD1Portfolio();
             } catch (err) {
-                alert('서버 통신 오류: ' + err.message);
+                alert('처리 실패: ' + err.message);
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;
@@ -1428,7 +1440,7 @@ async function setupOcrEngine() {
 
         } catch (err) {
             console.error('OCR 실패:', err);
-            alert('이미지 인식 중 오류가 발생했습니다: ' + err.message);
+            await populateFieldsFromOcr('', err?.message || '이미지 인식 중 오류가 발생했습니다.');
         } finally {
             if (overlay) overlay.classList.add('hidden');
             fileInput.value = '';
@@ -1771,69 +1783,429 @@ async function fetchLatestAccountRecord(accountId) {
     return cached;
 }
 
-async function populateFieldsFromOcr(rawText) {
-    const inputDate = document.getElementById('txDate');
+function parseFlexibleNumericText(raw) {
+    if (raw === null || raw === undefined) return null;
+    const cleaned = String(raw).replace(/[,원$\s]/g, '').replace(/[^0-9.-]/g, '');
+    if (!cleaned || cleaned === '-' || cleaned === '.') return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : null;
+}
+
+function extractOcrTradeDate(rawText) {
+    const text = String(rawText || '');
+    const ymdMatch = text.match(/(20\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})\s*일?/);
+    if (ymdMatch) {
+        const y = ymdMatch[1];
+        const m = String(Number(ymdMatch[2])).padStart(2, '0');
+        const d = String(Number(ymdMatch[3])).padStart(2, '0');
+        if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) {
+            return `${y}-${m}-${d}`;
+        }
+    }
+    const shortMatch = text.match(/(?:^|[^\d])(\d{2})[.\-\/](\d{2})[.\-\/](\d{2})(?:[^\d]|$)/);
+    if (shortMatch) {
+        const y = `20${shortMatch[1]}`;
+        const m = shortMatch[2];
+        const d = shortMatch[3];
+        if (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31) {
+            return `${y}-${m}-${d}`;
+        }
+    }
+    return '';
+}
+
+function extractTradeDetailsFromOcr(rawText, accountInfo, isUsd = false) {
+    const normalizedText = String(rawText || '').replace(/\r/g, '\n');
+    const cleanText = normalizedText.replace(/[ \t]+/g, ' ');
+    const cashExtracted = rawText ? extractCashBalanceFromOcr(rawText, accountInfo, isUsd) : null;
+
+    const tradeDate = extractOcrTradeDate(cleanText);
+    const qty = extractAmountByRegexList(cleanText, [
+        /(?:체결\s*수량|거래\s*수량|매매\s*수량|수량)[\s:：\-]*([0-9][0-9.,]*)/i
+    ], true, true);
+    const unitPrice = extractAmountByRegexList(cleanText, [
+        /(?:체결\s*단가|거래\s*단가|매매\s*단가|단가)[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+    ], isUsd, true);
+    const settleAmount = extractAmountByRegexList(cleanText, [
+        /(?:정산\s*금액|체결\s*금액|거래\s*금액|매매\s*금액|입금\s*금액|출금\s*금액|분배금|배당금)[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+    ], isUsd, true);
+    const tax = extractAmountByRegexList(cleanText, [
+        /(?:세금\s*[/·]\s*수수료|제세금|세금|수수료)[\s:：\-]*([0-9][0-9.,]*)\s*(?:원|KRW|USD|\$)?/i
+    ], isUsd, false);
+
+    let tradeType = '';
+    if (/분배금/i.test(cleanText)) tradeType = '분배금';
+    else if (/배당금?/i.test(cleanText)) tradeType = '배당금';
+    else if (/매수/i.test(cleanText)) tradeType = '매수';
+    else if (/매도/i.test(cleanText)) tradeType = '매도';
+    else if (/출금/i.test(cleanText)) tradeType = '출금';
+    else if (/입금/i.test(cleanText)) tradeType = '입금';
+    else if (/이자/i.test(cleanText)) tradeType = '이자';
+    else if (qty !== null || unitPrice !== null) tradeType = '매수';
+    else if (cashExtracted !== null) tradeType = '이자';
+
+    let matchedTicker = '';
+    let matchedStockName = '';
+    if (tradeType === '이자') {
+        matchedTicker = 'INTEREST';
+        matchedStockName = '이자 (예수금 이용료)';
+    } else if (tradeType === '입금' || tradeType === '출금') {
+        matchedTicker = 'CASH';
+        matchedStockName = isUsd ? '달러 현금' : '원화 현금';
+    } else if (cleanText) {
+        const lowerRaw = cleanText.toLowerCase();
+        const candidates = [];
+        const txStock = document.getElementById('txStock');
+        if (txStock) {
+            Array.from(txStock.options).forEach(opt => {
+                if (!opt.value || opt.value === 'CASH' || opt.value === 'INTEREST') return;
+                const namePart = opt.text.split('(')[0].replace('[신규]', '').trim();
+                candidates.push({ ticker: opt.value, name: namePart });
+            });
+        }
+        for (const item of candidates) {
+            if ((item.ticker && lowerRaw.includes(item.ticker.toLowerCase())) ||
+                (item.name && item.name.length >= 2 && lowerRaw.includes(item.name.toLowerCase()))) {
+                matchedTicker = item.ticker;
+                matchedStockName = item.name;
+                break;
+            }
+        }
+        if (!matchedStockName) {
+            const nameMatch = normalizedText.match(/(?:종목명|종목)[\s:：\-]+([^\n\r]+)/i);
+            if (nameMatch && nameMatch[1]) {
+                matchedStockName = nameMatch[1].trim().slice(0, 40);
+            }
+        }
+    }
+
+    return {
+        cashExtracted,
+        tradeDate,
+        tradeType,
+        ticker: matchedTicker,
+        stockName: matchedStockName,
+        quantity: qty,
+        unitPrice,
+        settleAmount,
+        tax
+    };
+}
+
+function resolveOcrReviewStock(rawInput, tradeType, isUsd) {
+    const val = String(rawInput || '').trim();
+    if (tradeType === '이자' && (!val || val === 'INTEREST' || val.includes('이자'))) {
+        return { ticker: 'INTEREST', stock_name: '이자 (예수금 이용료)' };
+    }
+    if ((tradeType === '입금' || tradeType === '출금') && (!val || val === 'CASH' || val.includes('현금'))) {
+        return { ticker: 'CASH', stock_name: isUsd ? '달러 현금' : '원화 현금' };
+    }
+    if (!val) return { ticker: '', stock_name: '' };
+
+    const txStock = document.getElementById('txStock');
+    if (txStock) {
+        const lowerVal = val.toLowerCase();
+        for (const opt of Array.from(txStock.options)) {
+            const optName = opt.text.split('(')[0].replace('[신규]', '').trim();
+            if (opt.value.toLowerCase() === lowerVal ||
+                optName.toLowerCase() === lowerVal ||
+                opt.text.toLowerCase() === lowerVal ||
+                lowerVal === `${optName.toLowerCase()} (${opt.value.toLowerCase()})`) {
+                return { ticker: opt.value, stock_name: optName };
+            }
+        }
+    }
+    const parenMatch = val.match(/^(.+?)\s*\(([A-Za-z0-9._-]+)\)$/);
+    if (parenMatch) {
+        return { ticker: parenMatch[2].trim(), stock_name: parenMatch[1].trim() };
+    }
+    return { ticker: val, stock_name: val };
+}
+
+function updateOcrReviewAccountHint(accountId) {
+    const hintEl = document.getElementById('ocrRevDbCashHint');
+    if (!hintEl) return;
+    const acc = (Array.isArray(cachedAccounts) ? cachedAccounts : []).find(a => a.account_id === accountId);
+    const isUsd = (typeof getAccountCurrency === 'function')
+        ? getAccountCurrency(accountId) === 'USD'
+        : (acc?.currency === 'USD');
+    const dbCash = roundCurrencyValue(acc?.cash_balance || 0, isUsd ? 'USD' : 'KRW');
+    const unit = isUsd ? '$' : '원';
+    const fmt = (v) => isUsd
+        ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : Math.round(v).toLocaleString('ko-KR');
+    hintEl.textContent = `현재 DB 예수금: ${fmt(dbCash)}${unit} (이자 입력 시 차액 자동 계산)`;
+    return { acc, isUsd, dbCash };
+}
+
+async function populateFieldsFromOcr(rawText, ocrErrorMsg = '') {
+    const reviewModal = document.getElementById('ocrReviewModal');
+    const revAccount = document.getElementById('ocrRevAccount');
+    const revCash = document.getElementById('ocrRevCashBalance');
+    const revDate = document.getElementById('ocrRevDate');
+    const revType = document.getElementById('ocrRevType');
+    const revStock = document.getElementById('ocrRevStock');
+    const revStockList = document.getElementById('ocrRevStockList');
+    const revQty = document.getElementById('ocrRevQty');
+    const revPrice = document.getElementById('ocrRevPrice');
+    const revAmount = document.getElementById('ocrRevAmount');
+    const revTax = document.getElementById('ocrRevTax');
+    const revMemo = document.getElementById('ocrRevMemo');
+    const revRaw = document.getElementById('ocrRevRawText');
+    const revBanner = document.getElementById('ocrRevStatusBanner');
+    const revError = document.getElementById('ocrRevError');
     const selectAcc = document.getElementById('txAccount');
-    const selectType = document.getElementById('txType');
-    const selectStock = document.getElementById('txStock');
-    const hiddenStockName = document.getElementById('txStockName');
-    const inputAmount = document.getElementById('txAmount');
-    const inputTax = document.getElementById('txTax');
-    const inputMemo = document.getElementById('txMemo');
-    const modalTitle = document.getElementById('txModalTitle');
+    const txStock = document.getElementById('txStock');
+
+    if (!reviewModal) return;
 
     const selectedAccountId = (selectAcc && selectAcc.value)
         ? selectAcc.value
-        : ((currentAccount && currentAccount !== 'ALL') ? currentAccount : '');
+        : ((currentAccount && currentAccount !== 'ALL')
+            ? currentAccount
+            : (cachedAccounts[0]?.account_id || ''));
 
-    if (!selectedAccountId) {
-        alert('먼저 계좌를 선택해 주세요.');
-        return;
+    const accountInfo = selectedAccountId ? await fetchLatestAccountRecord(selectedAccountId) : null;
+    if (accountInfo && Array.isArray(cachedAccounts)) {
+        const idx = cachedAccounts.findIndex(a => a.account_id === selectedAccountId);
+        if (idx >= 0) cachedAccounts[idx] = { ...cachedAccounts[idx], ...accountInfo };
     }
 
-    const accountInfo = await fetchLatestAccountRecord(selectedAccountId);
     const isUsd = (typeof getAccountCurrency === 'function')
         ? getAccountCurrency(selectedAccountId) === 'USD'
         : (accountInfo?.currency === 'USD');
 
-    const extracted = extractCashBalanceFromOcr(rawText, accountInfo, isUsd);
-    if (!extracted) {
-        alert('이미지에서 예수금(또는 CMA 평가금액)을 인식하지 못했습니다. 직접 입력해 주세요.');
-        return;
+    if (revAccount) {
+        revAccount.innerHTML = '';
+        (Array.isArray(cachedAccounts) ? cachedAccounts : []).forEach(acc => {
+            const opt = document.createElement('option');
+            opt.value = acc.account_id;
+            opt.textContent = acc.account_name;
+            if (acc.account_id === selectedAccountId) opt.selected = true;
+            revAccount.appendChild(opt);
+        });
+        revAccount.disabled = Boolean(currentAccount && currentAccount !== 'ALL');
     }
 
+    if (revStockList && txStock) {
+        revStockList.innerHTML = '';
+        Array.from(txStock.options).forEach(opt => {
+            const dOpt = document.createElement('option');
+            dOpt.value = (opt.value === 'CASH' || opt.value === 'INTEREST') ? opt.text : `${opt.text.split('(')[0].trim()} (${opt.value})`;
+            revStockList.appendChild(dOpt);
+        });
+    }
+
+    const extracted = extractTradeDetailsFromOcr(rawText, accountInfo, isUsd);
     const dbCashBalance = roundCurrencyValue(accountInfo?.cash_balance || 0, isUsd ? 'USD' : 'KRW');
-    const extractedAmount = roundCurrencyValue(extracted.amount, isUsd ? 'USD' : 'KRW');
-    const diff = roundCurrencyValue(extractedAmount - dbCashBalance, isUsd ? 'USD' : 'KRW');
-    const absDiff = roundCurrencyValue(Math.abs(diff), isUsd ? 'USD' : 'KRW');
+    updateOcrReviewAccountHint(selectedAccountId);
 
-    if (inputDate && !inputDate.value) {
-        inputDate.value = new Date().toISOString().split('T')[0];
+    const extractedCash = extracted.cashExtracted
+        ? roundCurrencyValue(extracted.cashExtracted.amount, isUsd ? 'USD' : 'KRW')
+        : null;
+    if (revCash) revCash.value = extractedCash !== null ? String(extractedCash) : '';
+
+    const resolvedType = extracted.tradeType || '이자';
+    if (revType) revType.value = resolvedType;
+    if (revDate) revDate.value = extracted.tradeDate || getTodayKstDate();
+
+    if (revStock) {
+        if (extracted.ticker && extracted.stockName && !['INTEREST', 'CASH'].includes(extracted.ticker)) {
+            revStock.value = `${extracted.stockName} (${extracted.ticker})`;
+        } else {
+            revStock.value = extracted.stockName || '';
+        }
     }
-    if (selectAcc) selectAcc.value = selectedAccountId;
-    if (selectType) selectType.value = '이자';
-    if (hiddenStockName) hiddenStockName.value = '';
 
-    toggleQtyAndPriceFields();
-    if (selectStock) selectStock.value = 'INTEREST';
+    if (revQty) revQty.value = extracted.quantity !== null ? String(extracted.quantity) : '';
+    if (revPrice) revPrice.value = extracted.unitPrice !== null ? String(extracted.unitPrice) : '';
 
-    if (inputAmount) inputAmount.value = absDiff;
-    if (inputTax) inputTax.value = '0';
+    let defaultAmount = '';
+    if (extracted.settleAmount !== null) {
+        defaultAmount = String(roundCurrencyValue(extracted.settleAmount, isUsd ? 'USD' : 'KRW'));
+    } else if (resolvedType === '이자' && extractedCash !== null) {
+        defaultAmount = String(roundCurrencyValue(Math.abs(extractedCash - dbCashBalance), isUsd ? 'USD' : 'KRW'));
+    } else if (extracted.quantity !== null && extracted.unitPrice !== null) {
+        defaultAmount = String(roundCurrencyValue(extracted.quantity * extracted.unitPrice, isUsd ? 'USD' : 'KRW'));
+    }
+    if (revAmount) revAmount.value = defaultAmount;
+    if (revTax) revTax.value = extracted.tax !== null ? String(extracted.tax) : '0';
 
-    const accountName = (accountInfo?.account_name || (selectAcc?.selectedOptions?.[0]?.text || '')).trim();
+    const accountName = (accountInfo?.account_name || '').trim();
     const isSamsungPensionAccount = selectedAccountId === 'SAMSUNG_PENSION'
         || (accountName.includes('삼성') && (accountName.includes('연금') || accountInfo?.account_type === '연금저축'));
-    if (inputMemo) {
-        inputMemo.value = isSamsungPensionAccount
-            ? '이자 삼성 연금저축'
-            : (accountName ? `${accountName} 이자` : '이자');
+    if (revMemo) {
+        if (resolvedType === '이자') {
+            revMemo.value = isSamsungPensionAccount
+                ? '이자 삼성 연금저축'
+                : (accountName ? `${accountName} 이자` : '이자');
+        } else {
+            revMemo.value = '';
+        }
     }
 
-    if (modalTitle) {
-        const unit = isUsd ? '$' : '원';
-        const fmt = (v) => isUsd ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(v).toLocaleString('ko-KR');
-        modalTitle.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles text-emerald-600 mr-1.5"></i> 예수금 차액 입력 (${extracted.sourceLabel} ${fmt(extractedAmount)}${unit} - DB ${fmt(dbCashBalance)}${unit})`;
+    if (revRaw) revRaw.textContent = rawText ? rawText.trim() : '(인식된 텍스트 없음)';
+    if (revError) {
+        revError.textContent = '';
+        revError.classList.add('hidden');
     }
+
+    if (revBanner) {
+        const hasMissing = ocrErrorMsg || (!extracted.cashExtracted && extracted.settleAmount === null);
+        if (ocrErrorMsg) {
+            revBanner.className = 'rounded-lg px-3 py-2 text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200';
+            revBanner.textContent = `${ocrErrorMsg} 아래 입력란에서 값을 직접 입력한 뒤 저장해 주세요.`;
+        } else if (hasMissing) {
+            revBanner.className = 'rounded-lg px-3 py-2 text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200';
+            revBanner.textContent = '일부 필수 항목이 인식되지 않았습니다. 비어 있거나 잘못된 값을 수정 후 저장하세요.';
+        } else {
+            revBanner.className = 'rounded-lg px-3 py-2 text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200';
+            const src = extracted.cashExtracted?.sourceLabel ? ` (${extracted.cashExtracted.sourceLabel})` : '';
+            revBanner.textContent = `인식 완료${src}. 값을 확인·수정하고 저장하기를 누르세요.`;
+        }
+    }
+
+    reviewModal.classList.remove('hidden');
+}
+
+function setupOcrReviewModal() {
+    const modal = document.getElementById('ocrReviewModal');
+    const form = document.getElementById('ocrReviewForm');
+    const btnClose = document.getElementById('btnCloseOcrReview');
+    const btnCancel = document.getElementById('btnCancelOcrReview');
+    const btnSave = document.getElementById('btnSaveOcrReview');
+    const revAccount = document.getElementById('ocrRevAccount');
+    const revCash = document.getElementById('ocrRevCashBalance');
+    const revDate = document.getElementById('ocrRevDate');
+    const revType = document.getElementById('ocrRevType');
+    const revStock = document.getElementById('ocrRevStock');
+    const revQty = document.getElementById('ocrRevQty');
+    const revPrice = document.getElementById('ocrRevPrice');
+    const revAmount = document.getElementById('ocrRevAmount');
+    const revTax = document.getElementById('ocrRevTax');
+    const revMemo = document.getElementById('ocrRevMemo');
+    const revError = document.getElementById('ocrRevError');
+
+    if (!modal || !form) return;
+
+    const closeReviewModal = () => {
+        modal.classList.add('hidden');
+        if (revAccount) revAccount.disabled = false;
+    };
+    if (btnClose) btnClose.addEventListener('click', closeReviewModal);
+    if (btnCancel) btnCancel.addEventListener('click', closeReviewModal);
+
+    const recalcFromCashOrQty = () => {
+        const accId = revAccount ? revAccount.value : '';
+        const info = updateOcrReviewAccountHint(accId);
+        const isUsd = info ? info.isUsd : false;
+        const dbCash = info ? info.dbCash : 0;
+        const tType = revType ? revType.value : '이자';
+
+        if (tType === '이자' && revCash && revAmount) {
+            const c = parseFlexibleNumericText(revCash.value);
+            if (c !== null) {
+                revAmount.value = String(roundCurrencyValue(Math.abs(c - dbCash), isUsd ? 'USD' : 'KRW'));
+            }
+        } else if (['매수', '매도'].includes(tType) && revQty && revPrice && revAmount) {
+            const q = parseFlexibleNumericText(revQty.value);
+            const p = parseFlexibleNumericText(revPrice.value);
+            if (q !== null && q > 0 && p !== null && p > 0) {
+                revAmount.value = String(roundCurrencyValue(q * p, isUsd ? 'USD' : 'KRW'));
+            }
+        }
+    };
+
+    if (revAccount) revAccount.addEventListener('change', recalcFromCashOrQty);
+    if (revCash) revCash.addEventListener('input', recalcFromCashOrQty);
+    if (revQty) revQty.addEventListener('input', recalcFromCashOrQty);
+    if (revPrice) revPrice.addEventListener('input', recalcFromCashOrQty);
+
+    if (revType) {
+        revType.addEventListener('change', () => {
+            const accId = revAccount ? revAccount.value : '';
+            const isUsd = (typeof getAccountCurrency === 'function') ? getAccountCurrency(accId) === 'USD' : false;
+            if (revType.value === '이자' && revStock) {
+                revStock.value = '이자 (예수금 이용료)';
+            } else if ((revType.value === '입금' || revType.value === '출금') && revStock) {
+                revStock.value = isUsd ? '달러 현금' : '원화 현금';
+            }
+            recalcFromCashOrQty();
+        });
+    }
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (revError) {
+            revError.textContent = '';
+            revError.classList.add('hidden');
+        }
+
+        const showErr = (msg) => {
+            if (revError) {
+                revError.textContent = msg;
+                revError.classList.remove('hidden');
+            }
+        };
+
+        const accountId = revAccount ? revAccount.value : '';
+        const tradeDate = revDate ? revDate.value.trim() : '';
+        const tradeType = revType ? revType.value : '';
+        const isUsd = (typeof getAccountCurrency === 'function') ? getAccountCurrency(accountId) === 'USD' : false;
+
+        if (!accountId) return showErr('대상 계좌를 선택해 주세요.');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate)) return showErr('거래일자를 YYYY-MM-DD 형식으로 입력해 주세요.');
+        if (!tradeType) return showErr('거래종류를 선택해 주세요.');
+
+        const resolvedStock = resolveOcrReviewStock(revStock ? revStock.value : '', tradeType, isUsd);
+        if (!resolvedStock.ticker) return showErr('종목명(또는 티커)을 입력해 주세요.');
+
+        const settleAmount = parseFlexibleNumericText(revAmount ? revAmount.value : '');
+        if (settleAmount === null || settleAmount < 0) return showErr('거래/정산금액을 올바르게 입력해 주세요.');
+
+        const qty = parseFlexibleNumericText(revQty ? revQty.value : '');
+        const unitPrice = parseFlexibleNumericText(revPrice ? revPrice.value : '');
+        const tax = parseFlexibleNumericText(revTax ? revTax.value : '');
+
+        if (['매수', '매도'].includes(tradeType) && (qty === null || qty <= 0)) {
+            return showErr('매수/매도 거래는 수량을 0보다 크게 입력해 주세요.');
+        }
+
+        const payload = {
+            trade_date: tradeDate,
+            account_id: accountId,
+            trade_type: tradeType,
+            ticker: resolvedStock.ticker,
+            stock_name: resolvedStock.stock_name,
+            quantity: qty !== null ? Number(qty.toFixed(6)) : 0,
+            unit_price: unitPrice !== null ? unitPrice : 0,
+            settle_amount: settleAmount,
+            tax: tax !== null ? tax : 0,
+            memo: revMemo ? revMemo.value.trim() : ''
+        };
+
+        if (btnSave) {
+            btnSave.disabled = true;
+            btnSave.textContent = '저장 중...';
+        }
+
+        try {
+            await submitTradeRecord(payload, false);
+            closeReviewModal();
+            const txModal = document.getElementById('txModal');
+            if (txModal) txModal.classList.add('hidden');
+            const selectAcc = document.getElementById('txAccount');
+            if (selectAcc) selectAcc.disabled = false;
+            await fetchD1Portfolio();
+        } catch (err) {
+            showErr('저장 실패: ' + err.message);
+        } finally {
+            if (btnSave) {
+                btnSave.disabled = false;
+                btnSave.textContent = '저장하기';
+            }
+        }
+    });
 }
 
 function setupLiveStatusTooltip() {
@@ -1966,6 +2338,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupTxModal();
     setupAddAccountModal();   // 💡 신규 계좌 직접 추가 모달 연동
     setupOcrEngine();
+    setupOcrReviewModal();
     if (typeof LivePrice !== 'undefined') {
         LivePrice.start({
             getTickers: getLiveTickers,

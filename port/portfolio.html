@@ -10,7 +10,6 @@
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
   <link rel="stylesheet" href="css/dashboard.css">
   <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     body { font-family: 'Pretendard', sans-serif; }
     .apexcharts-tooltip {
@@ -220,22 +219,6 @@
 
   </main>
 
-  <input type="file" id="ocrFileInput" accept="image/*" class="hidden">
-
-  <!-- OCR 진행 오버레이 -->
-  <div id="ocrLoadingOverlay" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[70] hidden flex flex-col items-center justify-center p-4">
-    <div class="bg-white rounded-2xl p-6 shadow-2xl flex flex-col items-center max-w-xs text-center border border-slate-100 animate-in fade-in zoom-in duration-150">
-      <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl mb-3">
-        <i class="fa-solid fa-wand-magic-sparkles fa-bounce"></i>
-      </div>
-      <h4 class="font-bold text-slate-900 text-sm mb-1">이미지 잔액 분석 중</h4>
-      <p id="ocrProgressText" class="text-xs text-slate-500 mb-3">글자를 인식하고 있습니다... (0%)</p>
-      <div class="w-48 bg-slate-100 rounded-full h-1.5 overflow-hidden">
-        <div id="ocrProgressBar" class="bg-emerald-500 h-1.5 rounded-full transition-all duration-200" style="width: 0%"></div>
-      </div>
-    </div>
-  </div>
-
   <!-- 거래내역 모달 -->
   <div id="txModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-100 w-full max-w-lg overflow-hidden">
@@ -349,10 +332,6 @@
 
         <div class="pt-3 flex items-center justify-between border-t border-slate-100">
           <div class="flex items-center gap-2">
-            <button type="button" id="btnModalOcrUpload" class="hidden px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold transition text-xs flex items-center gap-1.5 active:scale-95 shadow-sm">
-              <i class="fa-solid fa-camera text-emerald-600"></i>
-              <span>이미지 업로드</span>
-            </button>
             <button type="button" id="btnDeleteTx" class="hidden px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold transition text-xs flex items-center gap-1.5 active:scale-95">
               <i class="fa-solid fa-trash-can"></i> 삭제하기
             </button>
@@ -361,101 +340,6 @@
             <button type="button" id="btnCancelTx" class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition text-xs">취소</button>
             <button type="submit" id="btnSubmitTx" class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition shadow-sm text-xs">내역 저장</button>
           </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- OCR 검수/입력 모달 -->
-  <div id="ocrReviewModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-emerald-50/60">
-        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
-          <i class="fa-solid fa-wand-magic-sparkles text-emerald-600"></i>
-          <span>OCR 인식 결과 검수 및 입력</span>
-        </h3>
-        <button type="button" id="btnCloseOcrReview" class="text-slate-400 hover:text-slate-600 text-base p-1 transition">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-
-      <form id="ocrReviewForm" class="p-4 sm:p-5 space-y-2.5 text-xs max-h-[82vh] overflow-y-auto">
-        <div id="ocrRevStatusBanner" class="rounded-lg px-3 py-2 text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
-          인식된 항목을 확인하고 비어 있거나 잘못된 값을 수정한 뒤 저장하세요.
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevAccount" class="w-28 shrink-0 font-semibold text-slate-600">대상 계좌 <span class="text-red-500">*</span>:</label>
-          <select id="ocrRevAccount" required class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
-        </div>
-
-        <div class="flex items-start gap-2">
-          <label for="ocrRevCashBalance" class="w-28 shrink-0 font-semibold text-slate-600 pt-1.5">예수금/CMA:</label>
-          <div class="flex-1 min-w-0">
-            <input type="text" id="ocrRevCashBalance" placeholder="인식 안 됨 (선택/참고용)" class="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-            <p id="ocrRevDbCashHint" class="text-[10px] text-slate-400 mt-0.5"></p>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevDate" class="w-28 shrink-0 font-semibold text-slate-600">거래일자 <span class="text-red-500">*</span>:</label>
-          <input type="text" id="ocrRevDate" required placeholder="YYYY-MM-DD" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevType" class="w-28 shrink-0 font-semibold text-slate-600">거래종류 <span class="text-red-500">*</span>:</label>
-          <select id="ocrRevType" required class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
-            <option value="매수">매수</option>
-            <option value="매도">매도</option>
-            <option value="분배금">분배금</option>
-            <option value="배당금">배당금</option>
-            <option value="이자">이자</option>
-            <option value="입금">입금</option>
-            <option value="출금">출금</option>
-          </select>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevStock" class="w-28 shrink-0 font-semibold text-slate-600">종목명 <span class="text-red-500">*</span>:</label>
-          <input type="text" id="ocrRevStock" list="ocrRevStockList" placeholder="종목명 또는 티커 입력" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-          <datalist id="ocrRevStockList"></datalist>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevQty" class="w-28 shrink-0 font-semibold text-slate-600">수량:</label>
-          <input type="text" id="ocrRevQty" placeholder="0" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevPrice" class="w-28 shrink-0 font-semibold text-slate-600">단가:</label>
-          <input type="text" id="ocrRevPrice" placeholder="0" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevAmount" class="w-28 shrink-0 font-semibold text-slate-600">거래/정산금액 <span class="text-red-500">*</span>:</label>
-          <input type="text" id="ocrRevAmount" required placeholder="필수 입력" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-blue-700 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevTax" class="w-28 shrink-0 font-semibold text-slate-600">세금/수수료:</label>
-          <input type="text" id="ocrRevTax" value="0" placeholder="0" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label for="ocrRevMemo" class="w-28 shrink-0 font-semibold text-slate-600">메모:</label>
-          <input type="text" id="ocrRevMemo" placeholder="메모 입력" class="flex-1 min-w-0 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
-
-        <details class="pt-1">
-          <summary class="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer select-none">인식된 원문 텍스트 보기</summary>
-          <pre id="ocrRevRawText" class="mt-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] text-slate-600 whitespace-pre-wrap break-all max-h-28 overflow-y-auto"></pre>
-        </details>
-
-        <div id="ocrRevError" class="hidden text-red-600 font-medium text-[11px] bg-red-50 border border-red-200 p-2 rounded-lg"></div>
-
-        <div class="pt-2.5 flex items-center justify-end gap-2 border-t border-slate-100">
-          <button type="button" id="btnCancelOcrReview" class="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition text-xs">취소</button>
-          <button type="submit" id="btnSaveOcrReview" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-sm text-xs">저장하기</button>
         </div>
       </form>
     </div>
@@ -567,11 +451,6 @@
           if (isAdmin) {
             const adminNav = document.getElementById('navAdminUsers');
             if (adminNav) adminNav.classList.remove('hidden');
-          }
-          const ocrBtn = document.getElementById('btnModalOcrUpload');
-          const txIdInput = document.getElementById('txId');
-          if (ocrBtn && (!txIdInput || !txIdInput.value)) {
-            ocrBtn.classList.toggle('hidden', !isAdmin);
           }
           if (data.user.must_change_password) {
             const modal = document.getElementById('forcePasswordChangeModal');

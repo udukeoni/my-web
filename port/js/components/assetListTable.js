@@ -649,7 +649,7 @@ function renderPaginatedRows() {
                                  data-ticker="${item.ticker}" 
                                  value="${currentTargetVal}" 
                                  placeholder="0"
-                                 class="target-weight-input w-11 border border-emerald-400 rounded px-1 py-0.5 text-right font-mono font-bold text-emerald-900 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-[11px]" />
+                                 class="target-weight-input w-11 border border-emerald-400 rounded px-1 py-0.5 text-right font-mono tabular-nums font-bold text-emerald-900 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-xs" />
                           <span class="text-emerald-700 font-bold ml-0.5">%</span>
                         </div>
                     `;
@@ -661,23 +661,23 @@ function renderPaginatedRows() {
                 const displayBandMaxText = dynamicBandMax !== null ? dynamicBandMax.toFixed(2) + '%' : '-';
 
                 return `
-                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[11px] leading-tight whitespace-nowrap">
+                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-xs leading-snug whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
-                      <td class="py-2 px-2 text-center font-mono text-[10px] text-slate-400">${item.ticker}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600 bg-slate-50/50">${fmt(item.buy_amount || 0)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-800">${fmt(item.current_price)}</td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 bg-slate-50/70">${fmt(item.eval_amount)}</td>
-                      <td class="py-2 px-3 text-right font-mono font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-800 bg-slate-50/40 border-l border-slate-200/60">${item.weight}%</td>
-                      <td class="py-2 px-2 text-right font-mono font-bold text-emerald-700 bg-emerald-50/30">${targetWeightDisplay}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-500">${displayBandMinText}</td>
-                      <td class="py-2 px-2 text-right font-mono text-slate-500">${displayBandMaxText}</td>
+                      <td class="py-2 px-2 text-center font-mono tabular-nums text-[10px] text-slate-400">${item.ticker}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600 bg-slate-50/50">${fmt(item.buy_amount || 0)}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
+                      <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-slate-800">${fmt(item.current_price)}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 bg-slate-50/70">${fmt(item.eval_amount)}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-bold text-slate-800 bg-slate-50/40 border-l border-slate-200/60">${item.weight}%</td>
+                      <td class="py-2 px-2 text-right font-mono tabular-nums font-bold text-emerald-700 bg-emerald-50/30">${targetWeightDisplay}</td>
+                      <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-500">${displayBandMinText}</td>
+                      <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-500">${displayBandMaxText}</td>
                       <td class="py-2 px-2.5 text-center bg-slate-50/60">${statusBadge}</td>
-                      <td class="py-2 px-3 text-right font-mono font-medium text-slate-500 border-l border-slate-100">${diffText}</td>
-                      <td class="py-2 px-2.5 text-right font-mono font-medium text-slate-500">${adjText}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-medium text-slate-500 border-l border-slate-100">${diffText}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-slate-500">${adjText}</td>
                     </tr>
                 `;
             }).join('');
@@ -831,17 +831,17 @@ function renderPaginatedRows() {
                 const sign = isPositive ? '+' : '';
 
                 return `
-                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-[13px] leading-snug whitespace-nowrap">
+                    <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-xs leading-snug whitespace-nowrap">
                       <td class="py-2.5 pl-4 pr-2 font-bold text-slate-900">${item.asset_name}</td>
                       <td class="py-2.5 px-2 text-center font-mono tabular-nums text-[11px] font-medium text-slate-400">${item.ticker}</td>
                       <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
                       <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700">${fmt(item.avg_buy_price || 0)}</td>
                       <td class="py-2.5 px-2 text-right tabular-nums font-medium text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
                       <td class="py-2.5 px-2.5 text-right tabular-nums font-semibold text-slate-800">${fmt(item.current_price)}</td>
-                      <td class="py-2.5 px-3 text-right tabular-nums text-[13.5px] font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
-                      <td class="py-2.5 px-3 text-right tabular-nums text-[13.5px] font-bold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
-                      <td class="py-2.5 px-2.5 text-right tabular-nums text-[13px] font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
-                      <td class="py-2.5 pl-2.5 pr-4 text-right tabular-nums text-[13px] font-bold text-slate-800">${item.weight}%</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums font-bold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
+                      <td class="py-2.5 pl-2.5 pr-4 text-right tabular-nums font-bold text-slate-800">${item.weight}%</td>
                     </tr>
                 `;
             }).join('');
@@ -933,8 +933,8 @@ function renderPaginatedRows() {
 
             if (isDividendView) {
                 return `
-                    <tr class="transition border-b border-slate-100 text-[11px] leading-tight cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
-                      <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">${item.trade_date}</td>
+                    <tr class="transition border-b border-slate-100 text-xs leading-snug cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
+                      <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${item.trade_date}</td>
                       <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${item.account_name || item.account_id}</td>
                       <td class="py-2 px-2 text-center whitespace-nowrap">
                         <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${item.trade_type}</span>
@@ -942,16 +942,16 @@ function renderPaginatedRows() {
                       <td class="py-2 px-3">
                         <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
                       </td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">${taxText}</td>
                       <td class="py-2 px-3 text-slate-500 max-w-[260px] lg:max-w-[380px] truncate whitespace-nowrap" title="${(item.memo || '').replace(/"/g, '&quot;')}">${item.memo || '-'}</td>
                     </tr>
                 `;
             }
 
             return `
-                <tr class="transition border-b border-slate-100 text-[11px] leading-tight cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
-                  <td class="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">${item.trade_date}</td>
+                <tr class="transition border-b border-slate-100 text-xs leading-snug cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
+                  <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${item.trade_date}</td>
                   <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${item.account_name || item.account_id}</td>
                   <td class="py-2 px-2 text-center whitespace-nowrap">
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${item.trade_type}</span>
@@ -959,10 +959,10 @@ function renderPaginatedRows() {
                   <td class="py-2 px-3">
                     <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
                   </td>
-                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.quantity ? (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })) : '-'}</td>
-                  <td class="py-2 px-2.5 text-right font-mono whitespace-nowrap">${item.unit_price ? fmt(item.unit_price) : '-'}</td>
-                  <td class="py-2 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
-                  <td class="py-2 px-2.5 text-right font-mono text-slate-500 whitespace-nowrap">${taxText}</td>
+                  <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${item.quantity ? (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })) : '-'}</td>
+                  <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${item.unit_price ? fmt(item.unit_price) : '-'}</td>
+                  <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
+                  <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">${taxText}</td>
                   <td class="py-2 px-3 text-slate-400 truncate max-w-[140px] whitespace-nowrap">${item.memo || ''}</td>
                 </tr>
             `;

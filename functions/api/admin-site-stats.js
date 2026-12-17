@@ -509,6 +509,13 @@ export async function onRequestGet(context) {
             (accountCount * 4) +
             20;
 
+        // 일일 예상 Pages Functions (서버리스 API) 요청 수 추정
+        // 사용자 세션당 API 호출(인증·포트폴리오·시세폴링·FGI 등 ~35회) + 거래/활동 + 배치 호출(FGI/주가/금리)
+        const estimatedDailyFunctionsRequests =
+            (avgDailyLogins * 35) +
+            (dailyTrades * 4) +
+            50;
+
         const d1FreeLimits = {
             storage_bytes: 5 * 1024 * 1024 * 1024, // 5 GB
             daily_reads: 5_000_000,
@@ -525,6 +532,16 @@ export async function onRequestGet(context) {
             overage_storage_per_gb_usd: 0.75,
             overage_reads_per_1m_usd: 0.001,
             overage_writes_per_1m_usd: 1.0
+        };
+
+        const functionsFreeLimits = {
+            daily_requests: 100_000, // Workers 무료 기준 일 100,000건 (00:00 UTC 리셋)
+            cpu_ms_per_invocation: 10
+        };
+
+        const functionsPaidPlan = {
+            included_monthly_requests: 10_000_000, // Workers Paid($5/월) 기본 포함 월 1,000만건
+            overage_requests_per_1m_usd: 0.30
         };
 
         // 소스 트리 요약 계산
@@ -563,8 +580,12 @@ export async function onRequestGet(context) {
                 estimated_daily_writes: estimatedDailyWrites,
                 estimated_monthly_reads: estimatedDailyReads * 30,
                 estimated_monthly_writes: estimatedDailyWrites * 30,
+                estimated_daily_functions_requests: estimatedDailyFunctionsRequests,
+                estimated_monthly_functions_requests: estimatedDailyFunctionsRequests * 30,
                 d1_free: d1FreeLimits,
-                d1_paid: d1PaidPlan
+                d1_paid: d1PaidPlan,
+                functions_free: functionsFreeLimits,
+                functions_paid: functionsPaidPlan
             },
             structure: {
                 html_page_count: sourceCategories.find(c => c.id === 'pages')?.file_count || 0,

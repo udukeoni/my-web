@@ -910,7 +910,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-slate-600">D1 저장공간 (무료 5 GB)</span>
@@ -943,6 +943,31 @@
             </div>
             <p id="smQuotaWriteDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
           </div>
+
+          <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-slate-600">추정 일일 Functions 요청 (무료 10만)</span>
+              <span id="smQuotaFnReqPct" class="font-bold text-slate-800 tabular-nums">-</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div id="smQuotaFnReqBar" class="h-full bg-emerald-500 rounded-full" style="width: 0%"></div>
+            </div>
+            <p id="smQuotaFnReqDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5 text-[11px] text-slate-600">
+          <p class="font-bold text-slate-700">무료 플랜 한도 안내 (Cloudflare Pages · Workers / Functions)</p>
+          <ul class="space-y-1 list-disc list-inside">
+            <li>
+              <span class="font-semibold text-slate-700">정적 파일(HTML/CSS/JS/이미지) 전송량:</span>
+              Cloudflare Pages 정적 에셋 요청 및 대역폭 <span class="font-bold text-emerald-700">무제한</span> (배포 월 500회, 파일 수 20,000개, 파일당 최대 25 MiB 제한).
+            </li>
+            <li>
+              <span class="font-semibold text-slate-700">서버리스 API / Pages Functions 호출량:</span>
+              Workers 무료 기준 <span class="font-bold text-slate-800">일 100,000건</span>(호출당 CPU 시간 10 ms) 한도이며, 초과 시 다음 <span class="font-semibold text-slate-800">UTC 자정(00:00 UTC)</span> 리셋 전까지 요청이 제한될 수 있습니다.
+            </li>
+          </ul>
         </div>
 
         <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -951,13 +976,14 @@
               성장 배수 <span id="smSimMultLabel" class="text-blue-600">1x</span> 적용 시 월간 예상 비용 시뮬레이션
             </p>
             <p id="smSimDetailText" class="text-[11px] text-slate-600 tabular-nums">-</p>
+            <p id="smSimExceededText" class="hidden text-[11px] font-semibold text-rose-600 tabular-nums"></p>
             <p class="text-[11px] text-slate-400">
-              기준: Cloudflare D1 Free(5GB, 일 500만 Read / 10만 Write) vs Workers Paid(\$5/월 기본 포함: 5GB, 월 250억 Read, 월 5천만 Write, 초과 \$0.75/GB · \$0.001/1M Read · \$1.00/1M Write)
+              기준: Cloudflare D1 Free(5GB, 일 500만 Read / 10만 Write) · Pages Functions Free(일 10만 건, CPU 10ms) vs Workers Paid($5/월 기본 포함: D1 5GB·월 250억 Read·5천만 Write + 요청 월 1천만 건, 초과 $0.75/GB · $0.001/1M Read · $1.00/1M Write · $0.30/1M 요청)
             </p>
           </div>
           <div class="shrink-0 text-left sm:text-right">
             <span id="smSimPlanBadge" class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 mb-1">무료 플랜 범위</span>
-            <p id="smSimMonthlyCost" class="text-xl font-extrabold text-slate-900 tabular-nums">\$0.00 / 월</p>
+            <p id="smSimMonthlyCost" class="text-xl font-extrabold text-slate-900 tabular-nums">$0.00 / 월</p>
           </div>
         </div>
       </div>
@@ -5067,22 +5093,33 @@
       const quota = data.quota || {};
       const d1Free = quota.d1_free || {};
       const d1Paid = quota.d1_paid || {};
+      const fnFree = quota.functions_free || {};
+      const fnPaid = quota.functions_paid || {};
       const db = data.db || {};
 
       const curBytes = Number(db.effective_bytes || db.estimated_bytes || 0);
       const curDailyReads = Number(quota.estimated_daily_reads || 0);
       const curDailyWrites = Number(quota.estimated_daily_writes || 0);
+      const curDailyFnReqs = Number(quota.estimated_daily_functions_requests || 0);
+
+      const freeStorageLimit = Number(d1Free.storage_bytes || (5 * 1024 * 1024 * 1024));
+      const freeReadLimit = Number(d1Free.daily_reads || 5_000_000);
+      const freeWriteLimit = Number(d1Free.daily_writes || 100_000);
+      const freeFnReqLimit = Number(fnFree.daily_requests || 100_000);
 
       const mult = siteSimMultiplier;
       const simBytes = curBytes * mult;
       const simDailyReads = curDailyReads * mult;
       const simDailyWrites = curDailyWrites * mult;
+      const simDailyFnReqs = curDailyFnReqs * mult;
       const simMonthlyReads = simDailyReads * 30;
       const simMonthlyWrites = simDailyWrites * 30;
+      const simMonthlyFnReqs = simDailyFnReqs * 30;
 
-      const freeStoragePct = Math.min(100, (simBytes / (d1Free.storage_bytes || 1)) * 100);
-      const freeReadPct = Math.min(100, (simDailyReads / (d1Free.daily_reads || 1)) * 100);
-      const freeWritePct = Math.min(100, (simDailyWrites / (d1Free.daily_writes || 1)) * 100);
+      const freeStoragePct = Math.min(100, (simBytes / (freeStorageLimit || 1)) * 100);
+      const freeReadPct = Math.min(100, (simDailyReads / (freeReadLimit || 1)) * 100);
+      const freeWritePct = Math.min(100, (simDailyWrites / (freeWriteLimit || 1)) * 100);
+      const freeFnReqPct = Math.min(100, (simDailyFnReqs / (freeFnReqLimit || 1)) * 100);
 
       const setBar = (pctId, barId, descId, pct, descText, baseColor) => {
         const pctEl = document.getElementById(pctId);
@@ -5120,36 +5157,66 @@
         `일 ${formatCompactCount(simDailyWrites)} (월 ${formatCompactCount(simMonthlyWrites)}) / 무료 일 100K`,
         'bg-amber-500'
       );
+      setBar(
+        'smQuotaFnReqPct',
+        'smQuotaFnReqBar',
+        'smQuotaFnReqDesc',
+        freeFnReqPct,
+        `일 ${formatCompactCount(simDailyFnReqs)} (월 ${formatCompactCount(simMonthlyFnReqs)}) / 무료 일 100K`,
+        'bg-emerald-500'
+      );
 
-      const exceedsFree =
-        simBytes > (d1Free.storage_bytes || 0) ||
-        simDailyReads > (d1Free.daily_reads || 0) ||
-        simDailyWrites > (d1Free.daily_writes || 0);
+      const exceededItems = [];
+      if (simBytes > freeStorageLimit) {
+        exceededItems.push(`저장공간 (${formatBytesReadable(simBytes)} / 5 GB)`);
+      }
+      if (simDailyReads > freeReadLimit) {
+        exceededItems.push(`일 Row Read (${formatCompactCount(simDailyReads)} / 5M)`);
+      }
+      if (simDailyWrites > freeWriteLimit) {
+        exceededItems.push(`일 Row Write (${formatCompactCount(simDailyWrites)} / 100K)`);
+      }
+      if (simDailyFnReqs > freeFnReqLimit) {
+        exceededItems.push(`일 Functions 요청 (${formatCompactCount(simDailyFnReqs)} / 100K)`);
+      }
+      const exceedsFree = exceededItems.length > 0;
 
       let monthlyCost = 0;
       if (exceedsFree) {
         const extraStorageGb = Math.max(0, (simBytes - (d1Paid.included_storage_bytes || 0)) / (1024 * 1024 * 1024));
         const extraReadsM = Math.max(0, (simMonthlyReads - (d1Paid.included_monthly_reads || 0)) / 1_000_000);
         const extraWritesM = Math.max(0, (simMonthlyWrites - (d1Paid.included_monthly_writes || 0)) / 1_000_000);
+        const extraFnReqsM = Math.max(0, (simMonthlyFnReqs - (fnPaid.included_monthly_requests || 10_000_000)) / 1_000_000);
         monthlyCost =
           (d1Paid.base_monthly_usd || 5) +
           (extraStorageGb * (d1Paid.overage_storage_per_gb_usd || 0.75)) +
           (extraReadsM * (d1Paid.overage_reads_per_1m_usd || 0.001)) +
-          (extraWritesM * (d1Paid.overage_writes_per_1m_usd || 1.0));
+          (extraWritesM * (d1Paid.overage_writes_per_1m_usd || 1.0)) +
+          (extraFnReqsM * (fnPaid.overage_requests_per_1m_usd ?? 0.30));
       }
 
       const simMultLabel = document.getElementById('smSimMultLabel');
       const simDetailText = document.getElementById('smSimDetailText');
+      const simExceededText = document.getElementById('smSimExceededText');
       const simPlanBadge = document.getElementById('smSimPlanBadge');
       const simMonthlyCost = document.getElementById('smSimMonthlyCost');
 
       if (simMultLabel) simMultLabel.textContent = `${mult}x`;
       if (simDetailText) {
-        simDetailText.textContent = `예상 저장공간 ${formatBytesReadable(simBytes)} · 월간 Read ${formatCompactCount(simMonthlyReads)} · 월간 Write ${formatCompactCount(simMonthlyWrites)}`;
+        simDetailText.textContent = `예상 저장공간 ${formatBytesReadable(simBytes)} · 월간 Read ${formatCompactCount(simMonthlyReads)} · 월간 Write ${formatCompactCount(simMonthlyWrites)} · 월간 Functions 요청 ${formatCompactCount(simMonthlyFnReqs)}`;
+      }
+      if (simExceededText) {
+        if (exceedsFree) {
+          simExceededText.textContent = `초과 항목: ${exceededItems.join(', ')}`;
+          simExceededText.classList.remove('hidden');
+        } else {
+          simExceededText.textContent = '';
+          simExceededText.classList.add('hidden');
+        }
       }
       if (simPlanBadge) {
         if (exceedsFree) {
-          simPlanBadge.textContent = 'Paid 플랜 전환 필요';
+          simPlanBadge.textContent = '유료 플랜 전환 필요';
           simPlanBadge.className = 'inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 mb-1';
         } else {
           simPlanBadge.textContent = '무료 플랜 범위';

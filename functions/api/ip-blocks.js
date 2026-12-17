@@ -1,6 +1,7 @@
 // functions/api/ip-blocks.js
-// 관리자 전용 IP 차단 목록 조회(GET), 등록(POST), 삭제/해제(DELETE) API
+// 관리자 전용 IP 차단 목록 조회(GET), 등록(POST), 영구차단 전환(PATCH), 삭제/해제(DELETE) API
 import { getKstDateTimeString } from '../_utils/mail.js';
+import { ensureBlockedIpsTable, getIpBlockExpiresAtKst, purgeExpiredBlockedIps } from '../_utils/ip-blocks.js';
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -56,19 +57,8 @@ async function resolveAdminUser(db, session) {
     return { ok: true, user: dbUser };
 }
 
-async function ensureBlockedIpsTable(db) {
-    await db.prepare(`
-        CREATE TABLE IF NOT EXISTS blocked_ips (
-            block_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ip_address TEXT NOT NULL UNIQUE,
-            user_id TEXT,
-            attempt_time TEXT,
-            reason TEXT,
-            blocked_by TEXT,
-            blocked_at TEXT NOT NULL
-        )
-    `).run();
-}
+const BLOCKED_IP_SELECT_COLUMNS =
+    'block_id, ip_address, user_id, attempt_time, reason, blocked_by, blocked_at, COALESCE(is_permanent, 0) AS is_permanent, expires_at';
 
 // 1. 차단 IP 목록 조회 (GET /api/ip-blocks)
 export async function onRequestGet(context) {
@@ -86,8 +76,9 @@ export async function onRequestGet(context) {
         }
 
         await ensureBlockedIpsTable(db);
+        await purgeExpiredBlockedIps(db);
         const result = await db.prepare(`
-            SELECT block_id, ip_address, user_id, attempt_time, reason, blocked_by, blocked_at
+            SELECT ${BLOCKED_IP_SELECT_COLUMNS}
             FROM blocked_ips
             ORDER BY block_id DESC
         `).all();
@@ -117,18 +108,20 @@ export async function onRequestPost(context) {
         }
 
         await ensureBlockedIpsTable(db);
+        await purgeExpiredBlockedIps(db);
         const body = await request.json().catch(() => ({}));
         const ipAddress = String(body.ip_address || '').trim();
         const userId = String(body.user_id || '').trim() || null;
         const attemptTime = String(body.attempt_time || '').trim() || null;
         const reason = String(body.reason || '').trim() || '로그인 실패 기록에서 차단';
+        const isPermanent = body.is_permanent === true || Number(body.is_permanent) === 1 ? 1 : 0;
 
         if (!ipAddress || ipAddress === '-' || ipAddress.length > 64) {
             return jsonResponse({ success: false, error: '유효한 IP 주소가 아닙니다.' }, 400);
         }
 
         const existing = await db.prepare(`
-            SELECT block_id, ip_address, user_id, attempt_time, reason, blocked_by, blocked_at
+            SELECT ${BLOCKED_IP_SELECT_COLUMNS}
             FROM blocked_ips
             WHERE ip_address = ?
             LIMIT 1
@@ -144,13 +137,14 @@ export async function onRequestPost(context) {
         }
 
         const kstTime = getKstDateTimeString();
+        const expiresAt = isPermanent ? null : getIpBlockExpiresAtKst();
         await db.prepare(`
-            INSERT INTO blocked_ips (ip_address, user_id, attempt_time, reason, blocked_by, blocked_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        `).bind(ipAddress, userId, attemptTime, reason, actor.user.user_id, kstTime).run();
+            INSERT INTO blocked_ips (ip_address, user_id, attempt_time, reason, blocked_by, blocked_at, is_permanent, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(ipAddress, userId, attemptTime, reason, actor.user.user_id, kstTime, isPermanent, expiresAt).run();
 
         const inserted = await db.prepare(`
-            SELECT block_id, ip_address, user_id, attempt_time, reason, blocked_by, blocked_at
+            SELECT ${BLOCKED_IP_SELECT_COLUMNS}
             FROM blocked_ips
             WHERE ip_address = ?
             LIMIT 1
@@ -159,7 +153,9 @@ export async function onRequestPost(context) {
         return jsonResponse({
             success: true,
             alreadyBlocked: false,
-            message: `[${ipAddress}] IP가 차단 목록에 등록되었습니다.`,
+            message: isPermanent
+                ? `[${ipAddress}] IP가 영구차단 목록에 등록되었습니다.`
+                : `[${ipAddress}] IP가 12시간 차단 목록에 등록되었습니다.`,
             blockedIp: inserted
         });
     } catch (err) {
@@ -167,7 +163,80 @@ export async function onRequestPost(context) {
     }
 }
 
-// 3. 차단 IP 삭제 및 재허용 (DELETE /api/ip-blocks)
+// 3. 차단 IP 영구차단 전환 / 12시간 타이머 전환 (PATCH /api/ip-blocks)
+export async function onRequestPatch(context) {
+    const { request, env } = context;
+    const auth = verifySession(request);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    }
+
+    try {
+        const db = env.DB;
+        const actor = await resolveAdminUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
+        await ensureBlockedIpsTable(db);
+        await purgeExpiredBlockedIps(db);
+
+        const body = await request.json().catch(() => ({}));
+        const blockId = Number(body.block_id);
+        if (!Number.isInteger(blockId) || blockId <= 0) {
+            return jsonResponse({ success: false, error: '유효한 block_id가 필요합니다.' }, 400);
+        }
+
+        const existing = await db.prepare(`
+            SELECT ${BLOCKED_IP_SELECT_COLUMNS}
+            FROM blocked_ips
+            WHERE block_id = ?
+            LIMIT 1
+        `).bind(blockId).first();
+
+        if (!existing) {
+            return jsonResponse({ success: false, error: '해당 차단 IP 기록을 찾을 수 없습니다.' }, 404);
+        }
+
+        const toPermanent = body.is_permanent === undefined
+            ? true
+            : (body.is_permanent === true || Number(body.is_permanent) === 1);
+
+        if (toPermanent) {
+            await db.prepare(`
+                UPDATE blocked_ips
+                SET is_permanent = 1, expires_at = NULL
+                WHERE block_id = ?
+            `).bind(blockId).run();
+        } else {
+            const nextExpiresAt = getIpBlockExpiresAtKst();
+            await db.prepare(`
+                UPDATE blocked_ips
+                SET is_permanent = 0, expires_at = ?
+                WHERE block_id = ?
+            `).bind(nextExpiresAt, blockId).run();
+        }
+
+        const updated = await db.prepare(`
+            SELECT ${BLOCKED_IP_SELECT_COLUMNS}
+            FROM blocked_ips
+            WHERE block_id = ?
+            LIMIT 1
+        `).bind(blockId).first();
+
+        return jsonResponse({
+            success: true,
+            message: toPermanent
+                ? `[${existing.ip_address}] IP가 영구차단 상태로 전환되었습니다.`
+                : `[${existing.ip_address}] IP가 12시간 타이머 차단 상태로 전환되었습니다.`,
+            blockedIp: updated
+        });
+    } catch (err) {
+        return jsonResponse({ success: false, error: 'IP 차단 상태 변경 실패: ' + err.message }, 500);
+    }
+}
+
+// 4. 차단 IP 삭제 및 재허용 (DELETE /api/ip-blocks)
 export async function onRequestDelete(context) {
     const { request, env } = context;
     const auth = verifySession(request);

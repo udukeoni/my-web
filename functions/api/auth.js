@@ -5,6 +5,7 @@
 // - 임시 비밀번호 로그인 시 must_change_password 플래그 반환
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString } from '../_utils/mail.js';
+import { ensureBlockedIpsTable, getIpBlockExpiresAtKst, purgeExpiredBlockedIps } from '../_utils/ip-blocks.js';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
     return new Response(JSON.stringify(body), {
@@ -15,20 +16,6 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
             ...extraHeaders
         }
     });
-}
-
-async function ensureBlockedIpsTable(db) {
-    await db.prepare(`
-        CREATE TABLE IF NOT EXISTS blocked_ips (
-            block_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ip_address TEXT NOT NULL UNIQUE,
-            user_id TEXT,
-            attempt_time TEXT,
-            reason TEXT,
-            blocked_by TEXT,
-            blocked_at TEXT NOT NULL
-        )
-    `).run();
 }
 
 async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
@@ -51,22 +38,25 @@ async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
         }
 
         await ensureBlockedIpsTable(db);
+        await purgeExpiredBlockedIps(db);
 
         const existing = await db.prepare(
             'SELECT block_id FROM blocked_ips WHERE ip_address = ? LIMIT 1'
         ).bind(clientIP).first();
 
         if (!existing) {
+            const expiresAt = getIpBlockExpiresAtKst();
             await db.prepare(`
-                INSERT OR IGNORE INTO blocked_ips (ip_address, user_id, attempt_time, reason, blocked_by, blocked_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO blocked_ips (ip_address, user_id, attempt_time, reason, blocked_by, blocked_at, is_permanent, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
             `).bind(
                 clientIP,
                 userId || null,
                 kstTime,
                 '5분 내 로그인 5회 이상 실패로 자동 차단',
                 'SYSTEM_AUTO',
-                kstTime
+                kstTime,
+                expiresAt
             ).run();
         }
     } catch (blockErr) {
@@ -131,9 +121,10 @@ export async function onRequestPost(context) {
         const rawIdentifier = String(body.user_id || body.email || '').trim();
         const password = body.password;
 
-        // 0) 차단된 IP 확인
+        // 0) 차단된 IP 확인 (만료된 12시간 차단은 자동 삭제 후 통과, 영구차단/미만료 차단은 차단 유지)
         try {
             await ensureBlockedIpsTable(db);
+            await purgeExpiredBlockedIps(db);
             const blockedIp = await db.prepare(
                 "SELECT block_id, ip_address FROM blocked_ips WHERE ip_address = ? LIMIT 1"
             ).bind(clientIP).first();

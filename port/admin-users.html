@@ -776,13 +776,14 @@
               <th class="py-2.5 px-3 sm:px-4 whitespace-nowrap">차단 IP</th>
               <th class="py-2.5 px-3 whitespace-nowrap">관련 사용자 ID</th>
               <th class="py-2.5 px-3 whitespace-nowrap">차단 시각</th>
+              <th class="py-2.5 px-3 whitespace-nowrap">차단 상태</th>
               <th class="py-2.5 px-3 whitespace-nowrap">사유</th>
-              <th class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap w-24">관리</th>
+              <th class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap w-40">관리</th>
             </tr>
           </thead>
           <tbody id="ipBlockTableBody" class="divide-y divide-slate-100 font-medium">
             <tr>
-              <td colspan="5" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td>
+              <td colspan="6" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td>
             </tr>
           </tbody>
         </table>
@@ -2573,30 +2574,96 @@
       if (!tbody) return;
 
       if (cachedBlockedIps.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">차단된 IP가 없습니다.</td></tr>';
         return;
       }
 
       tbody.innerHTML = cachedBlockedIps.map(item => {
+        const blockId = Number(item.block_id);
         const safeIp = escapeHtml(item.ip_address || '-');
         const safeUserId = escapeHtml(item.user_id || '-');
         const safeBlockedAt = escapeHtml(item.blocked_at || '-');
         const safeReason = escapeHtml(item.reason || '-');
+        const isPermanent = Number(item.is_permanent) === 1;
+        const safeExpiresAt = escapeHtml(item.expires_at ? `${item.expires_at} KST` : '-');
+
+        const statusCellHtml = isPermanent
+          ? `
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">영구차단 중</span>
+            <div class="mt-0.5 text-[10px] text-slate-400">자동 만료 제외</div>
+          `
+          : `
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">12시간 타이머</span>
+            <div class="mt-0.5 font-mono text-[10px] text-slate-500">만료: ${safeExpiresAt}</div>
+          `;
+
+        const actionBtnHtml = isPermanent
+          ? `
+            <button type="button" onclick="togglePermanentBlockedIp(${blockId}, false)"
+                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-200 transition active:scale-95 cursor-pointer">
+              12시간 전환
+            </button>
+          `
+          : `
+            <button type="button" onclick="togglePermanentBlockedIp(${blockId}, true)"
+                    class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold border border-slate-800 transition active:scale-95 cursor-pointer">
+              영구차단
+            </button>
+          `;
+
         return `
           <tr class="hover:bg-slate-50 transition border-b border-slate-100 text-[11px]">
             <td class="py-2.5 px-3 sm:px-4 font-mono font-bold text-rose-700 whitespace-nowrap">${safeIp}</td>
             <td class="py-2.5 px-3 text-slate-800 font-semibold whitespace-nowrap">${safeUserId}</td>
             <td class="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">${safeBlockedAt}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${statusCellHtml}</td>
             <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${safeReason}</td>
             <td class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap">
-              <button type="button" onclick="deleteBlockedIp(${Number(item.block_id)})"
-                      class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold border border-rose-200 transition active:scale-95 cursor-pointer">
-                삭제
-              </button>
+              <div class="inline-flex items-center justify-center gap-1.5">
+                ${actionBtnHtml}
+                <button type="button" onclick="deleteBlockedIp(${blockId})"
+                        class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold border border-rose-200 transition active:scale-95 cursor-pointer">
+                  삭제
+                </button>
+              </div>
             </td>
           </tr>
         `;
       }).join('');
+    }
+
+    async function togglePermanentBlockedIp(blockId, makePermanent) {
+      const target = cachedBlockedIps.find(item => Number(item.block_id) === Number(blockId));
+      const ipLabel = target ? target.ip_address : String(blockId);
+      const confirmMsg = makePermanent
+        ? `[${ipLabel}] IP를 영구차단으로 전환하시겠습니까?\n영구차단 상태에서는 12시간 타이머 자동 만료/삭제 대상에서 제외됩니다.`
+        : `[${ipLabel}] IP를 12시간 타이머 차단 상태로 되돌리시겠습니까?\n현재 시각(KST) 기준 12시간 후 자동 만료됩니다.`;
+
+      if (!confirm(confirmMsg)) {
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/ip-blocks', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            block_id: Number(blockId),
+            is_permanent: Boolean(makePermanent)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'IP 차단 상태 변경에 실패했습니다.');
+        }
+        showIpBlockMessage(
+          data.message || (makePermanent ? `[${ipLabel}] IP가 영구차단으로 전환되었습니다.` : `[${ipLabel}] IP가 12시간 타이머 차단으로 전환되었습니다.`),
+          true
+        );
+        await loadIpBlocks();
+      } catch (err) {
+        showIpBlockMessage(err.message || 'IP 차단 상태 변경 중 오류가 발생했습니다.', false);
+      }
     }
 
     async function deleteBlockedIp(blockId) {

@@ -14,6 +14,7 @@ export async function onRequestGet(context) {
     
     const accountFilter = url.searchParams.get('account') || 'ALL';
     const viewType = url.searchParams.get('view') || 'HOLDINGS';
+    const requestedTargetUserId = (url.searchParams.get('targetUserId') || url.searchParams.get('user_id') || '').trim();
 
     // 1. 세션 쿠키에서 현재 로그인한 사용자(user_id) 식별
     const cookieHeader = request.headers.get('Cookie') || '';
@@ -25,19 +26,84 @@ export async function onRequestGet(context) {
     );
 
     const token = cookies['auth_token'];
-    let currentUserId = 'antmaster84'; // 기본값 (세션 미존재 시 관리자 기본)
+    let sessionUserId = null;
     if (token) {
         try {
             const decoded = decodeURIComponent(escape(atob(token)));
             const session = JSON.parse(decoded);
             if (session && session.user_id) {
-                currentUserId = session.user_id;
+                sessionUserId = String(session.user_id).trim();
             }
         } catch (_) {}
     }
 
+    let currentUserId = sessionUserId || 'antmaster84'; // 기본값 (일반 조회 시 세션 미존재 기본값 유지)
+    let targetUserInfo = null;
+
     try {
         const db = env.DB;
+
+        // 1-1. 관리자(ADMIN) 타인/NPC 포트폴리오 읽기 전용 조회 요청 시 세션 및 ADMIN 권한 엄격 검증
+        if (requestedTargetUserId) {
+            if (!token || !sessionUserId) {
+                return new Response(JSON.stringify({ success: false, error: '인증 세션이 없습니다. 로그인해 주세요.' }), {
+                    status: 401,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            const actor = await db.prepare(
+                "SELECT user_id, nickname, role, status FROM users WHERE user_id = ?"
+            ).bind(sessionUserId).first();
+
+            if (!actor) {
+                return new Response(JSON.stringify({ success: false, error: '유효하지 않은 사용자 세션입니다.' }), {
+                    status: 401,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            if (actor.status === 'BLOCKED') {
+                return new Response(JSON.stringify({ success: false, error: '정지(차단)된 계정은 접근할 수 없습니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            if (String(actor.role || '').toUpperCase() === 'NPC') {
+                return new Response(JSON.stringify({ success: false, error: 'NPC 계정은 접근할 수 없습니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            const isAdmin = String(actor.role || '').toUpperCase() === 'ADMIN' || actor.user_id === 'antmaster84';
+            if (!isAdmin) {
+                return new Response(JSON.stringify({ success: false, error: '관리자(ADMIN) 권한이 필요합니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            const targetUser = await db.prepare(
+                "SELECT user_id, nickname, role, status FROM users WHERE user_id = ?"
+            ).bind(requestedTargetUserId).first();
+
+            if (!targetUser) {
+                return new Response(JSON.stringify({ success: false, error: '대상 사용자를 찾을 수 없습니다.' }), {
+                    status: 404,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
+
+            currentUserId = targetUser.user_id;
+            targetUserInfo = {
+                user_id: targetUser.user_id,
+                nickname: targetUser.nickname || '',
+                role: targetUser.role || 'USER',
+                status: targetUser.status || 'ACTIVE'
+            };
+        }
 
         // 2. 계정주(user_id)에 귀속된 본인 계좌 목록만 조회 (사용자별 완벽 격리)
         const accountsResult = await db.prepare(
@@ -445,6 +511,7 @@ export async function onRequestGet(context) {
             accountFilter,
             viewType,
             currentUser: currentUserId,
+            ...(targetUserInfo ? { targetUser: targetUserInfo, readOnly: true } : {}),
             lastSyncTime: serverSyncTime,
             ...(fxRateObj ? { fxRate: fxRateObj } : {}),
             summary: {

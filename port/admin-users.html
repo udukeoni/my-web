@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
   <link rel="stylesheet" href="css/village-ants.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
   <style>
     body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; }
     dialog:modal { overscroll-behavior: contain; }
@@ -99,6 +100,12 @@
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/></svg>
             <span>개미 빌리지</span>
+          </button>
+          <button type="button" id="menuBtnAdminPortfolio" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionAdminPortfolio"
+                  onclick="switchAdminSection('adminPortfolio')"
+                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+            <span>포트폴리오</span>
           </button>
           <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
                   onclick="switchAdminSection('logs')"
@@ -1124,6 +1131,206 @@
       <div id="villageCardsGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
     </section>
 
+    <!-- 5. 관리자 전용 포트폴리오 조회 섹션 (ADMIN 전용: 사용자 목록 + 인라인 읽기 전용 대시보드) -->
+    <section id="sectionAdminPortfolio" role="tabpanel" aria-labelledby="menuBtnAdminPortfolio" class="hidden space-y-4">
+      <!-- 상단: 회원관리 스타일의 사용자 목록 (일반 계정 + bf_ant/cm_ant NPC 계정) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+        <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
+          <div class="flex items-center gap-2 flex-wrap">
+            <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">포트폴리오 조회</h2>
+            <span class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">ADMIN 전용</span>
+            <span id="adminPortfolioUserCountBadge" class="bg-slate-100 text-slate-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
+          </div>
+          <div class="flex items-center gap-1.5 w-full md:w-auto flex-wrap sm:flex-nowrap">
+            <select id="adminPortfolioRoleFilter" onchange="renderAdminPortfolioUserList()"
+                    class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="ALL">전체 권한</option>
+              <option value="HUMAN">일반/관리자</option>
+              <option value="NPC">NPC 개미</option>
+            </select>
+            <div class="relative flex-grow md:w-60">
+              <input type="text" id="adminPortfolioUserSearch" oninput="renderAdminPortfolioUserList()" placeholder="ID, 닉네임, 이메일 검색..."
+                     class="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+              <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <button type="button" onclick="clearAdminPortfolioUserSearch()"
+                    class="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 text-slate-500 text-xs font-medium transition active:scale-95 whitespace-nowrap shrink-0 cursor-pointer">
+              초기화
+            </button>
+          </div>
+        </div>
+
+        <!-- 데스크톱 사용자 목록 테이블 -->
+        <div class="hidden md:block overflow-x-auto max-h-72 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
+              <tr>
+                <th class="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">번호</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">사용자 ID</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">닉네임</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">이메일</th>
+                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
+                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">계정 상태</th>
+                <th class="py-2.5 px-2.5 text-center w-24 whitespace-nowrap">개설 계좌 수</th>
+                <th class="py-2.5 px-3 text-right w-24 whitespace-nowrap">조회</th>
+              </tr>
+            </thead>
+            <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
+              <tr>
+                <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 모바일 사용자 카드 목록 -->
+        <div id="adminPortfolioUserMobileList" class="block md:hidden divide-y divide-slate-100 p-2 max-h-72 overflow-y-auto">
+          <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
+        </div>
+      </div>
+
+      <!-- 하단: 선택된 사용자 인라인 자산 대시보드 (읽기 전용, {user_id}_ALL 기준) -->
+      <div id="adminPortfolioDashboardEmpty" class="bg-white rounded-xl shadow-sm border border-slate-100 p-8 text-center space-y-2">
+        <div class="w-10 h-10 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+        </div>
+        <p class="text-sm font-bold text-slate-700">조회할 사용자를 선택해 주세요</p>
+        <p class="text-xs text-slate-400">위 목록에서 일반 계정 또는 NPC 계정(bf_ant, cm_ant)을 클릭하면 별도 페이지 이동 없이 <code class="px-1 py-0.5 bg-slate-100 rounded text-slate-600">{user_id}_ALL</code> 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
+      </div>
+
+      <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
+        <!-- 선택 사용자 헤더 바 (읽기 전용 안내, 계좌 추가/거래 수정 버튼 없음) -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-800 text-white">읽기 전용</span>
+            <h3 id="adminPortfolioTargetTitle" class="font-bold text-slate-900 text-sm sm:text-base">-</h3>
+            <span id="adminPortfolioTargetRoleBadge"></span>
+            <span id="adminPortfolioScopeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">ALL</span>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="adminPortfolioSyncTime" class="text-[11px] text-slate-400 font-medium tabular-nums"></span>
+            <select id="adminPortfolioAccountSelect" onchange="handleAdminPortfolioAccountChange()"
+                    aria-label="조회 계좌 선택"
+                    class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="ALL">전체 계좌 종합 (ALL)</option>
+            </select>
+            <button type="button" onclick="refreshSelectedAdminPortfolio()"
+                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition active:scale-95 cursor-pointer">
+              새로고침
+            </button>
+          </div>
+        </div>
+
+        <div id="adminPortfolioStatusAlert" class="hidden bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl"></div>
+
+        <!-- 1. 총 순자산 및 요약 KPI 카드 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold text-slate-400">총 순자산</p>
+            <p id="apSummaryNetWorth" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">-</p>
+            <p id="apSummaryNetWorthSub" class="text-[11px] text-slate-500 mt-1 tabular-nums">-</p>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold text-slate-400">총 투자원금</p>
+            <p id="apSummaryInvested" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">-</p>
+            <p id="apSummaryStockEval" class="text-[11px] text-slate-500 mt-1 tabular-nums">-</p>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold text-slate-400">총 평가손익</p>
+            <p id="apSummaryProfit" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">-</p>
+            <p id="apSummaryProfitRate" class="text-[11px] text-slate-500 mt-1 tabular-nums">-</p>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold text-slate-400">보유 현금</p>
+            <p id="apSummaryCash" class="text-base sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">-</p>
+            <p id="apSummaryCashWeight" class="text-[11px] text-slate-500 mt-1 tabular-nums">-</p>
+          </div>
+        </div>
+
+        <!-- 2. 자산 추이 차트 ({user_id}_ALL 기준 daily_snapshots) -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h4 class="font-bold text-slate-800 text-xs sm:text-sm">자산 추이</h4>
+              <p id="apChartSubtitle" class="text-[11px] text-slate-400">일별 순자산 및 투자원금 추이</p>
+            </div>
+            <span id="apChartRangeInfo" class="text-[11px] font-mono text-slate-400"></span>
+          </div>
+          <div id="apTrendChart" class="w-full min-h-[240px]"></div>
+        </div>
+
+        <!-- 3. 종목 잔고 테이블 (읽기 전용) -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+            <div class="flex items-center gap-2">
+              <h4 class="font-bold text-slate-800 text-xs sm:text-sm">종목 잔고</h4>
+              <span id="apHoldingsCountBadge" class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">0종목</span>
+            </div>
+            <span class="text-[11px] text-slate-400">읽기 전용</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 whitespace-nowrap">종목</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">계좌</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">수량</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">평균매수가</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">현재가</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">평가금액</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">평가손익(수익률)</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">비중</th>
+                </tr>
+              </thead>
+              <tbody id="apHoldingsTableBody" class="divide-y divide-slate-100 font-medium">
+                <tr>
+                  <td colspan="8" class="py-6 text-center text-slate-400">보유 종목이 없습니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4. 거래 내역 테이블 (읽기 전용) -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50">
+            <div class="flex items-center gap-2">
+              <h4 class="font-bold text-slate-800 text-xs sm:text-sm">거래 내역</h4>
+              <span id="apLogsCountBadge" class="bg-slate-100 text-slate-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">0건</span>
+            </div>
+            <div class="inline-flex items-center bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-bold" role="group" aria-label="거래 내역 필터">
+              <button type="button" id="apLogFilterAll" onclick="setAdminPortfolioLogFilter('ALL')" class="px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm transition cursor-pointer">전체</button>
+              <button type="button" id="apLogFilterTrade" onclick="setAdminPortfolioLogFilter('TRADE')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">매매</button>
+              <button type="button" id="apLogFilterDividend" onclick="setAdminPortfolioLogFilter('DIVIDEND')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">배당/분배</button>
+              <button type="button" id="apLogFilterTransfer" onclick="setAdminPortfolioLogFilter('TRANSFER')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">입출금/이자</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto max-h-96 overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
+                <tr>
+                  <th class="py-2.5 px-3 whitespace-nowrap">거래일시</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">계좌</th>
+                  <th class="py-2.5 px-2.5 text-center whitespace-nowrap">구분</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">종목</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">수량</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">단가</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">거래금액</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">메모</th>
+                </tr>
+              </thead>
+              <tbody id="apLogsTableBody" class="divide-y divide-slate-100 font-medium">
+                <tr>
+                  <td colspan="8" class="py-6 text-center text-slate-400">거래 내역이 없습니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
       </div>
     </div>
 
@@ -1539,6 +1746,7 @@
       siteManage: { sectionId: 'sectionSiteManage', btnId: 'menuBtnSiteManage', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
       villageAnts: { sectionId: 'sectionVillageAnts', btnId: 'menuBtnVillageAnts', adminOnly: false },
+      adminPortfolio: { sectionId: 'sectionAdminPortfolio', btnId: 'menuBtnAdminPortfolio', adminOnly: true },
       messages: { sectionId: 'sectionMyMessages', btnId: 'menuBtnMessages', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
@@ -1636,6 +1844,9 @@
       }
       if (isCurrentUserAdmin && activeAdminTab === 'siteManage') {
         loadSiteManageStats(false);
+      }
+      if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+        renderAdminPortfolioUserList();
       }
       if (window.VillageAntsUI) {
         if (activeAdminTab === 'villageAnts') {
@@ -1925,6 +2136,9 @@
         cachedAllLogs = data.loginLogs || [];
         
         applyUserSearch();
+        if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+          renderAdminPortfolioUserList();
+        }
         if (isCurrentUserAdmin) {
           loadIpBlocks();
           if (hasExecutedLogSearch) {
@@ -2048,6 +2262,9 @@
         }
         if (normalizedRole === 'MNG') {
           return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">MNG</span>`;
+        }
+        if (normalizedRole === 'NPC') {
+          return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">NPC</span>`;
         }
         return `<span class="${pad} py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">USER</span>`;
       };
@@ -2639,6 +2856,9 @@
               ...(payload.role ? { role: payload.role } : {})
             };
             applyUserSearch();
+        if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+          renderAdminPortfolioUserList();
+        }
           }
           if (succBox) {
             succBox.textContent = result.message || '수정되었습니다.';
@@ -4767,6 +4987,9 @@
         cachedUsersList = data.users || [];
         cachedAllLogs = data.loginLogs || [];
         applyUserSearch();
+        if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+          renderAdminPortfolioUserList();
+        }
       } catch (_) {}
     }
 
@@ -5445,6 +5668,458 @@
       }
 
       container.innerHTML = parts.join('');
+    }
+
+    // === 관리자 전용 포트폴리오 인라인 조회 대시보드 (ADMIN 전용) ===
+    let adminPortfolioSelectedUserId = '';
+    let adminPortfolioAccountFilter = 'ALL';
+    let adminPortfolioLogFilter = 'ALL';
+    let adminPortfolioTrendChart = null;
+    let adminPortfolioLastPayload = null;
+
+    function getAdminPortfolioRoleBadge(role) {
+      const normalized = String(role || 'USER').toUpperCase();
+      if (normalized === 'ADMIN') {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap">ADMIN</span>';
+      }
+      if (normalized === 'MNG') {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">MNG</span>';
+      }
+      if (normalized === 'NPC') {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">NPC</span>';
+      }
+      return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">USER</span>';
+    }
+
+    function getAdminPortfolioStatusBadge(u) {
+      const status = String(u.status || 'ACTIVE').trim().toUpperCase();
+      if (status === 'BLOCKED' || status === 'SUSPENDED' || status === 'BANNED') {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">정지</span>';
+      }
+      if (status === 'LOCKED' || Number(u.is_locked || 0) === 1) {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">잠금</span>';
+      }
+      if (status === 'PENDING' || Number(u.email_verified ?? 1) === 0) {
+        return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">미인증</span>';
+      }
+      return '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">정상</span>';
+    }
+
+    function formatPortfolioMoney(val, currency = 'KRW') {
+      const num = Number(val || 0);
+      if (currency === 'USD') {
+        const absStr = Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return `${num < 0 ? '-' : ''}$${absStr}`;
+      }
+      return `${Math.round(num).toLocaleString('ko-KR')}원`;
+    }
+
+    function formatPortfolioSignedMoney(val, currency = 'KRW') {
+      const num = Number(val || 0);
+      const prefix = num > 0 ? '+' : '';
+      return `${prefix}${formatPortfolioMoney(num, currency)}`;
+    }
+
+    function clearAdminPortfolioUserSearch() {
+      const searchInput = document.getElementById('adminPortfolioUserSearch');
+      const roleFilter = document.getElementById('adminPortfolioRoleFilter');
+      if (searchInput) searchInput.value = '';
+      if (roleFilter) roleFilter.value = 'ALL';
+      renderAdminPortfolioUserList();
+    }
+
+    function renderAdminPortfolioUserList() {
+      if (!isCurrentUserAdmin) return;
+      const tbody = document.getElementById('adminPortfolioUserTableBody');
+      const mobileList = document.getElementById('adminPortfolioUserMobileList');
+      const badge = document.getElementById('adminPortfolioUserCountBadge');
+      const keyword = (document.getElementById('adminPortfolioUserSearch')?.value || '').trim().toLowerCase();
+      const roleFilter = (document.getElementById('adminPortfolioRoleFilter')?.value || 'ALL').toUpperCase();
+
+      const list = (cachedUsersList || []).filter(u => {
+        const uRole = String(u.role || 'USER').toUpperCase();
+        if (roleFilter === 'NPC' && uRole !== 'NPC') return false;
+        if (roleFilter === 'HUMAN' && uRole === 'NPC') return false;
+        if (!keyword) return true;
+        return String(u.user_id || '').toLowerCase().includes(keyword)
+          || String(u.nickname || '').toLowerCase().includes(keyword)
+          || String(u.email || '').toLowerCase().includes(keyword);
+      });
+
+      if (badge) badge.textContent = `${list.length}명`;
+
+      if (list.length === 0) {
+        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
+        if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">일치하는 사용자가 없습니다.</div>';
+        return;
+      }
+
+      if (tbody) {
+        tbody.innerHTML = list.map(u => {
+          const isSelected = adminPortfolioSelectedUserId === u.user_id;
+          const rowCls = isSelected
+            ? 'bg-blue-50/80 border-b border-blue-200 cursor-pointer transition'
+            : 'hover:bg-blue-50/40 border-b border-slate-100 cursor-pointer transition';
+          const safeId = escapeHtml(u.user_id);
+          return `
+            <tr class="${rowCls}" onclick="selectAdminPortfolioUser('${safeId}')">
+              <td class="py-2.5 px-2.5 text-center font-mono text-slate-400 whitespace-nowrap">${u.user_no ?? '-'}</td>
+              <td class="py-2.5 px-3 font-bold text-blue-600 whitespace-nowrap">${safeId}</td>
+              <td class="py-2.5 px-3 text-slate-700 whitespace-nowrap">${escapeHtml(u.nickname || '-')}</td>
+              <td class="py-2.5 px-3 text-slate-500 text-[11px] whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(u.email || '-')}">${escapeHtml(u.email || '-')}</td>
+              <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioRoleBadge(u.role)}</td>
+              <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioStatusBadge(u)}</td>
+              <td class="py-2.5 px-2.5 text-center font-mono text-slate-600 whitespace-nowrap">${Number(u.account_count || 0)}개</td>
+              <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">
+                  ${isSelected ? '조회중' : '보기'}
+                </span>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+
+      if (mobileList) {
+        mobileList.innerHTML = list.map(u => {
+          const isSelected = adminPortfolioSelectedUserId === u.user_id;
+          const cardCls = isSelected
+            ? 'p-3 rounded-lg bg-blue-50/80 border border-blue-200 cursor-pointer space-y-1.5'
+            : 'p-3 hover:bg-slate-50 cursor-pointer space-y-1.5';
+          const safeId = escapeHtml(u.user_id);
+          return `
+            <div class="${cardCls}" onclick="selectAdminPortfolioUser('${safeId}')">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-bold text-xs text-blue-600 truncate">${safeId}</span>
+                  <span class="text-xs text-slate-700 truncate">${escapeHtml(u.nickname || '-')}</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${getAdminPortfolioRoleBadge(u.role)}
+                  ${getAdminPortfolioStatusBadge(u)}
+                </div>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-400">
+                <span>계좌 ${Number(u.account_count || 0)}개</span>
+                <span class="font-bold ${isSelected ? 'text-blue-600' : 'text-slate-500'}">${isSelected ? '조회중' : '클릭하여 조회'}</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    async function selectAdminPortfolioUser(userId) {
+      if (!isCurrentUserAdmin || !userId) return;
+      adminPortfolioSelectedUserId = userId;
+      adminPortfolioAccountFilter = 'ALL';
+      adminPortfolioLogFilter = 'ALL';
+      renderAdminPortfolioUserList();
+      updateAdminPortfolioLogFilterButtons();
+      await loadAdminPortfolioData();
+    }
+
+    function handleAdminPortfolioAccountChange() {
+      const sel = document.getElementById('adminPortfolioAccountSelect');
+      adminPortfolioAccountFilter = sel ? sel.value : 'ALL';
+      loadAdminPortfolioData();
+    }
+
+    function refreshSelectedAdminPortfolio() {
+      if (!adminPortfolioSelectedUserId) return;
+      loadAdminPortfolioData();
+    }
+
+    function updateAdminPortfolioLogFilterButtons() {
+      const map = {
+        ALL: 'apLogFilterAll',
+        TRADE: 'apLogFilterTrade',
+        DIVIDEND: 'apLogFilterDividend',
+        TRANSFER: 'apLogFilterTransfer'
+      };
+      const activeCls = 'px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm transition cursor-pointer';
+      const inactiveCls = 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer';
+      Object.entries(map).forEach(([key, id]) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.className = (key === adminPortfolioLogFilter) ? activeCls : inactiveCls;
+      });
+    }
+
+    function setAdminPortfolioLogFilter(filter) {
+      adminPortfolioLogFilter = filter || 'ALL';
+      updateAdminPortfolioLogFilterButtons();
+      renderAdminPortfolioLogs(adminPortfolioLastPayload ? (adminPortfolioLastPayload.logs || []) : []);
+    }
+
+    async function loadAdminPortfolioData() {
+      if (!isCurrentUserAdmin || !adminPortfolioSelectedUserId) return;
+
+      const emptyBox = document.getElementById('adminPortfolioDashboardEmpty');
+      const contentBox = document.getElementById('adminPortfolioDashboardContent');
+      const alertBox = document.getElementById('adminPortfolioStatusAlert');
+      if (emptyBox) emptyBox.classList.add('hidden');
+      if (contentBox) contentBox.classList.remove('hidden');
+      if (alertBox) {
+        alertBox.classList.add('hidden');
+        alertBox.textContent = '';
+      }
+
+      try {
+        const params = new URLSearchParams({
+          targetUserId: adminPortfolioSelectedUserId,
+          account: adminPortfolioAccountFilter || 'ALL',
+          view: 'HOLDINGS',
+          t: String(Date.now())
+        });
+        const res = await fetch(`/api/portfolio?${params.toString()}`, { cache: 'no-cache' });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401 || res.status === 403 || !res.ok || !data.success) {
+          throw new Error(data.error || `포트폴리오 조회 실패 (${res.status})`);
+        }
+
+        adminPortfolioLastPayload = data;
+        renderAdminPortfolioHeader(data);
+        renderAdminPortfolioSummary(data);
+        renderAdminPortfolioChart(data);
+        renderAdminPortfolioHoldings(data.holdings || []);
+        renderAdminPortfolioLogs(data.logs || []);
+      } catch (err) {
+        if (alertBox) {
+          alertBox.textContent = err.message || '포트폴리오 데이터를 불러오지 못했습니다.';
+          alertBox.classList.remove('hidden');
+        }
+      }
+    }
+
+    function renderAdminPortfolioHeader(data) {
+      const userObj = (cachedUsersList || []).find(u => u.user_id === adminPortfolioSelectedUserId) || data.targetUser || {};
+      const titleEl = document.getElementById('adminPortfolioTargetTitle');
+      const roleEl = document.getElementById('adminPortfolioTargetRoleBadge');
+      const scopeEl = document.getElementById('adminPortfolioScopeBadge');
+      const syncEl = document.getElementById('adminPortfolioSyncTime');
+      const selectEl = document.getElementById('adminPortfolioAccountSelect');
+
+      const displayNick = userObj.nickname ? `${userObj.nickname} (${adminPortfolioSelectedUserId})` : adminPortfolioSelectedUserId;
+      if (titleEl) titleEl.textContent = displayNick;
+      if (roleEl) roleEl.innerHTML = getAdminPortfolioRoleBadge(userObj.role || 'USER');
+      if (scopeEl) {
+        scopeEl.textContent = adminPortfolioAccountFilter === 'ALL'
+          ? `${adminPortfolioSelectedUserId}_ALL`
+          : adminPortfolioAccountFilter;
+      }
+      if (syncEl) {
+        syncEl.textContent = data.lastSyncTime ? `시세 기준: ${data.lastSyncTime}` : '';
+      }
+
+      if (selectEl) {
+        const accounts = data.accounts || [];
+        const options = ['<option value="ALL">전체 계좌 종합 (ALL)</option>'];
+        accounts.forEach(acc => {
+          const safeAccId = escapeHtml(acc.account_id);
+          const safeName = escapeHtml(acc.account_name || acc.account_id);
+          const curLabel = acc.currency ? ` [${escapeHtml(acc.currency)}]` : '';
+          options.push(`<option value="${safeAccId}">${safeName}${curLabel}</option>`);
+        });
+        selectEl.innerHTML = options.join('');
+        selectEl.value = adminPortfolioAccountFilter || 'ALL';
+      }
+    }
+
+    function renderAdminPortfolioSummary(data) {
+      const s = data.summary || {};
+      const cur = s.currency || 'KRW';
+      const netWorthEl = document.getElementById('apSummaryNetWorth');
+      const netWorthSubEl = document.getElementById('apSummaryNetWorthSub');
+      const investedEl = document.getElementById('apSummaryInvested');
+      const stockEvalEl = document.getElementById('apSummaryStockEval');
+      const profitEl = document.getElementById('apSummaryProfit');
+      const profitRateEl = document.getElementById('apSummaryProfitRate');
+      const cashEl = document.getElementById('apSummaryCash');
+      const cashWeightEl = document.getElementById('apSummaryCashWeight');
+
+      if (netWorthEl) netWorthEl.textContent = formatPortfolioMoney(s.netWorth, cur);
+      if (netWorthSubEl) {
+        const accCount = (data.accounts || []).length;
+        netWorthSubEl.textContent = `계좌 ${accCount}개 · 평가액 ${formatPortfolioMoney(s.totalStockEval, cur)}`;
+      }
+      if (investedEl) investedEl.textContent = formatPortfolioMoney(s.invested, cur);
+      if (stockEvalEl) stockEvalEl.textContent = `주식 평가 ${formatPortfolioMoney(s.totalStockEval, cur)}`;
+
+      const profitVal = Number(s.profitAmount || 0);
+      const profitRate = Number(s.netProfitRate ?? s.stockProfitRate ?? 0);
+      const profitColor = profitVal > 0 ? 'text-rose-600' : (profitVal < 0 ? 'text-blue-600' : 'text-slate-900');
+      if (profitEl) {
+        profitEl.textContent = formatPortfolioSignedMoney(profitVal, cur);
+        profitEl.className = `text-base sm:text-xl font-extrabold mt-1 tabular-nums ${profitColor}`;
+      }
+      if (profitRateEl) {
+        const ratePrefix = profitRate > 0 ? '+' : '';
+        profitRateEl.textContent = `수익률 ${ratePrefix}${profitRate.toFixed(2)}%`;
+        profitRateEl.className = `text-[11px] mt-1 tabular-nums font-semibold ${profitColor}`;
+      }
+
+      if (cashEl) cashEl.textContent = formatPortfolioMoney(s.cashBalance, cur);
+      if (cashWeightEl) cashWeightEl.textContent = `현금 비중 ${Number(s.cashWeight || 0).toFixed(2)}%`;
+    }
+
+    function renderAdminPortfolioChart(data) {
+      const container = document.getElementById('apTrendChart');
+      const subtitleEl = document.getElementById('apChartSubtitle');
+      const rangeEl = document.getElementById('apChartRangeInfo');
+      if (!container) return;
+
+      const daily = (data.chartData && Array.isArray(data.chartData.daily)) ? data.chartData.daily : [];
+      const cur = (data.summary && data.summary.currency) || 'KRW';
+      const scopeKey = adminPortfolioAccountFilter === 'ALL' ? `${adminPortfolioSelectedUserId}_ALL` : adminPortfolioAccountFilter;
+      if (subtitleEl) subtitleEl.textContent = `${scopeKey} 일별 순자산 및 투자원금 추이`;
+
+      if (adminPortfolioTrendChart) {
+        try { adminPortfolioTrendChart.destroy(); } catch (_) {}
+        adminPortfolioTrendChart = null;
+      }
+
+      if (daily.length === 0) {
+        if (rangeEl) rangeEl.textContent = '0일';
+        container.innerHTML = '<div class="h-52 flex items-center justify-center text-xs text-slate-400">일별 자산 스냅샷 데이터가 없습니다.</div>';
+        return;
+      }
+
+      if (rangeEl) {
+        rangeEl.textContent = `${daily[0].snapshot_date} ~ ${daily[daily.length - 1].snapshot_date} (${daily.length}일)`;
+      }
+
+      if (typeof ApexCharts === 'undefined') {
+        container.innerHTML = '<div class="h-52 flex items-center justify-center text-xs text-slate-400">차트 라이브러리를 불러오지 못했습니다.</div>';
+        return;
+      }
+
+      container.innerHTML = '';
+      const categories = daily.map(d => d.snapshot_date);
+      const netWorthSeries = daily.map(d => Number(d.net_worth || 0));
+      const investedSeries = daily.map(d => Number(d.invested || 0));
+
+      adminPortfolioTrendChart = new ApexCharts(container, {
+        chart: {
+          type: 'area',
+          height: 240,
+          toolbar: { show: false },
+          fontFamily: 'Pretendard, sans-serif'
+        },
+        series: [
+          { name: '총 순자산', data: netWorthSeries },
+          { name: '투자원금', data: investedSeries }
+        ],
+        colors: ['#2563eb', '#94a3b8'],
+        stroke: { curve: 'smooth', width: [2.5, 1.8], dashArray: [0, 4] },
+        fill: {
+          type: ['gradient', 'solid'],
+          gradient: { shadeIntensity: 1, opacityFrom: 0.28, opacityTo: 0.03 },
+          opacity: [0.3, 0]
+        },
+        dataLabels: { enabled: false },
+        xaxis: {
+          categories,
+          tickAmount: Math.min(6, categories.length),
+          labels: { style: { colors: '#64748b', fontSize: '10px' } }
+        },
+        yaxis: {
+          labels: {
+            style: { colors: '#64748b', fontSize: '10px' },
+            formatter: (val) => cur === 'USD'
+              ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+              : `${Math.round(val / 10000).toLocaleString('ko-KR')}만`
+          }
+        },
+        tooltip: {
+          y: {
+            formatter: (val) => formatPortfolioMoney(val, cur)
+          }
+        },
+        legend: { position: 'top', horizontalAlign: 'right', fontSize: '11px' },
+        grid: { borderColor: '#f1f5f9' }
+      });
+      adminPortfolioTrendChart.render();
+    }
+
+    function renderAdminPortfolioHoldings(holdings) {
+      const tbody = document.getElementById('apHoldingsTableBody');
+      const badge = document.getElementById('apHoldingsCountBadge');
+      if (badge) badge.textContent = `${holdings.length}종목`;
+      if (!tbody) return;
+
+      if (holdings.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">보유 종목이 없습니다.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = holdings.map(h => {
+        const cur = h.currency || 'KRW';
+        const profitAmt = Number(h.profit_amount || 0);
+        const profitRate = Number(h.profit_rate || 0);
+        const profitCls = profitAmt > 0 ? 'text-rose-600' : (profitAmt < 0 ? 'text-blue-600' : 'text-slate-600');
+        const ratePrefix = profitRate > 0 ? '+' : '';
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-2.5 px-3 whitespace-nowrap">
+              <div class="font-bold text-slate-800">${escapeHtml(h.asset_name || h.ticker)}</div>
+              <div class="text-[10px] font-mono text-slate-400">${escapeHtml(h.ticker || '')}</div>
+            </td>
+            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(h.account_name || h.account_id || '-')}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">${Number(h.quantity || 0).toLocaleString('ko-KR', { maximumFractionDigits: 4 })}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-600 whitespace-nowrap">${formatPortfolioMoney(h.avg_buy_price, cur)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-800 whitespace-nowrap">${formatPortfolioMoney(h.current_price, cur)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${formatPortfolioMoney(h.eval_amount, cur)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono font-bold whitespace-nowrap ${profitCls}">
+              <div>${formatPortfolioSignedMoney(profitAmt, cur)}</div>
+              <div class="text-[10px]">(${ratePrefix}${profitRate.toFixed(2)}%)</div>
+            </td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-600 whitespace-nowrap">${Number(h.weight || 0).toFixed(2)}%</td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderAdminPortfolioLogs(allLogs) {
+      const tbody = document.getElementById('apLogsTableBody');
+      const badge = document.getElementById('apLogsCountBadge');
+      const filtered = (allLogs || []).filter(item => {
+        const t = String(item.trade_type || '');
+        if (adminPortfolioLogFilter === 'TRADE') return t === '매수' || t === '매도';
+        if (adminPortfolioLogFilter === 'DIVIDEND') return t === '분배금' || t === '배당금';
+        if (adminPortfolioLogFilter === 'TRANSFER') return t === '입금' || t === '출금' || t === '이자';
+        return true;
+      });
+
+      if (badge) badge.textContent = `${filtered.length}건`;
+      if (!tbody) return;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">거래 내역이 없습니다.</td></tr>';
+        return;
+      }
+
+      const typeBadge = (t) => {
+        if (t === '매수') return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">매수</span>';
+        if (t === '매도') return '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">매도</span>';
+        if (t === '배당금' || t === '분배금') return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${escapeHtml(t)}</span>`;
+        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(t || '-')}</span>`;
+      };
+
+      tbody.innerHTML = filtered.map(item => {
+        const cur = item.currency || 'KRW';
+        const qty = Number(item.quantity || 0);
+        const unitPrice = item.unit_price ?? item.price ?? 0;
+        const totalAmt = item.total_amount ?? item.amount ?? (qty * Number(unitPrice || 0));
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">${escapeHtml(item.trade_date || item.created_at || '-')}</td>
+            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(item.account_name || item.account_id || '-')}</td>
+            <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${typeBadge(item.trade_type)}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(item.display_asset_name || item.ticker || '-')}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">${qty > 0 ? qty.toLocaleString('ko-KR', { maximumFractionDigits: 4 }) : '-'}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-600 whitespace-nowrap">${Number(unitPrice) > 0 ? formatPortfolioMoney(unitPrice, cur) : '-'}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">${formatPortfolioMoney(totalAmt, cur)}</td>
+            <td class="py-2.5 px-3 text-slate-500 text-[11px] max-w-[180px] truncate" title="${escapeHtml(item.memo || item.note || '-')}">${escapeHtml(item.memo || item.note || '-')}</td>
+          </tr>`;
+      }).join('');
     }
   </script>
 </body>

@@ -50,6 +50,7 @@
     fxRate: 0,
     selectedAntId: '',
     selectedTurnId: '',
+    resetTargetAntId: '',
     isRunningTurn: false,
     rafId: null,
     lastFrameTime: 0,
@@ -833,18 +834,25 @@
 
   function renderAdminToolbar() {
     const bar = document.getElementById('villageAdminControls');
-    if (!bar) return;
-    bar.classList.toggle('hidden', !state.isAdmin);
-    bar.classList.toggle('flex', state.isAdmin);
+    if (bar) {
+      bar.classList.toggle('hidden', !state.isAdmin);
+      bar.classList.toggle('flex', state.isAdmin);
+    }
 
     const btnAll = document.getElementById('btnVillageRunAllTurn');
-    const btnSingle = document.getElementById('btnVillageRunSingleTurn');
-    const btnReset = document.getElementById('btnVillageResetNpc');
-    const selectAnt = document.getElementById('villageTargetAntSelect');
     if (btnAll) btnAll.disabled = state.isRunningTurn;
-    if (btnSingle) btnSingle.disabled = state.isRunningTurn;
-    if (btnReset) btnReset.disabled = state.isRunningTurn;
-    if (selectAnt) selectAnt.disabled = state.isRunningTurn;
+
+    const adminRunBtn = document.getElementById('btnModalRunSingleAntTurn');
+    if (adminRunBtn) {
+      adminRunBtn.classList.toggle('hidden', !state.isAdmin);
+      adminRunBtn.disabled = state.isRunningTurn;
+    }
+
+    const adminResetBtn = document.getElementById('btnModalResetSingleAnt');
+    if (adminResetBtn) {
+      adminResetBtn.classList.toggle('hidden', !state.isAdmin);
+      adminResetBtn.disabled = state.isRunningTurn;
+    }
   }
 
   function setVillageStatusMessage(message, type = 'info') {
@@ -1188,6 +1196,7 @@
     const turnSelect = document.getElementById('villageTimetableTurnSelect');
     const bodyEl = document.getElementById('villageTimetableBody');
     const adminRunBtn = document.getElementById('btnModalRunSingleAntTurn');
+    const adminResetBtn = document.getElementById('btnModalResetSingleAnt');
 
     const tier = getReturnAvatarTier(ant.profit_rate);
     const rateCls = Number(ant.profit_rate) > 0 ? 'text-emerald-600' : Number(ant.profit_rate) < 0 ? 'text-rose-600' : 'text-slate-600';
@@ -1216,6 +1225,12 @@
       adminRunBtn.classList.toggle('hidden', !state.isAdmin);
       adminRunBtn.disabled = state.isRunningTurn;
       adminRunBtn.onclick = () => runTurn(ant.ant_id);
+    }
+
+    if (adminResetBtn) {
+      adminResetBtn.classList.toggle('hidden', !state.isAdmin);
+      adminResetBtn.disabled = state.isRunningTurn;
+      adminResetBtn.onclick = () => openResetNpcModal(ant.ant_id);
     }
 
     const turns = groupTimetablesByTurn(ant);
@@ -1495,8 +1510,11 @@
     }
   }
 
-  function openResetNpcModal() {
+  function openResetNpcModal(antId = '') {
     if (!state.isAdmin || state.isRunningTurn) return;
+    const resolvedAntId = String(antId || state.selectedAntId || '').trim();
+    state.resetTargetAntId = resolvedAntId;
+
     const step2Box = document.getElementById('villageResetStep2Box');
     const btnStep1 = document.getElementById('btnVillageResetStep1Next');
     const btnExec = document.getElementById('btnVillageResetConfirmExecute');
@@ -1508,7 +1526,10 @@
       btnExec.classList.add('hidden');
       btnExec.disabled = false;
     }
-    if (targetSelect) targetSelect.disabled = false;
+    if (targetSelect) {
+      targetSelect.value = resolvedAntId;
+      targetSelect.disabled = Boolean(resolvedAntId);
+    }
 
     const dialog = document.getElementById('villageResetConfirmDialog');
     if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
@@ -1517,6 +1538,7 @@
   }
 
   function closeResetNpcModal() {
+    state.resetTargetAntId = '';
     const dialog = document.getElementById('villageResetConfirmDialog');
     if (dialog && dialog.open) {
       dialog.close();
@@ -1525,7 +1547,7 @@
 
   function advanceResetNpcStep() {
     const targetSelect = document.getElementById('villageResetTargetSelect');
-    const antId = targetSelect ? targetSelect.value : '';
+    const antId = state.resetTargetAntId || (targetSelect ? targetSelect.value : '');
     const targetLabel = antId
       ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId)
       : '전체 NPC (BF개미 + CM개미)';
@@ -1548,7 +1570,7 @@
     if (!state.isAdmin || state.isRunningTurn) return;
 
     const targetSelect = document.getElementById('villageResetTargetSelect');
-    const antId = targetSelect ? targetSelect.value.trim() : '';
+    const antId = state.resetTargetAntId || (targetSelect ? targetSelect.value.trim() : '');
     const btnExec = document.getElementById('btnVillageResetConfirmExecute');
 
     state.isRunningTurn = true;
@@ -1669,23 +1691,9 @@
       btnAll.addEventListener('click', () => runTurn(''));
     }
 
-    const btnSingle = document.getElementById('btnVillageRunSingleTurn');
-    if (btnSingle) {
-      btnSingle.addEventListener('click', () => {
-        const selectEl = document.getElementById('villageTargetAntSelect');
-        const antId = selectEl ? selectEl.value : 'bf_ant';
-        runTurn(antId);
-      });
-    }
-
     const btnRefresh = document.getElementById('btnVillageRefresh');
     if (btnRefresh) {
       btnRefresh.addEventListener('click', () => refreshAll());
-    }
-
-    const btnResetNpc = document.getElementById('btnVillageResetNpc');
-    if (btnResetNpc) {
-      btnResetNpc.addEventListener('click', () => openResetNpcModal());
     }
 
     const turnSelect = document.getElementById('villageTimetableTurnSelect');

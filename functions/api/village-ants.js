@@ -600,11 +600,64 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
     };
 }
 
-async function applyTradeToLedger(db, { antId, decision, dateStr, dateTimeStr }) {
+async function getTradeLogsSchema(db) {
+    try {
+        const res = await db.prepare('PRAGMA table_info(trade_logs)').all();
+        const cols = new Set((res.results || []).map(r => String(r.name || '').trim()).filter(Boolean));
+        return {
+            exists: cols.size > 0,
+            cols
+        };
+    } catch (_) {
+        return { exists: false, cols: new Set() };
+    }
+}
+
+function buildTradeLogInsertStmt(db, tradeLogSchema, {
+    tradeDate,
+    accountId,
+    tradeType,
+    ticker,
+    quantity,
+    unitPrice,
+    settleAmount,
+    memo,
+    dateTimeStr
+}) {
+    if (!tradeLogSchema || !tradeLogSchema.exists) return null;
+    const cols = tradeLogSchema.cols;
+    const candidateFields = [
+        ['trade_date', tradeDate],
+        ['account_id', accountId],
+        ['trade_type', tradeType],
+        ['ticker', ticker],
+        ['quantity', quantity],
+        ['unit_price', unitPrice],
+        ['settle_amount', settleAmount],
+        ['fee', 0],
+        ['tax', 0],
+        ['memo', memo],
+        ['created_at', dateTimeStr],
+        ['updated_at', dateTimeStr],
+        ['logged_at', dateTimeStr],
+        ['traded_at', dateTimeStr]
+    ];
+
+    const activeFields = candidateFields.filter(([col]) => cols.has(col));
+    if (activeFields.length === 0) return null;
+
+    const colNames = activeFields.map(([col]) => col).join(', ');
+    const placeholders = activeFields.map(() => '?').join(', ');
+    const values = activeFields.map(([, val]) => val);
+    return db.prepare(`INSERT INTO trade_logs (${colNames}) VALUES (${placeholders})`).bind(...values);
+}
+
+async function applyTradeToLedger(db, { antId, decision, dateStr, dateTimeStr, tradeLogSchema }) {
     if (decision.action_type === '관망' || !decision.account || !decision.selected || decision.quantity <= 0) {
         return;
     }
 
+    const resolvedTradeLogSchema = tradeLogSchema || await getTradeLogsSchema(db);
     const accountId = decision.account.account_id;
     const ticker = decision.selected.ticker;
     const qty = decision.quantity;
@@ -619,12 +672,23 @@ async function applyTradeToLedger(db, { antId, decision, dateStr, dateTimeStr })
 
         const statements = [
             db.prepare('UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?')
-                .bind(settleAmount, accountId),
-            db.prepare(`
-                INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, tax, memo, created_at)
-                VALUES (?, ?, '매수', ?, ?, ?, ?, 0, 0, ?, ?)
-            `).bind(dateStr, accountId, ticker, qty, unitPrice, settleAmount, memo, dateTimeStr)
+                .bind(settleAmount, accountId)
         ];
+
+        const tradeLogStmt = buildTradeLogInsertStmt(db, resolvedTradeLogSchema, {
+            tradeDate: dateStr,
+            accountId,
+            tradeType: '매수',
+            ticker,
+            quantity: qty,
+            unitPrice,
+            settleAmount,
+            memo,
+            dateTimeStr
+        });
+        if (tradeLogStmt) {
+            statements.push(tradeLogStmt);
+        }
 
         if (existing) {
             const oldQty = Number(existing.quantity || 0);
@@ -668,12 +732,23 @@ async function applyTradeToLedger(db, { antId, decision, dateStr, dateTimeStr })
 
         const statements = [
             db.prepare('UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?')
-                .bind(settleAmount, accountId),
-            db.prepare(`
-                INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, tax, memo, created_at)
-                VALUES (?, ?, '매도', ?, ?, ?, ?, 0, 0, ?, ?)
-            `).bind(dateStr, accountId, ticker, qty, unitPrice, settleAmount, memo, dateTimeStr)
+                .bind(settleAmount, accountId)
         ];
+
+        const tradeLogStmt = buildTradeLogInsertStmt(db, resolvedTradeLogSchema, {
+            tradeDate: dateStr,
+            accountId,
+            tradeType: '매도',
+            ticker,
+            quantity: qty,
+            unitPrice,
+            settleAmount,
+            memo,
+            dateTimeStr
+        });
+        if (tradeLogStmt) {
+            statements.push(tradeLogStmt);
+        }
 
         if (qty >= oldQty) {
             statements.push(
@@ -807,8 +882,9 @@ export async function onRequestGet(context) {
     }
 }
 
-async function resetNpcStates(db, { targetAntIds, fxRate, dateStr, dateTimeStr, ctx }) {
+async function resetNpcStates(db, { targetAntIds, fxRate, dateStr, dateTimeStr, ctx, tradeLogSchema }) {
     const resetResults = [];
+    const resolvedTradeLogSchema = tradeLogSchema || await getTradeLogsSchema(db);
 
     for (const antId of targetAntIds) {
         const accRes = await db.prepare(
@@ -820,8 +896,14 @@ async function resetNpcStates(db, { targetAntIds, fxRate, dateStr, dateTimeStr, 
         if (accountIds.length > 0) {
             const placeholders = accountIds.map(() => '?').join(',');
             cleanupStmts.push(
-                db.prepare(`DELETE FROM holdings WHERE account_id IN (${placeholders})`).bind(...accountIds),
-                db.prepare(`DELETE FROM trade_logs WHERE account_id IN (${placeholders})`).bind(...accountIds),
+                db.prepare(`DELETE FROM holdings WHERE account_id IN (${placeholders})`).bind(...accountIds)
+            );
+            if (resolvedTradeLogSchema.exists && resolvedTradeLogSchema.cols.has('account_id')) {
+                cleanupStmts.push(
+                    db.prepare(`DELETE FROM trade_logs WHERE account_id IN (${placeholders})`).bind(...accountIds)
+                );
+            }
+            cleanupStmts.push(
                 db.prepare(`DELETE FROM daily_snapshots WHERE account_id IN (${placeholders}, ?)`).bind(...accountIds, `${antId}_ALL`),
                 db.prepare('UPDATE accounts SET cash_balance = ? WHERE account_id = ?').bind(NPC_INITIAL_CASH_BALANCE, accountIds[0])
             );
@@ -904,6 +986,7 @@ export async function onRequestPost(context) {
         });
 
         const { dateStr, dateTimeStr } = getKstDateParts();
+        const tradeLogSchema = await getTradeLogsSchema(db);
 
         if (action === 'reset_npc') {
             const resetResults = await resetNpcStates(db, {
@@ -911,7 +994,8 @@ export async function onRequestPost(context) {
                 fxRate: fxInfo.rate,
                 dateStr,
                 dateTimeStr,
-                ctx: context
+                ctx: context,
+                tradeLogSchema
             });
 
             return jsonResponse({
@@ -936,7 +1020,8 @@ export async function onRequestPost(context) {
                 antId,
                 decision,
                 dateStr,
-                dateTimeStr
+                dateTimeStr,
+                tradeLogSchema
             });
 
             await refreshUserTodayAllSnapshot(db, antId, { fxRate: fxInfo.rate, ctx: context });

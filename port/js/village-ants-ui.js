@@ -483,7 +483,6 @@
     const myProfitRate = Number(mySummary?.netProfitRate ?? mySummary?.stockProfitRate ?? 0);
     const myTier = getReturnAvatarTier(myProfitRate);
     const myRateCls = myProfitRate > 0 ? 'text-emerald-600' : myProfitRate < 0 ? 'text-rose-600' : 'text-slate-600';
-    const userAllKey = `${state.userId || 'user'}_ALL`;
 
     const myCardHtml = `
       <article class="rounded-xl border ${myTier.cardAccent} p-4 shadow-sm flex flex-col justify-between gap-3">
@@ -497,7 +496,7 @@
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${myTier.badgeClass}">${escapeHtml(myTier.name)} 아바타</span>
               <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">내 포트폴리오</span>
             </div>
-            <p class="text-[11px] text-slate-500 mt-0.5 font-mono">${escapeHtml(userAllKey)} · 초기자본 0원 기준</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">통합 포트폴리오 · 초기자본 0원 기준</p>
             ${
               state.myPortfolioError
                 ? `<p class="text-xs text-rose-600 font-medium mt-2">${escapeHtml(state.myPortfolioError)}</p>`
@@ -833,7 +832,6 @@
     const headerEl = document.getElementById('villageMyPortfolioHeader');
     const bodyEl = document.getElementById('villageMyPortfolioBody');
     const summary = state.myPortfolio?.summary || null;
-    const userAllKey = `${state.userId || 'user'}_ALL`;
 
     const netWorth = Number(summary?.netWorth || 0);
     const invested = Number(summary?.invested || 0);
@@ -853,8 +851,8 @@
               <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(state.nickname)} 미니 자산현황</h3>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
             </div>
-            <p class="text-[11px] text-slate-500 truncate font-mono">
-              ${escapeHtml(userAllKey)} · 순자산 ${escapeHtml(formatKrw(netWorth))}
+            <p class="text-[11px] text-slate-500 truncate">
+              통합 포트폴리오 · 순자산 ${escapeHtml(formatKrw(netWorth))}
               <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(profitRate))})</span>
             </p>
           </div>
@@ -918,7 +916,7 @@
       <div class="space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <div class="text-[11px] font-semibold text-slate-500">총 순자산 (${escapeHtml(userAllKey)})</div>
+            <div class="text-[11px] font-semibold text-slate-500">총 순자산</div>
             <div class="mt-1 text-base font-extrabold text-slate-900 tabular-nums">${escapeHtml(formatKrw(netWorth))}</div>
             <div class="text-[11px] text-slate-400 tabular-nums mt-0.5">투자원금 ${escapeHtml(formatKrw(invested))}</div>
           </div>

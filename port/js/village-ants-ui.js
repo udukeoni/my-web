@@ -868,15 +868,6 @@
     const stage = document.getElementById('villageMapStage');
     if (!stage) return;
 
-    const landmarksHtml = VILLAGE_ZONES.filter(z => z.key !== 'plaza').map(z => `
-      <div class="village-landmark" style="left:${z.left}%;top:${z.top}%;transform:translate(-50%,-50%);">
-        <span class="village-landmark-icon" aria-hidden="true">${
-          z.key === 'observatory' ? '🔭' : z.key === 'exchange' ? '🏛️' : z.key === 'vault' ? '🏦' : '🪑'
-        }</span>
-        <span class="village-landmark-label">${escapeHtml(z.label)}</span>
-      </div>
-    `).join('');
-
     const actorsHtml = state.ants.map((ant, idx) => {
       const bubble = ant.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
@@ -928,7 +919,6 @@
       </div>
       <div class="village-bg-scrim" aria-hidden="true"></div>
       <div class="village-bg-watermark-mask" aria-hidden="true"></div>
-      ${landmarksHtml}
       ${actorsHtml || '<div class="relative z-10 flex h-full min-h-[360px] items-center justify-center text-xs text-slate-600 font-medium">개미 데이터를 불러오는 중입니다...</div>'}
     `;
     hydrateVillageBackground(stage);

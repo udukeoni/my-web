@@ -329,9 +329,11 @@
 
     const btnAll = document.getElementById('btnVillageRunAllTurn');
     const btnSingle = document.getElementById('btnVillageRunSingleTurn');
+    const btnReset = document.getElementById('btnVillageResetNpc');
     const selectAnt = document.getElementById('villageTargetAntSelect');
     if (btnAll) btnAll.disabled = state.isRunningTurn;
     if (btnSingle) btnSingle.disabled = state.isRunningTurn;
+    if (btnReset) btnReset.disabled = state.isRunningTurn;
     if (selectAnt) selectAnt.disabled = state.isRunningTurn;
   }
 
@@ -522,9 +524,11 @@
 
         <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
           <span class="text-[10px] text-slate-400">실제 보유 계좌 통합 수익률 연동</span>
-          <a href="portfolio.html" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+          <button type="button"
+                  onclick="window.VillageAntsUI.openMyPortfolioModal()"
+                  class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95">
             포트폴리오 보기
-          </a>
+          </button>
         </div>
       </article>
     `;
@@ -595,6 +599,11 @@
       const dialog = document.getElementById('villageTimetableDialog');
       if (dialog && dialog.open && state.selectedAntId) {
         renderTimetableModalContent(state.selectedAntId, state.selectedTurnId);
+      }
+
+      const myDialog = document.getElementById('villageMyPortfolioDialog');
+      if (myDialog && myDialog.open) {
+        renderMyPortfolioModalContent();
       }
 
       if (!opts.silent) {
@@ -774,6 +783,302 @@
     }
   }
 
+  function extractHoldingEvalKrw(h) {
+    const directKrw = Number(h.eval_amount_krw ?? h.evalAmountKrw ?? 0);
+    if (directKrw > 0) return directKrw;
+    const rawEval = Number(h.eval_amount ?? h.evalAmount ?? 0);
+    const isUsd = String(h.currency || '').toUpperCase() === 'USD';
+    if (isUsd && state.fxRate > 0) {
+      return rawEval * state.fxRate;
+    }
+    return rawEval;
+  }
+
+  function computeDailyProfitInfo(summary, holdings) {
+    const directAmt = summary?.dailyProfitAmount ?? summary?.dailyProfit ?? summary?.dayProfitAmount ?? state.myPortfolio?.dailyProfit?.amount;
+    const directRate = summary?.dailyProfitRate ?? summary?.dailyReturnRate ?? summary?.dayProfitRate ?? state.myPortfolio?.dailyProfit?.rate;
+    if (directAmt !== undefined && directAmt !== null) {
+      const amt = Number(directAmt || 0);
+      const netWorth = Number(summary?.netWorth || 0);
+      const rate = directRate !== undefined && directRate !== null
+        ? Number(directRate)
+        : (netWorth - amt > 0 ? Number(((amt / (netWorth - amt)) * 100).toFixed(2)) : 0);
+      return { amount: amt, rate, hasData: true };
+    }
+
+    if (Array.isArray(holdings) && holdings.length > 0) {
+      let totalDailyAmt = 0;
+      let totalPrevEval = 0;
+      let foundChange = false;
+      holdings.forEach(h => {
+        const evalKrw = extractHoldingEvalKrw(h);
+        const chgRate = Number(h.change_rate ?? h.changeRate ?? 0);
+        if (evalKrw > 0 && chgRate !== 0) {
+          foundChange = true;
+          const prevEval = evalKrw / (1 + chgRate / 100);
+          totalDailyAmt += (evalKrw - prevEval);
+          totalPrevEval += prevEval;
+        } else if (evalKrw > 0) {
+          totalPrevEval += evalKrw;
+        }
+      });
+      const rate = totalPrevEval > 0 ? Number(((totalDailyAmt / totalPrevEval) * 100).toFixed(2)) : 0;
+      return { amount: totalDailyAmt, rate, hasData: foundChange || totalPrevEval > 0 };
+    }
+
+    return { amount: 0, rate: 0, hasData: false };
+  }
+
+  function renderMyPortfolioModalContent() {
+    const headerEl = document.getElementById('villageMyPortfolioHeader');
+    const bodyEl = document.getElementById('villageMyPortfolioBody');
+    const summary = state.myPortfolio?.summary || null;
+    const userAllKey = `${state.userId || 'user'}_ALL`;
+
+    const netWorth = Number(summary?.netWorth || 0);
+    const invested = Number(summary?.invested || 0);
+    const profitAmt = Number(summary?.profitAmount || 0);
+    const profitRate = Number(summary?.netProfitRate ?? summary?.stockProfitRate ?? 0);
+    const tier = getReturnAvatarTier(profitRate);
+    const rateCls = profitRate > 0 ? 'text-emerald-600' : profitRate < 0 ? 'text-rose-600' : 'text-slate-600';
+
+    if (headerEl) {
+      headerEl.innerHTML = `
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+            ${renderAntAvatarSvg(profitRate, { size: 44, antId: 'self_user' })}
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(state.nickname)} 미니 자산현황</h3>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
+            </div>
+            <p class="text-[11px] text-slate-500 truncate font-mono">
+              ${escapeHtml(userAllKey)} · 순자산 ${escapeHtml(formatKrw(netWorth))}
+              <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(profitRate))})</span>
+            </p>
+          </div>
+        </div>
+      `;
+    }
+
+    if (!bodyEl) return;
+
+    if (state.myPortfolioError || !summary) {
+      bodyEl.innerHTML = `
+        <div class="py-10 text-center text-xs text-rose-600 font-medium">
+          ${escapeHtml(state.myPortfolioError || '포트폴리오 정보를 불러올 수 없습니다.')}
+        </div>
+      `;
+      return;
+    }
+
+    const holdings = Array.isArray(state.myPortfolio?.holdings)
+      ? state.myPortfolio.holdings
+      : (Array.isArray(state.myPortfolio?.assets) ? state.myPortfolio.assets : []);
+
+    const cashBalance = Number(summary.cashBalance ?? summary.cash_balance ?? 0);
+    const stockEval = Number(summary.totalStockEval ?? summary.stockEval ?? summary.total_stock_eval ?? Math.max(0, netWorth - cashBalance));
+    const cashWeight = netWorth > 0
+      ? Number((summary.cashWeight != null ? summary.cashWeight : (cashBalance / netWorth) * 100).toFixed(1))
+      : 0;
+    const stockWeight = netWorth > 0 ? Number(Math.max(0, 100 - cashWeight).toFixed(1)) : 0;
+
+    const dailyInfo = computeDailyProfitInfo(summary, holdings);
+    const dailyCls = dailyInfo.amount > 0 ? 'text-emerald-600' : dailyInfo.amount < 0 ? 'text-rose-600' : 'text-slate-700';
+    const cumCls = profitAmt > 0 ? 'text-emerald-600' : profitAmt < 0 ? 'text-rose-600' : 'text-slate-700';
+
+    const topHoldings = [...holdings]
+      .filter(h => Number(h.quantity || 0) > 0)
+      .sort((a, b) => extractHoldingEvalKrw(b) - extractHoldingEvalKrw(a))
+      .slice(0, 5);
+
+    const topHoldingsHtml = topHoldings.length > 0
+      ? topHoldings.map(h => {
+          const evalKrw = extractHoldingEvalKrw(h);
+          const hProfitRate = Number(h.profit_rate ?? h.profitRate ?? 0);
+          const hWeight = netWorth > 0 ? Number(((evalKrw / netWorth) * 100).toFixed(1)) : 0;
+          const hCls = hProfitRate > 0 ? 'text-emerald-600' : hProfitRate < 0 ? 'text-rose-600' : 'text-slate-600';
+          return `
+            <li class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-b-0 text-xs">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-900 truncate">${escapeHtml(h.asset_name || h.assetName || h.ticker)}</div>
+                <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(h.ticker)} · ${Number(h.quantity || 0).toLocaleString('ko-KR')}주 · 비중 ${hWeight}%</div>
+              </div>
+              <div class="text-right shrink-0 tabular-nums">
+                <div class="font-bold text-slate-900">${escapeHtml(formatKrw(evalKrw))}</div>
+                <div class="text-[11px] font-bold ${hCls}">${escapeHtml(formatRate(hProfitRate))}</div>
+              </div>
+            </li>
+          `;
+        }).join('')
+      : '<p class="py-4 text-center text-xs text-slate-400">보유 중인 종목이 없습니다.</p>';
+
+    bodyEl.innerHTML = `
+      <div class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div class="text-[11px] font-semibold text-slate-500">총 순자산 (${escapeHtml(userAllKey)})</div>
+            <div class="mt-1 text-base font-extrabold text-slate-900 tabular-nums">${escapeHtml(formatKrw(netWorth))}</div>
+            <div class="text-[11px] text-slate-400 tabular-nums mt-0.5">투자원금 ${escapeHtml(formatKrw(invested))}</div>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div class="text-[11px] font-semibold text-slate-500">일간 손익</div>
+            <div class="mt-1 text-base font-extrabold tabular-nums ${dailyCls}">${escapeHtml(formatSignedKrw(dailyInfo.amount))}</div>
+            <div class="text-[11px] font-bold tabular-nums ${dailyCls} mt-0.5">${escapeHtml(formatRate(dailyInfo.rate))}</div>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div class="text-[11px] font-semibold text-slate-500">누적 손익</div>
+            <div class="mt-1 text-base font-extrabold tabular-nums ${cumCls}">${escapeHtml(formatSignedKrw(profitAmt))}</div>
+            <div class="text-[11px] font-bold tabular-nums ${cumCls} mt-0.5">${escapeHtml(formatRate(profitRate))}</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-800">현금 · 주식 비중</span>
+            <span class="text-[11px] text-slate-500 tabular-nums">현금 ${cashWeight}% · 주식 ${stockWeight}%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden flex">
+            <div class="bg-emerald-500 h-full" style="width:${Math.max(0, Math.min(100, cashWeight))}%"></div>
+            <div class="bg-blue-600 h-full" style="width:${Math.max(0, Math.min(100, stockWeight))}%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-600 tabular-nums">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>현금 ${escapeHtml(formatKrw(cashBalance))}</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-600"></span>주식 ${escapeHtml(formatKrw(stockEval))}</span>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-xs font-bold text-slate-800">상위 보유 종목 요약</h4>
+            <span class="text-[11px] text-slate-400">총 ${holdings.filter(h => Number(h.quantity || 0) > 0).length}종목 중 상위 ${topHoldings.length}</span>
+          </div>
+          <ul>
+            ${topHoldingsHtml}
+          </ul>
+        </div>
+      </div>
+    `;
+  }
+
+  function openMyPortfolioModal() {
+    renderMyPortfolioModalContent();
+    const dialog = document.getElementById('villageMyPortfolioDialog');
+    if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function closeMyPortfolioModal() {
+    const dialog = document.getElementById('villageMyPortfolioDialog');
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+  }
+
+  function openResetNpcModal() {
+    if (!state.isAdmin || state.isRunningTurn) return;
+    const step2Box = document.getElementById('villageResetStep2Box');
+    const btnStep1 = document.getElementById('btnVillageResetStep1Next');
+    const btnExec = document.getElementById('btnVillageResetConfirmExecute');
+    const targetSelect = document.getElementById('villageResetTargetSelect');
+
+    if (step2Box) step2Box.classList.add('hidden');
+    if (btnStep1) btnStep1.classList.remove('hidden');
+    if (btnExec) {
+      btnExec.classList.add('hidden');
+      btnExec.disabled = false;
+    }
+    if (targetSelect) targetSelect.disabled = false;
+
+    const dialog = document.getElementById('villageResetConfirmDialog');
+    if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function closeResetNpcModal() {
+    const dialog = document.getElementById('villageResetConfirmDialog');
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+  }
+
+  function advanceResetNpcStep() {
+    const targetSelect = document.getElementById('villageResetTargetSelect');
+    const antId = targetSelect ? targetSelect.value : '';
+    const targetLabel = antId
+      ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId)
+      : '전체 NPC (BF개미 + CM개미)';
+
+    const step2Box = document.getElementById('villageResetStep2Box');
+    const step2Text = document.getElementById('villageResetStep2Text');
+    const btnStep1 = document.getElementById('btnVillageResetStep1Next');
+    const btnExec = document.getElementById('btnVillageResetConfirmExecute');
+
+    if (step2Text) {
+      step2Text.textContent = `[${targetLabel}]의 보유종목·거래내역·스냅샷·로그·타임테이블을 모두 삭제하고 초기 자본 50,000,000원으로 되돌립니다. 계속하시겠습니까?`;
+    }
+    if (step2Box) step2Box.classList.remove('hidden');
+    if (btnStep1) btnStep1.classList.add('hidden');
+    if (btnExec) btnExec.classList.remove('hidden');
+    if (targetSelect) targetSelect.disabled = true;
+  }
+
+  async function executeResetNpc() {
+    if (!state.isAdmin || state.isRunningTurn) return;
+
+    const targetSelect = document.getElementById('villageResetTargetSelect');
+    const antId = targetSelect ? targetSelect.value.trim() : '';
+    const btnExec = document.getElementById('btnVillageResetConfirmExecute');
+
+    state.isRunningTurn = true;
+    renderAdminToolbar();
+    if (btnExec) btnExec.disabled = true;
+
+    const targetLabel = antId
+      ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId)
+      : '전체 NPC';
+    setVillageStatusMessage(`${targetLabel} 초기상태 리셋을 진행 중입니다...`, 'info');
+
+    try {
+      const payload = antId ? { action: 'reset_npc', ant_id: antId } : { action: 'reset_npc' };
+      const res = await fetch('/api/village-ants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'NPC 초기화에 실패했습니다.');
+      }
+
+      (data.results || []).forEach((r, idx) => {
+        state.actorPositions[r.ant_id] = {
+          left: r.ant_id === 'bf_ant' ? 28 : 68,
+          top: idx === 0 ? 62 : 60,
+          zoneIdx: idx,
+          motion: 'watch'
+        };
+      });
+
+      closeResetNpcModal();
+      await refreshAll({ silent: true });
+
+      const summaryText = (data.results || [])
+        .map(r => `${r.nickname} (${formatKrw(r.cash_balance)})`)
+        .join(', ');
+      setVillageStatusMessage(`NPC 초기화 완료 (${data.kst_now || ''}) — ${summaryText}`, 'success');
+    } catch (err) {
+      setVillageStatusMessage(err.message || 'NPC 초기화 중 오류가 발생했습니다.', 'error');
+    } finally {
+      state.isRunningTurn = false;
+      renderAdminToolbar();
+      if (btnExec) btnExec.disabled = false;
+    }
+  }
+
   async function runTurn(antId) {
     if (!state.isAdmin || state.isRunningTurn) return;
 
@@ -845,6 +1150,11 @@
       btnRefresh.addEventListener('click', () => refreshAll());
     }
 
+    const btnResetNpc = document.getElementById('btnVillageResetNpc');
+    if (btnResetNpc) {
+      btnResetNpc.addEventListener('click', () => openResetNpcModal());
+    }
+
     const turnSelect = document.getElementById('villageTimetableTurnSelect');
     if (turnSelect) {
       turnSelect.addEventListener('change', (e) => {
@@ -855,12 +1165,17 @@
       });
     }
 
-    const dialog = document.getElementById('villageTimetableDialog');
-    if (dialog) {
-      dialog.addEventListener('click', (e) => {
-        if (e.target === dialog) {
-          closeTimetable();
-        }
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      ['villageTimetableDialog', 'villageMyPortfolioDialog'].forEach(id => {
+        const dlg = document.getElementById(id);
+        if (!dlg) return;
+        let pressedOutside = false;
+        dlg.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dlg); });
+        dlg.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dlg)) dlg.close(); });
       });
     }
   }
@@ -884,6 +1199,12 @@
     },
     openTimetable,
     closeTimetable,
+    openMyPortfolioModal,
+    closeMyPortfolioModal,
+    openResetNpcModal,
+    closeResetNpcModal,
+    advanceResetNpcStep,
+    executeResetNpc,
     runTurn,
     refreshAll,
     renderAntAvatarSvg,

@@ -1107,6 +1107,10 @@
                   개별 1턴 실행
                 </button>
               </div>
+              <button type="button" id="btnVillageResetNpc"
+                      class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap">
+                NPC 초기화(리셋)
+              </button>
             </div>
 
             <button type="button" id="btnVillageRefresh"
@@ -1593,7 +1597,7 @@
   </div>
 
   <!-- 7. 개미 빌리지 4단계 타임테이블 모달 -->
-  <dialog id="villageTimetableDialog" class="village-timetable-dialog" aria-labelledby="villageTimetableTitle">
+  <dialog id="villageTimetableDialog" class="village-timetable-dialog" closedby="any" aria-labelledby="villageTimetableTitle">
     <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/80 shrink-0">
       <div id="villageTimetableHeader" class="min-w-0 flex-1"></div>
       <div class="flex items-center gap-2 shrink-0">
@@ -1621,6 +1625,87 @@
       <button type="button" onclick="window.VillageAntsUI.closeTimetable()"
               class="px-3.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-600 hover:bg-slate-50 transition text-xs font-semibold cursor-pointer">
         닫기
+      </button>
+    </div>
+  </dialog>
+
+  <!-- 8. 개미 빌리지 내 포트폴리오({user_id}_ALL) 미니 자산현황 모달 -->
+  <dialog id="villageMyPortfolioDialog" class="village-timetable-dialog" closedby="any" aria-labelledby="villageMyPortfolioTitle">
+    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/80 shrink-0">
+      <div id="villageMyPortfolioHeader" class="min-w-0 flex-1"></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="window.VillageAntsUI.closeMyPortfolioModal()"
+                class="text-slate-400 hover:text-slate-600 text-sm p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer" aria-label="닫기">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <div id="villageMyPortfolioBody" class="p-5 overflow-y-auto flex-1"></div>
+
+    <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2 shrink-0">
+      <a href="portfolio.html" class="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline">
+        전체 포트폴리오 페이지로 이동 →
+      </a>
+      <button type="button" onclick="window.VillageAntsUI.closeMyPortfolioModal()"
+              class="px-3.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-600 hover:bg-slate-50 transition text-xs font-semibold cursor-pointer">
+        닫기
+      </button>
+    </div>
+  </dialog>
+
+  <!-- 9. 관리자 전용 NPC 초기화 2단계 확인 모달 -->
+  <dialog id="villageResetConfirmDialog" class="village-timetable-dialog village-reset-dialog" aria-labelledby="villageResetConfirmTitle">
+    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-rose-50/70 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span>
+        <h3 id="villageResetConfirmTitle" class="font-bold text-slate-900 text-sm sm:text-base truncate">NPC 초기상태 리셋 확인</h3>
+      </div>
+      <button type="button" onclick="window.VillageAntsUI.closeResetNpcModal()"
+              class="text-slate-400 hover:text-slate-600 text-sm p-1.5 rounded-lg hover:bg-rose-100/60 transition cursor-pointer" aria-label="닫기">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <div class="p-5 space-y-4">
+      <div class="space-y-1.5">
+        <label for="villageResetTargetSelect" class="block text-xs font-semibold text-slate-700">초기화 대상 NPC</label>
+        <select id="villageResetTargetSelect"
+                class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+          <option value="">전체 NPC (BF개미 + CM개미)</option>
+          <option value="bf_ant">BF개미 (bf_ant)</option>
+          <option value="cm_ant">CM개미 (cm_ant)</option>
+        </select>
+      </div>
+
+      <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs text-slate-700 space-y-1.5 leading-relaxed">
+        <p class="font-bold text-slate-900">1단계 안내 — 초기화 항목</p>
+        <ul class="list-disc pl-4 space-y-1 text-slate-600">
+          <li>보유 종목(holdings) 및 거래 내역(trade_logs) 삭제</li>
+          <li>계좌 현금 잔고(cash_balance) <strong>50,000,000원</strong>으로 복구</li>
+          <li>일별 스냅샷(daily_snapshots: {user_id}_ALL 및 기본 계좌) 초기 시드로 재초기화</li>
+          <li>말풍선 로그(legend_ant_logs) 및 4단계 타임테이블(legend_ant_timetables) 삭제</li>
+        </ul>
+      </div>
+
+      <div id="villageResetStep2Box" class="hidden rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-800 space-y-1">
+        <p class="font-extrabold text-rose-900">2단계 최종 확인 — 되돌릴 수 없는 작업입니다</p>
+        <p id="villageResetStep2Text">선택한 NPC의 모든 매매 기록과 타임테이블이 영구 삭제되며 초기 시드 50,000,000원으로 되돌아갑니다.</p>
+      </div>
+    </div>
+
+    <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-end gap-2 shrink-0">
+      <button type="button" id="btnVillageResetCancel" autofocus onclick="window.VillageAntsUI.closeResetNpcModal()"
+              class="px-3.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-700 hover:bg-slate-50 transition text-xs font-semibold cursor-pointer">
+        취소
+      </button>
+      <button type="button" id="btnVillageResetStep1Next" onclick="window.VillageAntsUI.advanceResetNpcStep()"
+              class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer">
+        다음 (최종 확인)
+      </button>
+      <button type="button" id="btnVillageResetConfirmExecute" onclick="window.VillageAntsUI.executeResetNpc()"
+              class="hidden px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer">
+        최종 초기화 실행
       </button>
     </div>
   </dialog>

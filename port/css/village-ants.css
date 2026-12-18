@@ -315,7 +315,7 @@
   50% { opacity: 1; transform: scale(1.12); }
 }
 
-/* 타임테이블 모달 */
+/* 타임테이블 및 빌리지 모달 */
 dialog.village-timetable-dialog {
   margin: auto;
   padding: 0;
@@ -328,9 +328,24 @@ dialog.village-timetable-dialog {
   overflow: hidden;
 }
 
+dialog.village-timetable-dialog.village-reset-dialog {
+  width: min(94vw, 460px);
+}
+
 dialog.village-timetable-dialog[open] {
   display: flex;
   flex-direction: column;
+}
+
+dialog.village-timetable-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.village-timetable-dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* 타임테이블 연결선 */

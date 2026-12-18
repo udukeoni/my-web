@@ -807,6 +807,63 @@ export async function onRequestGet(context) {
     }
 }
 
+async function resetNpcStates(db, { targetAntIds, fxRate, dateStr, dateTimeStr, ctx }) {
+    const resetResults = [];
+
+    for (const antId of targetAntIds) {
+        const accRes = await db.prepare(
+            'SELECT account_id FROM accounts WHERE user_id = ? ORDER BY account_id ASC'
+        ).bind(antId).all();
+        const accountIds = (accRes.results || []).map(r => r.account_id);
+
+        const cleanupStmts = [];
+        if (accountIds.length > 0) {
+            const placeholders = accountIds.map(() => '?').join(',');
+            cleanupStmts.push(
+                db.prepare(`DELETE FROM holdings WHERE account_id IN (${placeholders})`).bind(...accountIds),
+                db.prepare(`DELETE FROM trade_logs WHERE account_id IN (${placeholders})`).bind(...accountIds),
+                db.prepare(`DELETE FROM daily_snapshots WHERE account_id IN (${placeholders}, ?)`).bind(...accountIds, `${antId}_ALL`),
+                db.prepare('UPDATE accounts SET cash_balance = ? WHERE account_id = ?').bind(NPC_INITIAL_CASH_BALANCE, accountIds[0])
+            );
+
+            if (accountIds.length > 1) {
+                const restIds = accountIds.slice(1);
+                const restPlaceholders = restIds.map(() => '?').join(',');
+                cleanupStmts.push(
+                    db.prepare(`UPDATE accounts SET cash_balance = 0 WHERE account_id IN (${restPlaceholders})`).bind(...restIds)
+                );
+            }
+        } else {
+            cleanupStmts.push(
+                db.prepare('DELETE FROM daily_snapshots WHERE account_id = ?').bind(`${antId}_ALL`)
+            );
+        }
+
+        cleanupStmts.push(
+            db.prepare('DELETE FROM legend_ant_logs WHERE ant_id = ?').bind(antId),
+            db.prepare('DELETE FROM legend_ant_timetables WHERE ant_id = ?').bind(antId)
+        );
+
+        await db.batch(cleanupStmts);
+
+        await refreshUserTodayAllSnapshot(db, antId, { fxRate, ctx });
+        const afterState = await loadAntState(db, antId, fxRate);
+        await upsertPrimaryAccountSnapshot(db, afterState, fxRate, dateStr, dateTimeStr);
+
+        resetResults.push({
+            ant_id: antId,
+            nickname: afterState.nickname,
+            cash_balance: afterState.cash_balance,
+            net_worth: afterState.net_worth,
+            profit_rate: afterState.profit_rate,
+            tier: afterState.tier,
+            holdings_count: afterState.holdings.length
+        });
+    }
+
+    return resetResults;
+}
+
 export async function onRequestPost(context) {
     try {
         const { request, env } = context;
@@ -827,7 +884,7 @@ export async function onRequestPost(context) {
 
         const url = new URL(request.url);
         const action = String(body.action || 'run_turn').trim();
-        if (action !== 'run_turn') {
+        if (action !== 'run_turn' && action !== 'reset_npc') {
             return jsonResponse({ success: false, error: `지원하지 않는 action입니다: ${action}` }, 400);
         }
 
@@ -846,8 +903,28 @@ export async function onRequestPost(context) {
             ctx: context
         });
 
-        const universe = await loadMarketUniverse(db);
         const { dateStr, dateTimeStr } = getKstDateParts();
+
+        if (action === 'reset_npc') {
+            const resetResults = await resetNpcStates(db, {
+                targetAntIds,
+                fxRate: fxInfo.rate,
+                dateStr,
+                dateTimeStr,
+                ctx: context
+            });
+
+            return jsonResponse({
+                success: true,
+                action: 'reset_npc',
+                executed_by: actor.user.user_id,
+                kst_now: dateTimeStr,
+                fx_rate: fxInfo.rate,
+                results: resetResults
+            });
+        }
+
+        const universe = await loadMarketUniverse(db);
         const turnId = `${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
 
         const results = [];

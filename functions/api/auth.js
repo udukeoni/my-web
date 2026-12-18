@@ -175,6 +175,16 @@ export async function onRequestPost(context) {
 
         const targetUserId = user.user_id;
 
+        // 1-1) NPC 계정은 일반 로그인 및 OAuth 로그인 원천 차단
+        if (String(user.role || '').toUpperCase() === 'NPC' || String(user.auth_provider || '').toLowerCase() === 'npc') {
+            await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
+            return jsonResponse({
+                success: false,
+                locked: false,
+                error: 'NPC 계정은 일반 로그인 및 OAuth 로그인이 차단되어 있습니다.'
+            }, 403);
+        }
+
         // 2) 관리자 정지(BLOCKED) 상태 차단
         if (user.status === 'BLOCKED') {
             await insertLoginLog(db, targetUserId, clientIP, userAgent, 'FAIL', kstTime);
@@ -322,6 +332,11 @@ export async function onRequestGet(context) {
             if (!currentUser) {
                 const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
                 return jsonResponse({ loggedIn: false, error: '유효하지 않은 사용자입니다.' }, 200, { 'Set-Cookie': expireCookie });
+            }
+
+            if (String(currentUser.role || '').toUpperCase() === 'NPC') {
+                const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
+                return jsonResponse({ loggedIn: false, error: 'NPC 계정은 로그인할 수 없습니다.' }, 200, { 'Set-Cookie': expireCookie });
             }
 
             if (

@@ -41,6 +41,10 @@ async function resolveCurrentUser(db, session) {
         return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
     }
 
+    if (String(dbUser.role || '').toUpperCase() === 'NPC') {
+        return { ok: false, status: 403, error: 'NPC 계정은 접근할 수 없습니다.' };
+    }
+
     const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
     return { ok: true, user: dbUser, isAdmin };
 }
@@ -215,9 +219,17 @@ export async function onRequestPut(context) {
             });
         }
 
-        // 최고 관리자 계정(antmaster84)은 정지 방지 보호
+        const isTargetNpc = String(targetUser.role || '').toUpperCase() === 'NPC';
+
+        // 최고 관리자 계정(antmaster84) 및 NPC 계정 정지 방지 보호
         if (targetUser.user_id === 'antmaster84' && status === 'BLOCKED') {
             return new Response(JSON.stringify({ success: false, error: '최고 관리자 계정은 정지할 수 없습니다.' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+        if (isTargetNpc && status === 'BLOCKED') {
+            return new Response(JSON.stringify({ success: false, error: 'NPC 계정은 정지할 수 없습니다.' }), {
                 status: 403,
                 headers: { 'Content-Type': 'application/json; charset=UTF-8' }
             });
@@ -316,6 +328,13 @@ export async function onRequestPut(context) {
                         headers: { 'Content-Type': 'application/json; charset=UTF-8' }
                     });
                 }
+            } else if (isTargetNpc) {
+                if (normalizedRole !== 'NPC') {
+                    return new Response(JSON.stringify({ success: false, error: 'NPC 계정의 권한은 변경할 수 없습니다.' }), {
+                        status: 403,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
             } else if (normalizedRole === 'USER' || normalizedRole === 'MNG') {
                 updates.push("role = ?");
                 params.push(normalizedRole);
@@ -340,6 +359,12 @@ export async function onRequestPut(context) {
 
         let passwordChanged = false;
         if (password && String(password).trim().length > 0) {
+            if (isTargetNpc) {
+                return new Response(JSON.stringify({ success: false, error: 'NPC 계정의 비밀번호는 초기화하거나 변경할 수 없습니다.' }), {
+                    status: 403,
+                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                });
+            }
             const trimmedPw = convertKorToEngKey(String(password).trim());
             if (trimmedPw.length < 4) {
                 return new Response(JSON.stringify({ success: false, error: '비밀번호는 4자 이상이어야 합니다.' }), {
@@ -437,9 +462,17 @@ export async function onRequestDelete(context) {
             });
         }
 
-        // 최고 관리자 계정 삭제 방지 보호
-        if (targetUserId === 'antmaster84') {
+        const targetUser = await db.prepare("SELECT user_id, role FROM users WHERE user_id = ?").bind(targetUserId).first();
+
+        // 최고 관리자 계정 및 NPC 계정 삭제 방지 보호
+        if (targetUserId === 'antmaster84' || String(targetUser?.role || '').toUpperCase() === 'ADMIN') {
             return new Response(JSON.stringify({ success: false, error: '최고 관리자 계정(antmaster84)은 삭제할 수 없습니다.' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+            });
+        }
+        if (String(targetUser?.role || '').toUpperCase() === 'NPC' || targetUserId === 'bf_ant' || targetUserId === 'cm_ant') {
+            return new Response(JSON.stringify({ success: false, error: 'NPC 계정은 삭제할 수 없습니다.' }), {
                 status: 403,
                 headers: { 'Content-Type': 'application/json; charset=UTF-8' }
             });

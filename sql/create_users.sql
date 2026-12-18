@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     email_verified INTEGER DEFAULT 1,         -- 이메일 인증 완료 여부 (0: 미인증, 1: 인증완료)
     google_id TEXT UNIQUE,                    -- Google OAuth 고유 식별자 (sub)
     auth_provider TEXT DEFAULT 'local',       -- 인증 방식: 'local' | 'google'
-    role TEXT DEFAULT 'USER',                 -- 권한: 'ADMIN' | 'USER'
+    role TEXT DEFAULT 'USER',                 -- 권한: 'ADMIN' | 'USER' | 'MNG' | 'NPC'
     status TEXT DEFAULT 'ACTIVE',             -- 상태: 'ACTIVE' | 'PENDING' | 'BLOCKED' | 'LOCKED'
     failed_attempts INTEGER DEFAULT 0,        -- 로그인 연속 실패 횟수 (3회 실패 후 4회차 잠금)
     is_locked INTEGER DEFAULT 0,              -- 계정 잠금 여부 (0: 정상, 1: 잠금)

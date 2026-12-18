@@ -3,6 +3,16 @@
 
 import { DEFAULT_FALLBACK_USD_KRW, getUsdKrwRate } from './quotes.js';
 
+export const NPC_INITIAL_CASH_BALANCE = 50000000;
+export const USER_INITIAL_CASH_BALANCE = 0;
+export const NPC_USER_IDS = ['bf_ant', 'cm_ant'];
+
+export function getInitialCashBalanceByRole(role) {
+    return String(role || '').trim().toUpperCase() === 'NPC'
+        ? NPC_INITIAL_CASH_BALANCE
+        : USER_INITIAL_CASH_BALANCE;
+}
+
 export function normalizeAccountType(accountType) {
     const raw = String(accountType || '').trim();
     if (raw === '일반위탁') return '일반계좌';
@@ -303,4 +313,69 @@ export async function refreshUserTodayAllSnapshot(db, userId, { fxRate = null, c
         fxRate: effectiveFxRate,
         summary
     };
+}
+
+/**
+ * NPC 계정(bf_ant, cm_ant)의 초기 현금 계좌(50,000,000원) 및 {user_id}_ALL 스냅샷 멱등 초기화
+ * - 일반 사용자(USER/MNG)는 대상에서 제외되며 초기자본 0원 기준을 유지한다.
+ */
+export async function ensureNpcInitialAccountsAndSnapshots(db, { userIds = NPC_USER_IDS, fxRate = null, ctx = null } = {}) {
+    if (!db) return [];
+    const results = [];
+
+    for (const rawUserId of userIds) {
+        const userId = String(rawUserId || '').trim();
+        if (!userId) continue;
+
+        const user = await db.prepare(
+            "SELECT user_id, nickname, role FROM users WHERE user_id = ?"
+        ).bind(userId).first();
+
+        if (!user || String(user.role || '').toUpperCase() !== 'NPC') {
+            continue;
+        }
+
+        const existingAcc = await db.prepare(
+            "SELECT account_id FROM accounts WHERE user_id = ? LIMIT 1"
+        ).bind(userId).first();
+
+        let createdAccount = false;
+        const defaultAccountId = `${userId.toUpperCase()}_MAIN`;
+        if (!existingAcc) {
+            const initialCash = getInitialCashBalanceByRole(user.role);
+            const accountName = `${String(user.nickname || userId).trim()} 기본계좌`;
+            await db.batch([
+                db.prepare(`
+                    INSERT INTO accounts (account_id, account_name, broker, account_type, strategy, cash_balance, user_id)
+                    VALUES (?, ?, '증권사', '일반계좌', '밴드 리밸런싱', ?, ?)
+                    ON CONFLICT(account_id) DO NOTHING
+                `).bind(defaultAccountId, accountName, initialCash, userId),
+                db.prepare(`
+                    INSERT INTO rebalance_settings (account_id, ticker, target_weight, band_min, band_max)
+                    VALUES (?, 'CASH', 10.0, 8.0, 12.0)
+                    ON CONFLICT(account_id, ticker) DO NOTHING
+                `).bind(defaultAccountId)
+            ]);
+            createdAccount = true;
+        }
+
+        const userTotalKey = `${userId}_ALL`;
+        const existingSnap = await db.prepare(
+            "SELECT 1 AS ok FROM daily_snapshots WHERE account_id = ? LIMIT 1"
+        ).bind(userTotalKey).first();
+
+        let initializedSnapshot = false;
+        if (!existingSnap) {
+            await refreshUserTodayAllSnapshot(db, userId, { fxRate, ctx });
+            initializedSnapshot = true;
+        }
+
+        results.push({
+            user_id: userId,
+            createdAccount,
+            initializedSnapshot
+        });
+    }
+
+    return results;
 }

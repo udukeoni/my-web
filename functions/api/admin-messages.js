@@ -73,6 +73,10 @@ async function resolveActiveUser(db, session) {
         return { ok: false, status: 403, error: '정지 또는 잠금된 계정입니다.' };
     }
 
+    if (String(dbUser.role || '').toUpperCase() === 'NPC') {
+        return { ok: false, status: 403, error: 'NPC 계정은 접근할 수 없습니다.' };
+    }
+
     const normalizedRole = (dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84')
         ? 'ADMIN'
         : (String(dbUser.role || 'USER').toUpperCase() === 'MNG' ? 'MNG' : 'USER');
@@ -607,11 +611,15 @@ export async function onRequestPut(context) {
         }
 
         const targetUser = await db.prepare(
-            "SELECT user_id, email, status, is_locked FROM users WHERE user_id = ?"
+            "SELECT user_id, role, email, status, is_locked FROM users WHERE user_id = ?"
         ).bind(userId).first();
 
         if (!targetUser) {
             return jsonResponse({ success: false, error: '존재하지 않는 회원입니다.' }, 404);
+        }
+
+        if (String(targetUser.role || '').toUpperCase() === 'NPC') {
+            return jsonResponse({ success: false, error: 'NPC 계정은 비밀번호 초기화 및 잠금 해제 대상이 아닙니다.' }, 403);
         }
 
         if (!Number.isInteger(parsedMsgId) || parsedMsgId <= 0) {

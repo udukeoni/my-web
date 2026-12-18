@@ -69,6 +69,10 @@ async function resolveCurrentUser(db, session) {
         return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
     }
 
+    if (String(dbUser.role || '').toUpperCase() === 'NPC') {
+        return { ok: false, status: 403, error: 'NPC 계정은 접근할 수 없습니다.' };
+    }
+
     const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
     return { ok: true, user: dbUser, isAdmin };
 }

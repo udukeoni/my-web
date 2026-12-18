@@ -60,6 +60,10 @@ export async function onRequestPost(context) {
             return jsonResponse({ success: false, error: '존재하지 않는 사용자입니다.' }, 404);
         }
 
+        if (String(user.role || '').toUpperCase() === 'NPC') {
+            return jsonResponse({ success: false, error: 'NPC 계정은 비밀번호를 변경할 수 없습니다.' }, 403);
+        }
+
         if (user.status === 'BLOCKED' || user.status === 'LOCKED' || Number(user.is_locked || 0) === 1) {
             return jsonResponse({ success: false, error: '정지 또는 잠금 상태인 계정은 비밀번호를 변경할 수 없습니다.' }, 403);
         }

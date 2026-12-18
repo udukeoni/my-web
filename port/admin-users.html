@@ -8,6 +8,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
+  <link rel="stylesheet" href="css/village-ants.css" />
   <style>
     body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; }
     dialog:modal { overscroll-behavior: contain; }
@@ -92,6 +93,12 @@
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span id="menuBtnUsersLabel">회원관리</span>
+          </button>
+          <button type="button" id="menuBtnVillageAnts" role="tab" aria-selected="false" aria-controls="sectionVillageAnts"
+                  onclick="switchAdminSection('villageAnts')"
+                  class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/></svg>
+            <span>개미 빌리지</span>
           </button>
           <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
                   onclick="switchAdminSection('logs')"
@@ -1062,6 +1069,61 @@
       </div>
     </section>
 
+    <!-- 개미 빌리지 섹션 (NPC 마을 맵·말풍선·타임테이블·4단계 수익률 아바타) -->
+    <section id="sectionVillageAnts" role="tabpanel" aria-labelledby="menuBtnVillageAnts" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+            <h2 class="font-bold text-slate-900 text-sm sm:text-base">개미 빌리지</h2>
+            <span id="villageMetaBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+              KST 대기 · 환율 확인 중
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- 관리자(ADMIN) 전용 턴 실행 컨트롤 -->
+            <div id="villageAdminControls" class="hidden flex-wrap items-center gap-2">
+              <button type="button" id="btnVillageRunAllTurn"
+                      class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap">
+                전체 1턴 실행
+              </button>
+              <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1">
+                <label for="villageTargetAntSelect" class="sr-only">개별 실행 대상 NPC</label>
+                <select id="villageTargetAntSelect"
+                        class="bg-white border border-slate-200 rounded px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="bf_ant">BF개미 (bf_ant)</option>
+                  <option value="cm_ant">CM개미 (cm_ant)</option>
+                </select>
+                <button type="button" id="btnVillageRunSingleTurn"
+                        class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap">
+                  개별 1턴 실행
+                </button>
+              </div>
+            </div>
+
+            <button type="button" id="btnVillageRefresh"
+                    class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap">
+              새로고침
+            </button>
+          </div>
+        </div>
+
+        <div id="villageActionStatusMsg" class="hidden text-xs font-medium px-3 py-2 rounded-lg" role="status" aria-live="polite"></div>
+
+        <!-- 상시 이동 마을 맵 -->
+        <div id="villageMapStage" class="village-map-stage" aria-label="전설개미마을 실시간 맵"></div>
+
+        <p class="text-[11px] text-slate-500 flex items-center justify-between flex-wrap gap-2">
+          <span>마을의 개미(BF개미·CM개미)를 클릭하면 4단계 의사결정 타임테이블을 시간순으로 확인할 수 있습니다.</span>
+          <span class="text-slate-400">수익률 아바타: 누추(≤-20%) · 헝클어짐(-20~0%) · 깔끔(0~+15%) · 화려(+15% 이상)</span>
+        </p>
+      </div>
+
+      <!-- NPC + 로그인 사용자({user_id}_ALL) 카드 그리드 -->
+      <div id="villageCardsGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
+    </section>
+
       </div>
     </div>
 
@@ -1323,6 +1385,40 @@
     </div>
   </div>
 
+  <!-- 7. 개미 빌리지 4단계 타임테이블 모달 -->
+  <dialog id="villageTimetableDialog" class="village-timetable-dialog" aria-labelledby="villageTimetableTitle">
+    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/80 shrink-0">
+      <div id="villageTimetableHeader" class="min-w-0 flex-1"></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btnModalRunSingleAntTurn"
+                class="hidden px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap">
+          1턴 실행
+        </button>
+        <button type="button" onclick="window.VillageAntsUI.closeTimetable()"
+                class="text-slate-400 hover:text-slate-600 text-sm p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer" aria-label="닫기">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <div id="villageTimetableTurnSelectWrap" class="hidden px-5 py-2.5 border-b border-slate-100 bg-white flex items-center justify-between gap-2 shrink-0">
+      <label for="villageTimetableTurnSelect" class="text-xs font-semibold text-slate-600 whitespace-nowrap">실행 턴 선택 (KST)</label>
+      <select id="villageTimetableTurnSelect"
+              class="border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-xs w-full"></select>
+    </div>
+
+    <div id="villageTimetableBody" class="p-5 overflow-y-auto flex-1"></div>
+
+    <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2 shrink-0">
+      <span class="text-[11px] text-slate-400">1. 시황 분석 → 2. 종목 선택 → 3. 금액·비중 조절 → 4. 매매 실행</span>
+      <button type="button" onclick="window.VillageAntsUI.closeTimetable()"
+              class="px-3.5 py-1.5 border border-slate-200 rounded-lg bg-white text-slate-600 hover:bg-slate-50 transition text-xs font-semibold cursor-pointer">
+        닫기
+      </button>
+    </div>
+  </dialog>
+
+  <script src="js/village-ants-ui.js"></script>
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -1442,6 +1538,7 @@
       logs: { sectionId: 'sectionLoginLogs', btnId: 'menuBtnLogs', adminOnly: true },
       siteManage: { sectionId: 'sectionSiteManage', btnId: 'menuBtnSiteManage', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
+      villageAnts: { sectionId: 'sectionVillageAnts', btnId: 'menuBtnVillageAnts', adminOnly: false },
       messages: { sectionId: 'sectionMyMessages', btnId: 'menuBtnMessages', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
@@ -1539,6 +1636,18 @@
       }
       if (isCurrentUserAdmin && activeAdminTab === 'siteManage') {
         loadSiteManageStats(false);
+      }
+      if (window.VillageAntsUI) {
+        if (activeAdminTab === 'villageAnts') {
+          window.VillageAntsUI.onTabActivated({
+            isAdmin: isCurrentUserAdmin,
+            userId: currentLoginUserId,
+            nickname: currentLoginUserNickname,
+            role: currentLoginUserRole
+          });
+        } else {
+          window.VillageAntsUI.onTabDeactivated();
+        }
       }
     }
 

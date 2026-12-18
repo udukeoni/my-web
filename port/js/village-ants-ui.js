@@ -12,6 +12,19 @@
     { key: 'plaza', label: '중앙 광장', left: 49, top: 60 }
   ];
 
+  const SPRITE_SHEETS = {
+    male: '/images/village/ants-male-tiers.png',
+    female: '/images/village/ants-female-tiers.png'
+  };
+  const SPRITE_ROWS = 5;
+  const SPRITE_COLS = 4;
+
+  const spriteSheetStore = {
+    male: { status: 'idle', img: null, callbacks: [] },
+    female: { status: 'idle', img: null, callbacks: [] }
+  };
+  const spriteCellCache = new Map();
+
   const state = {
     initialized: false,
     isActive: false,
@@ -27,11 +40,12 @@
     selectedAntId: '',
     selectedTurnId: '',
     isRunningTurn: false,
-    patrolTimer: null,
+    rafId: null,
+    lastFrameTime: 0,
     refreshTimer: null,
     actorPositions: {
-      bf_ant: { left: 28, top: 62, zoneIdx: 0, motion: 'watch' },
-      cm_ant: { left: 68, top: 60, zoneIdx: 1, motion: 'watch' }
+      bf_ant: { left: 28, top: 64, targetLeft: 28, targetTop: 64, zoneIdx: 0, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
+      cm_ant: { left: 68, top: 62, targetLeft: 68, targetTop: 62, zoneIdx: 1, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 }
     }
   };
 
@@ -73,6 +87,7 @@
     if (r <= -20) {
       return {
         key: 'shabby',
+        tierCol: 0,
         name: '누추',
         rangeLabel: '-20% 이하',
         badgeClass: 'bg-stone-100 text-stone-700 border-stone-300',
@@ -82,6 +97,7 @@
     if (r < 0) {
       return {
         key: 'messy',
+        tierCol: 1,
         name: '헝클어짐',
         rangeLabel: '-20% ~ 0%',
         badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -91,6 +107,7 @@
     if (r < 15) {
       return {
         key: 'neat',
+        tierCol: 2,
         name: '깔끔',
         rangeLabel: '0% ~ +15%',
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -99,6 +116,7 @@
     }
     return {
       key: 'glam',
+      tierCol: 3,
       name: '화려',
       rangeLabel: '+15% 이상',
       badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
@@ -106,10 +124,196 @@
     };
   }
 
+  function hashString(str) {
+    const s = String(str || 'ant');
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function resolveSpriteVariant(antId, opts = {}) {
+    if (opts.sheet && Number.isInteger(opts.row)) {
+      return {
+        sheet: opts.sheet === 'female' ? 'female' : 'male',
+        row: Math.max(0, Math.min(SPRITE_ROWS - 1, opts.row))
+      };
+    }
+    if (antId === 'bf_ant') return { sheet: 'male', row: 0 };
+    if (antId === 'cm_ant') return { sheet: 'female', row: 0 };
+
+    const seed = hashString(state.userId || state.nickname || antId || 'self_user');
+    return {
+      sheet: seed % 2 === 0 ? 'male' : 'female',
+      row: Math.floor(seed / 2) % SPRITE_ROWS
+    };
+  }
+
+  function loadSpriteSheet(sheetKey, onReady) {
+    const entry = spriteSheetStore[sheetKey];
+    if (!entry) return;
+    if (entry.status === 'loaded') {
+      if (typeof onReady === 'function') onReady(entry.img);
+      return;
+    }
+    if (entry.status === 'error') return;
+    if (typeof onReady === 'function') entry.callbacks.push(onReady);
+    if (entry.status === 'loading') return;
+
+    entry.status = 'loading';
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      entry.status = 'loaded';
+      entry.img = img;
+      const cbs = entry.callbacks.splice(0, entry.callbacks.length);
+      cbs.forEach(cb => cb(img));
+    };
+    img.onerror = () => {
+      entry.status = 'error';
+      entry.callbacks.length = 0;
+    };
+    img.src = SPRITE_SHEETS[sheetKey];
+  }
+
+  function isNearWhitePixel(r, g, b, a) {
+    if (a < 20) return true;
+    const min = Math.min(r, g, b);
+    const max = Math.max(r, g, b);
+    return min >= 232 && (max - min) <= 22;
+  }
+
   /**
-   * 4단계 수익률 SVG 아바타 생성
+   * 5행 x 4열 스프라이트 시트에서 (row, col) 셀을 크롭하고,
+   * 외곽에서 연결된 흰색 배경을 투명화 + 1px 안티앨리어싱 처리 후 dataURL로 캐싱한다.
    */
-  function renderAntAvatarSvg(profitRate, opts = {}) {
+  function getCroppedSpriteDataUrl(sheetKey, row, col) {
+    const cacheKey = `${sheetKey}:${row}:${col}`;
+    if (spriteCellCache.has(cacheKey)) {
+      return spriteCellCache.get(cacheKey);
+    }
+
+    const entry = spriteSheetStore[sheetKey];
+    if (!entry || entry.status !== 'loaded' || !entry.img) {
+      return '';
+    }
+
+    const img = entry.img;
+    const cellW = img.naturalWidth / SPRITE_COLS;
+    const cellH = img.naturalHeight / SPRITE_ROWS;
+    const sx = Math.round(col * cellW);
+    const sy = Math.round(row * cellH);
+    const sw = Math.max(1, Math.round((col + 1) * cellW) - sx);
+    const sh = Math.max(1, Math.round((row + 1) * cellH) - sy);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return '';
+
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const imageData = ctx.getImageData(0, 0, sw, sh);
+    const data = imageData.data;
+    const total = sw * sh;
+    const bgMask = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+
+    const tryEnqueue = (idx) => {
+      if (bgMask[idx]) return;
+      const p = idx * 4;
+      if (isNearWhitePixel(data[p], data[p + 1], data[p + 2], data[p + 3])) {
+        bgMask[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+
+    for (let x = 0; x < sw; x += 1) {
+      tryEnqueue(x);
+      tryEnqueue((sh - 1) * sw + x);
+    }
+    for (let y = 1; y < sh - 1; y += 1) {
+      tryEnqueue(y * sw);
+      tryEnqueue(y * sw + (sw - 1));
+    }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const x = idx % sw;
+      const y = (idx - x) / sw;
+      if (x > 0) tryEnqueue(idx - 1);
+      if (x < sw - 1) tryEnqueue(idx + 1);
+      if (y > 0) tryEnqueue(idx - sw);
+      if (y < sh - 1) tryEnqueue(idx + sw);
+    }
+
+    for (let i = 0; i < total; i += 1) {
+      if (bgMask[i]) {
+        data[i * 4 + 3] = 0;
+      }
+    }
+
+    // 경계 1px 부드러운 페더링
+    for (let y = 1; y < sh - 1; y += 1) {
+      for (let x = 1; x < sw - 1; x += 1) {
+        const idx = y * sw + x;
+        if (bgMask[idx]) continue;
+        const touchesBg =
+          bgMask[idx - 1] || bgMask[idx + 1] || bgMask[idx - sw] || bgMask[idx + sw];
+        if (!touchesBg) continue;
+        const p = idx * 4;
+        const min = Math.min(data[p], data[p + 1], data[p + 2]);
+        if (min >= 210) {
+          const factor = Math.max(0, Math.min(1, (245 - min) / 35));
+          data[p + 3] = Math.round(data[p + 3] * factor);
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    const dataUrl = canvas.toDataURL('image/png');
+    spriteCellCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  function hydrateSpriteElements(root = document) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const nodes = root.querySelectorAll('img.ant-sprite-img[data-sprite-sheet]');
+    nodes.forEach((imgEl) => {
+      const sheet = imgEl.getAttribute('data-sprite-sheet');
+      const row = Number(imgEl.getAttribute('data-sprite-row') || 0);
+      const col = Number(imgEl.getAttribute('data-sprite-col') || 0);
+      const cached = getCroppedSpriteDataUrl(sheet, row, col);
+      if (cached) {
+        if (imgEl.src !== cached) imgEl.src = cached;
+        imgEl.classList.remove('opacity-0');
+        const fallback = imgEl.nextElementSibling;
+        if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
+          fallback.classList.add('hidden');
+        }
+        return;
+      }
+      loadSpriteSheet(sheet, () => {
+        const url = getCroppedSpriteDataUrl(sheet, row, col);
+        if (!url) return;
+        imgEl.src = url;
+        imgEl.classList.remove('opacity-0');
+        const fallback = imgEl.nextElementSibling;
+        if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
+          fallback.classList.add('hidden');
+        }
+      });
+    });
+  }
+
+  /**
+   * 4단계 수익률 SVG 폴백 아바타 생성
+   */
+  function renderFallbackAntAvatarSvg(profitRate, opts = {}) {
     const tier = getReturnAvatarTier(profitRate);
     const size = Number(opts.size || 68);
     const extraClass = opts.className ? ` ${opts.className}` : '';
@@ -228,6 +432,40 @@
       </svg>`;
   }
 
+  /**
+   * 통합 개미 아바타 렌더러 (남/여 5x4 스프라이트 시트 + 로드 전/실패 시 SVG 폴백)
+   */
+  function renderAntAvatarSvg(profitRate, opts = {}) {
+    const tier = getReturnAvatarTier(profitRate);
+    const size = Number(opts.size || 68);
+    const extraClass = opts.className ? ` ${opts.className}` : '';
+    const variant = resolveSpriteVariant(opts.antId, opts);
+    const cached = getCroppedSpriteDataUrl(variant.sheet, variant.row, tier.tierCol);
+    const fallbackSvg = renderFallbackAntAvatarSvg(profitRate, {
+      ...opts,
+      className: `ant-sprite-fallback${cached ? ' hidden' : ''}${extraClass}`
+    });
+
+    if (!cached) {
+      loadSpriteSheet(variant.sheet, () => hydrateSpriteElements(document));
+    }
+
+    return `
+      <span class="relative inline-flex items-center justify-center" style="width:${size}px;height:${size}px;">
+        <img class="ant-sprite-img${extraClass}${cached ? '' : ' opacity-0'}"
+             src="${cached || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}"
+             data-sprite-sheet="${variant.sheet}"
+             data-sprite-row="${variant.row}"
+             data-sprite-col="${tier.tierCol}"
+             width="${size}"
+             height="${size}"
+             alt=""
+             aria-hidden="true"
+             style="width:${size}px;height:${size}px;" />
+        ${fallbackSvg}
+      </span>`;
+  }
+
   function mapActionMeta(actionType) {
     const raw = String(actionType || '관망').trim();
     if (raw === '매수') {
@@ -249,6 +487,36 @@
     return VILLAGE_ZONES[fallbackIdx % VILLAGE_ZONES.length];
   }
 
+  function pickNextPatrolTarget(ant, idx, current) {
+    const actionMeta = mapActionMeta(ant.latest_bubble?.action_type);
+    const goActionZone = current.zoneIdx % 2 === 0;
+    const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_ZONES.length;
+    const zone = goActionZone
+      ? getZoneForAction(actionMeta.key, idx)
+      : VILLAGE_ZONES[nextZoneIdx];
+
+    const offsetX = idx === 0 ? -5 : 5;
+    const offsetY = idx === 0 ? 4 : -4;
+    return {
+      targetLeft: Math.max(14, Math.min(86, zone.left + offsetX)),
+      targetTop: Math.max(40, Math.min(82, zone.top + offsetY)),
+      zoneIdx: nextZoneIdx,
+      restMotion: actionMeta.motion
+    };
+  }
+
+  function applyActorTransform(actorEl, pos, bobY) {
+    actorEl.style.left = `${pos.left.toFixed(3)}%`;
+    actorEl.style.top = `${pos.top.toFixed(3)}%`;
+    actorEl.setAttribute('data-motion', pos.motion);
+
+    const figure = actorEl.querySelector('.ant-sprite-figure');
+    if (figure) {
+      const flip = pos.facing < 0 ? -1 : 1;
+      figure.style.transform = `translateY(${bobY.toFixed(2)}px) scaleX(${flip})`;
+    }
+  }
+
   function updateActorDomPositions() {
     const stage = document.getElementById('villageMapStage');
     if (!stage) return;
@@ -258,51 +526,100 @@
       if (!actorEl) return;
       const pos = state.actorPositions[ant.ant_id] || {
         left: idx === 0 ? 28 : 68,
-        top: 60,
-        motion: 'watch'
+        top: 62,
+        motion: 'watch',
+        facing: idx === 0 ? 1 : -1
       };
-      actorEl.style.left = `${pos.left}%`;
-      actorEl.style.top = `${pos.top}%`;
-      actorEl.setAttribute('data-motion', pos.motion);
+      applyActorTransform(actorEl, pos, 0);
     });
   }
 
-  function stepPatrolMotion() {
-    if (!state.isActive || state.ants.length === 0) return;
-    state.ants.forEach((ant, idx) => {
-      const current = state.actorPositions[ant.ant_id] || { left: 30 + idx * 35, top: 60, zoneIdx: idx, motion: 'watch' };
-      const actionMeta = mapActionMeta(ant.latest_bubble?.action_type);
+  function stepAnimationFrame(now) {
+    if (!state.isActive) {
+      state.rafId = null;
+      return;
+    }
 
-      // 이동 상태와 행동(관망/매수/매도) 모션을 자연스럽게 교차 수행
-      const shouldWalk = current.motion !== 'walk';
-      if (shouldWalk) {
-        const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_ZONES.length;
-        const zone = VILLAGE_ZONES[nextZoneIdx];
-        const offsetX = idx === 0 ? -5 : 5;
-        const offsetY = idx === 0 ? 4 : -4;
-        state.actorPositions[ant.ant_id] = {
-          left: Math.max(15, Math.min(85, zone.left + offsetX)),
-          top: Math.max(38, Math.min(82, zone.top + offsetY)),
-          zoneIdx: nextZoneIdx,
-          motion: 'walk'
-        };
-      } else {
-        const targetZone = getZoneForAction(actionMeta.key, idx);
-        const offsetX = idx === 0 ? -6 : 6;
-        state.actorPositions[ant.ant_id] = {
-          left: Math.max(15, Math.min(85, targetZone.left + offsetX)),
-          top: Math.max(38, Math.min(82, targetZone.top + 6)),
-          zoneIdx: current.zoneIdx,
-          motion: actionMeta.motion
-        };
-      }
-    });
-    updateActorDomPositions();
+    const stage = document.getElementById('villageMapStage');
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const dt = state.lastFrameTime ? Math.min(0.05, (now - state.lastFrameTime) / 1000) : 0.016;
+    state.lastFrameTime = now;
+
+    if (stage && !document.hidden && state.ants.length > 0) {
+      state.ants.forEach((ant, idx) => {
+        const actorEl = stage.querySelector(`[data-ant-actor="${ant.ant_id}"]`);
+        if (!actorEl) return;
+
+        let pos = state.actorPositions[ant.ant_id];
+        if (!pos) {
+          pos = {
+            left: idx === 0 ? 28 : 68,
+            top: 62,
+            targetLeft: idx === 0 ? 28 : 68,
+            targetTop: 62,
+            zoneIdx: idx,
+            motion: 'watch',
+            facing: idx === 0 ? 1 : -1,
+            walkPhase: 0,
+            pauseUntil: now + 1500
+          };
+          state.actorPositions[ant.ant_id] = pos;
+        }
+
+        if (reducedMotion) {
+          pos.left = pos.targetLeft ?? pos.left;
+          pos.top = pos.targetTop ?? pos.top;
+          pos.motion = mapActionMeta(ant.latest_bubble?.action_type).motion;
+          applyActorTransform(actorEl, pos, 0);
+          return;
+        }
+
+        const targetLeft = pos.targetLeft ?? pos.left;
+        const targetTop = pos.targetTop ?? pos.top;
+        const dx = targetLeft - pos.left;
+        const dy = targetTop - pos.top;
+        const dist = Math.hypot(dx, dy);
+
+        let bobY = 0;
+        if (dist > 0.25) {
+          const speed = 9.5; // % per second
+          const step = Math.min(dist, speed * dt);
+          pos.left += (dx / dist) * step;
+          pos.top += (dy / dist) * step;
+          if (Math.abs(dx) > 0.08) {
+            pos.facing = dx >= 0 ? 1 : -1;
+          }
+          pos.motion = 'walk';
+          pos.walkPhase = (pos.walkPhase || 0) + dt * 11.5;
+          bobY = -Math.abs(Math.sin(pos.walkPhase)) * 2.8;
+          pos.pauseUntil = 0;
+        } else {
+          pos.left = targetLeft;
+          pos.top = targetTop;
+          const actionMeta = mapActionMeta(ant.latest_bubble?.action_type);
+          pos.motion = actionMeta.motion;
+          if (!pos.pauseUntil) {
+            pos.pauseUntil = now + 2400 + idx * 650;
+          } else if (now >= pos.pauseUntil) {
+            const next = pickNextPatrolTarget(ant, idx, pos);
+            pos.targetLeft = next.targetLeft;
+            pos.targetTop = next.targetTop;
+            pos.zoneIdx = next.zoneIdx;
+            pos.pauseUntil = 0;
+          }
+        }
+
+        applyActorTransform(actorEl, pos, bobY);
+      });
+    }
+
+    state.rafId = window.requestAnimationFrame(stepAnimationFrame);
   }
 
   function startTimers() {
     stopTimers();
-    state.patrolTimer = window.setInterval(stepPatrolMotion, 2800);
+    state.lastFrameTime = 0;
+    state.rafId = window.requestAnimationFrame(stepAnimationFrame);
     state.refreshTimer = window.setInterval(() => {
       if (state.isActive && !document.hidden) {
         refreshAll({ silent: true });
@@ -311,9 +628,9 @@
   }
 
   function stopTimers() {
-    if (state.patrolTimer) {
-      clearInterval(state.patrolTimer);
-      state.patrolTimer = null;
+    if (state.rafId) {
+      window.cancelAnimationFrame(state.rafId);
+      state.rafId = null;
     }
     if (state.refreshTimer) {
       clearInterval(state.refreshTimer);
@@ -394,7 +711,9 @@
           </div>
           <div class="ant-sprite-wrap">
             <div class="ant-sprite-shadow"></div>
-            ${renderAntAvatarSvg(ant.profit_rate, { size: 68, antId: ant.ant_id })}
+            <div class="ant-sprite-figure" style="transform:scaleX(${pos.facing < 0 ? -1 : 1});">
+              ${renderAntAvatarSvg(ant.profit_rate, { size: 68, antId: ant.ant_id })}
+            </div>
           </div>
           <div class="ant-nameplate">
             <span>${escapeHtml(ant.nickname)}</span>
@@ -405,12 +724,18 @@
     }).join('');
 
     stage.innerHTML = `
-      <div class="village-cloud village-cloud--1"></div>
-      <div class="village-cloud village-cloud--2"></div>
-      <div class="village-plaza-path"></div>
+      <div class="village-bg-layer" aria-hidden="true">
+        <img class="village-bg-img"
+             src="/images/village/village-bg.gif"
+             alt=""
+             onerror="if(!this.dataset.fb1){this.dataset.fb1='1';this.src='/images/village/village-bg..gif';}else if(!this.dataset.fb2){this.dataset.fb2='1';this.src='/images/village/village-bg.png';}else{this.style.display='none';}" />
+      </div>
+      <div class="village-bg-scrim" aria-hidden="true"></div>
+      <div class="village-bg-watermark-mask" aria-hidden="true"></div>
       ${landmarksHtml}
-      ${actorsHtml || '<div class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 font-medium">개미 데이터를 불러오는 중입니다...</div>'}
+      ${actorsHtml || '<div class="relative z-10 flex h-full min-h-[360px] items-center justify-center text-xs text-slate-600 font-medium">개미 데이터를 불러오는 중입니다...</div>'}
     `;
+    hydrateSpriteElements(stage);
   }
 
   function renderParticipantCards() {
@@ -533,6 +858,7 @@
     `;
 
     grid.innerHTML = npcCardsHtml + myCardHtml;
+    hydrateSpriteElements(grid);
   }
 
   function renderHeaderMeta() {
@@ -559,11 +885,18 @@
       if (!state.actorPositions[ant.ant_id]) {
         const meta = mapActionMeta(ant.latest_bubble?.action_type);
         const zone = getZoneForAction(meta.key, idx);
+        const left = Math.max(16, Math.min(84, zone.left + (idx === 0 ? -5 : 5)));
+        const top = Math.max(40, Math.min(80, zone.top + 4));
         state.actorPositions[ant.ant_id] = {
-          left: Math.max(16, Math.min(84, zone.left + (idx === 0 ? -5 : 5))),
-          top: Math.max(40, Math.min(80, zone.top + 4)),
+          left,
+          top,
+          targetLeft: left,
+          targetTop: top,
           zoneIdx: idx,
-          motion: meta.motion
+          motion: meta.motion,
+          facing: idx === 0 ? 1 : -1,
+          walkPhase: 0,
+          pauseUntil: 0
         };
       }
     });
@@ -1053,11 +1386,18 @@
       }
 
       (data.results || []).forEach((r, idx) => {
+        const left = r.ant_id === 'bf_ant' ? 28 : 68;
+        const top = idx === 0 ? 62 : 60;
         state.actorPositions[r.ant_id] = {
-          left: r.ant_id === 'bf_ant' ? 28 : 68,
-          top: idx === 0 ? 62 : 60,
+          left,
+          top,
+          targetLeft: left,
+          targetTop: top,
           zoneIdx: idx,
-          motion: 'watch'
+          motion: 'watch',
+          facing: r.ant_id === 'bf_ant' ? 1 : -1,
+          walkPhase: 0,
+          pauseUntil: 0
         };
       });
 
@@ -1101,11 +1441,19 @@
       (data.results || []).forEach((r, idx) => {
         const meta = mapActionMeta(r.action_type);
         const zone = getZoneForAction(meta.key, idx);
+        const prev = state.actorPositions[r.ant_id] || {
+          left: r.ant_id === 'bf_ant' ? 28 : 68,
+          top: 62,
+          facing: r.ant_id === 'bf_ant' ? 1 : -1,
+          walkPhase: 0
+        };
         state.actorPositions[r.ant_id] = {
-          left: Math.max(16, Math.min(84, zone.left + (r.ant_id === 'bf_ant' ? -6 : 6))),
-          top: Math.max(40, Math.min(80, zone.top + 6)),
+          ...prev,
+          targetLeft: Math.max(16, Math.min(84, zone.left + (r.ant_id === 'bf_ant' ? -6 : 6))),
+          targetTop: Math.max(40, Math.min(80, zone.top + 6)),
           zoneIdx: idx,
-          motion: meta.motion
+          motion: 'walk',
+          pauseUntil: 0
         };
       });
 

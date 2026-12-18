@@ -1,5 +1,5 @@
 /* port/css/village-ants.css */
-/* 개미 빌리지 맵, NPC 모션, 말풍선, 4단계 타임테이블 모달, 4단계 SVG 아바타 스타일 */
+/* 개미 빌리지 맵, 배경 레이어, NPC 보폭/반전 모션, 말풍선, 4단계 타임테이블 모달, 5x4 스프라이트 아바타 스타일 */
 
 .village-map-stage {
   position: relative;
@@ -8,68 +8,65 @@
   border-radius: 1rem;
   overflow: hidden;
   border: 1px solid #cbd5e1;
-  background:
-    radial-gradient(circle at 18% 18%, rgba(254, 249, 195, 0.9) 0%, rgba(254, 249, 195, 0) 26%),
-    linear-gradient(180deg, #dbeafe 0%, #eff6ff 36%, #dcfce7 36.5%, #bbf7d0 100%);
-  box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.06);
+  background: linear-gradient(180deg, #dbeafe 0%, #eff6ff 36%, #dcfce7 36.5%, #bbf7d0 100%);
+  box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.08);
   user-select: none;
 }
 
 @media (min-width: 768px) {
   .village-map-stage {
-    min-height: 410px;
+    min-height: 430px;
+    aspect-ratio: 16 / 9;
+    max-height: 540px;
   }
 }
 
-/* 마을 배경 구름 및 언덕 */
-.village-cloud {
+/* 마을 일러스트 배경 레이어 (우측 하단 워터마크 크롭 + 오버레이 마스킹) */
+.village-bg-layer {
   position: absolute;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 4px 12px rgba(148, 163, 184, 0.15);
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
+  z-index: 0;
 }
 
-.village-cloud--1 {
-  top: 18px;
-  left: 10%;
-  width: 78px;
-  height: 24px;
-  animation: villageCloudDrift 26s linear infinite;
+.village-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  transform: scale(1.09);
+  transform-origin: 0 0;
+  display: block;
 }
 
-.village-cloud--2 {
-  top: 38px;
-  left: 56%;
-  width: 96px;
-  height: 28px;
-  animation: villageCloudDrift 34s linear infinite reverse;
-}
-
-@keyframes villageCloudDrift {
-  0% { transform: translateX(0); }
-  50% { transform: translateX(28px); }
-  100% { transform: translateX(0); }
-}
-
-/* 마을 도로 및 광장 */
-.village-plaza-path {
+.village-bg-scrim {
   position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 56%;
-  height: 16%;
-  border-radius: 9999px;
-  background: repeating-linear-gradient(
-    90deg,
-    #f1f5f9 0px,
-    #f1f5f9 22px,
-    #e2e8f0 22px,
-    #e2e8f0 26px
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.06) 0%,
+    rgba(15, 23, 42, 0.02) 50%,
+    rgba(15, 23, 42, 0.14) 100%
   );
-  border: 2px dashed #cbd5e1;
-  opacity: 0.9;
   pointer-events: none;
+  z-index: 1;
+}
+
+.village-bg-watermark-mask {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 150px;
+  height: 54px;
+  background: radial-gradient(
+    ellipse at 100% 100%,
+    rgba(15, 23, 42, 0.36) 0%,
+    rgba(15, 23, 42, 0.12) 48%,
+    rgba(15, 23, 42, 0) 78%
+  );
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* 마을 랜드마크 건물/구역 */
@@ -86,7 +83,7 @@
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
   backdrop-filter: blur(4px);
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
 }
 
 .village-landmark-icon {
@@ -101,11 +98,10 @@
   white-space: nowrap;
 }
 
-/* NPC 액터 (상시 이동 및 상태별 모션) */
+/* NPC 액터 (requestAnimationFrame 기반 상시 이동 및 상태별 모션) */
 .village-ant-actor {
   position: absolute;
   transform: translate(-50%, -50%);
-  transition: left 1.6s cubic-bezier(0.4, 0, 0.2, 1), top 1.6s cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -114,6 +110,7 @@
   background: transparent;
   border: 0;
   padding: 0;
+  will-change: left, top;
 }
 
 .village-ant-actor:focus-visible {
@@ -229,19 +226,33 @@
   transition: transform 0.3s ease;
 }
 
-.village-ant-actor[data-motion="walk"] .ant-sprite-svg {
-  animation: antWalkBob 0.7s ease-in-out infinite;
+.ant-sprite-figure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center bottom;
+  will-change: transform;
 }
 
-.village-ant-actor[data-motion="watch"] .ant-sprite-svg {
+.ant-sprite-img {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.village-ant-actor[data-motion="watch"] .ant-sprite-svg,
+.village-ant-actor[data-motion="watch"] .ant-sprite-img {
   animation: antWatchScan 2.2s ease-in-out infinite;
 }
 
-.village-ant-actor[data-motion="buy"] .ant-sprite-svg {
+.village-ant-actor[data-motion="buy"] .ant-sprite-svg,
+.village-ant-actor[data-motion="buy"] .ant-sprite-img {
   animation: antBuyPulse 0.9s ease-in-out infinite;
 }
 
-.village-ant-actor[data-motion="sell"] .ant-sprite-svg {
+.village-ant-actor[data-motion="sell"] .ant-sprite-svg,
+.village-ant-actor[data-motion="sell"] .ant-sprite-img {
   animation: antSellPulse 0.9s ease-in-out infinite;
 }
 
@@ -369,16 +380,11 @@ dialog.village-timetable-dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .village-cloud--1,
-  .village-cloud--2,
   .village-ant-actor[data-motion] .ant-sprite-svg,
+  .village-ant-actor[data-motion] .ant-sprite-img,
   .village-ant-actor[data-motion]::before,
   .ant-sprite-wrap::before,
   .ant-avatar-glam-sparkle {
     animation: none !important;
-  }
-
-  .village-ant-actor {
-    transition: none !important;
   }
 }

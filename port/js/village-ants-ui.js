@@ -12,6 +12,11 @@
     { key: 'plaza', label: '중앙 광장', left: 49, top: 60 }
   ];
 
+  const VILLAGE_BG_CANDIDATES = [
+    '/images/village/village-bg.gif',
+    '/images/village/village-bg.png'
+  ];
+
   const SPRITE_SHEETS = {
     male: '/images/village/ants-male-tiers.png',
     female: '/images/village/ants-female-tiers.png'
@@ -19,9 +24,15 @@
   const SPRITE_ROWS = 5;
   const SPRITE_COLS = 4;
 
+  const villageBgStore = {
+    status: 'idle',
+    url: '',
+    callbacks: []
+  };
+
   const spriteSheetStore = {
-    male: { status: 'idle', img: null, callbacks: [] },
-    female: { status: 'idle', img: null, callbacks: [] }
+    male: { status: 'idle', img: null, callbacks: [], errorCallbacks: [] },
+    female: { status: 'idle', img: null, callbacks: [], errorCallbacks: [] }
   };
   const spriteCellCache = new Map();
 
@@ -151,31 +162,191 @@
     };
   }
 
-  function loadSpriteSheet(sheetKey, onReady) {
+  /**
+   * URL 목록에서 HTTP 200 + image/* MIME 타입인 정적 이미지만 검증 후 ObjectURL로 반환한다.
+   * SPA HTML 폴백(200 text/html)이나 404/오류 응답은 즉시 차단한다.
+   */
+  async function fetchVerifiedImageUrl(candidates) {
+    const urls = Array.isArray(candidates) ? candidates : [candidates];
+    for (const url of urls) {
+      if (!url) continue;
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        if (res.status !== 200) continue;
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.startsWith('image/')) continue;
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) continue;
+        if (blob.type && !blob.type.toLowerCase().startsWith('image/')) continue;
+        return URL.createObjectURL(blob);
+      } catch (_) {
+        // 다음 후보 URL 시도
+      }
+    }
+    return '';
+  }
+
+  function renderVillageBgFallbackSvg() {
+    return `
+      <svg class="village-bg-fallback-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="vbgSky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#bae6fd"/>
+            <stop offset="65%" stop-color="#e0f2fe"/>
+            <stop offset="100%" stop-color="#f0fdf4"/>
+          </linearGradient>
+          <linearGradient id="vbgLawn" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#bbf7d0"/>
+            <stop offset="100%" stop-color="#86efac"/>
+          </linearGradient>
+        </defs>
+        <rect width="1280" height="720" fill="url(#vbgSky)"/>
+        <g fill="#ffffff" opacity="0.82">
+          <ellipse cx="220" cy="110" rx="74" ry="26"/>
+          <ellipse cx="265" cy="105" rx="48" ry="22"/>
+          <ellipse cx="960" cy="95" rx="84" ry="28"/>
+          <ellipse cx="1015" cy="92" rx="52" ry="22"/>
+        </g>
+        <path d="M0 280 Q320 210 640 265 T1280 250 L1280 720 L0 720 Z" fill="#a7f3d0" opacity="0.65"/>
+        <path d="M0 320 Q360 275 720 315 T1280 300 L1280 720 L0 720 Z" fill="url(#vbgLawn)"/>
+        <!-- 중앙 광장 & 산책로 -->
+        <ellipse cx="640" cy="470" rx="340" ry="125" fill="#fef3c7" stroke="#fde68a" stroke-width="4" opacity="0.88"/>
+        <ellipse cx="640" cy="470" rx="220" ry="76" fill="#fde68a" opacity="0.45"/>
+        <!-- 중앙 분수대 -->
+        <ellipse cx="640" cy="462" rx="68" ry="26" fill="#93c5fd" stroke="#cbd5e1" stroke-width="5"/>
+        <rect x="630" y="418" width="20" height="36" rx="6" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+        <ellipse cx="640" cy="418" rx="30" ry="10" fill="#bae6fd" stroke="#94a3b8" stroke-width="2"/>
+        <!-- 좌우 나무 실루엣 -->
+        <g fill="#22c55e" opacity="0.85">
+          <circle cx="130" cy="330" r="46"/><circle cx="170" cy="348" r="36"/>
+          <circle cx="1145" cy="325" r="48"/><circle cx="1105" cy="346" r="35"/>
+          <circle cx="150" cy="560" r="42"/><circle cx="1130" cy="565" r="44"/>
+        </g>
+      </svg>`;
+  }
+
+  function loadVillageBackground(onDone) {
+    if (villageBgStore.status === 'loaded' || villageBgStore.status === 'error') {
+      if (typeof onDone === 'function') onDone(villageBgStore.url);
+      return;
+    }
+    if (typeof onDone === 'function') villageBgStore.callbacks.push(onDone);
+    if (villageBgStore.status === 'loading') return;
+
+    villageBgStore.status = 'loading';
+    const flush = (url) => {
+      const cbs = villageBgStore.callbacks.splice(0, villageBgStore.callbacks.length);
+      cbs.forEach(cb => cb(url));
+    };
+
+    fetchVerifiedImageUrl(VILLAGE_BG_CANDIDATES).then((objectUrl) => {
+      if (!objectUrl) {
+        villageBgStore.status = 'error';
+        villageBgStore.url = '';
+        flush('');
+        return;
+      }
+      const probe = new Image();
+      probe.decoding = 'async';
+      probe.onload = () => {
+        if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+          villageBgStore.status = 'loaded';
+          villageBgStore.url = objectUrl;
+          flush(objectUrl);
+        } else {
+          URL.revokeObjectURL(objectUrl);
+          villageBgStore.status = 'error';
+          villageBgStore.url = '';
+          flush('');
+        }
+      };
+      probe.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        villageBgStore.status = 'error';
+        villageBgStore.url = '';
+        flush('');
+      };
+      probe.src = objectUrl;
+    });
+  }
+
+  function hydrateVillageBackground(stage) {
+    if (!stage) return;
+    const imgEl = stage.querySelector('.village-bg-img');
+    const fallbackEl = stage.querySelector('.village-bg-fallback');
+    if (!imgEl || !fallbackEl) return;
+
+    const applyBgResult = (url) => {
+      if (url) {
+        if (imgEl.getAttribute('src') !== url) imgEl.src = url;
+        imgEl.classList.remove('hidden');
+        fallbackEl.classList.add('hidden');
+      } else {
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+        fallbackEl.classList.remove('hidden');
+      }
+    };
+
+    if (villageBgStore.status === 'loaded' && villageBgStore.url) {
+      applyBgResult(villageBgStore.url);
+      return;
+    }
+    if (villageBgStore.status === 'error') {
+      applyBgResult('');
+      return;
+    }
+    loadVillageBackground((url) => applyBgResult(url));
+  }
+
+  function loadSpriteSheet(sheetKey, onReady, onError) {
     const entry = spriteSheetStore[sheetKey];
     if (!entry) return;
     if (entry.status === 'loaded') {
       if (typeof onReady === 'function') onReady(entry.img);
       return;
     }
-    if (entry.status === 'error') return;
+    if (entry.status === 'error') {
+      if (typeof onError === 'function') onError();
+      return;
+    }
     if (typeof onReady === 'function') entry.callbacks.push(onReady);
+    if (typeof onError === 'function') entry.errorCallbacks.push(onError);
     if (entry.status === 'loading') return;
 
     entry.status = 'loading';
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      entry.status = 'loaded';
-      entry.img = img;
-      const cbs = entry.callbacks.splice(0, entry.callbacks.length);
-      cbs.forEach(cb => cb(img));
-    };
-    img.onerror = () => {
+    const failSheet = () => {
       entry.status = 'error';
       entry.callbacks.length = 0;
+      const errCbs = entry.errorCallbacks.splice(0, entry.errorCallbacks.length);
+      errCbs.forEach(cb => cb());
     };
-    img.src = SPRITE_SHEETS[sheetKey];
+
+    fetchVerifiedImageUrl([SPRITE_SHEETS[sheetKey]]).then((objectUrl) => {
+      if (!objectUrl) {
+        failSheet();
+        return;
+      }
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+          failSheet();
+          return;
+        }
+        entry.status = 'loaded';
+        entry.img = img;
+        entry.errorCallbacks.length = 0;
+        const cbs = entry.callbacks.splice(0, entry.callbacks.length);
+        cbs.forEach(cb => cb(img));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        failSheet();
+      };
+      img.src = objectUrl;
+    });
   }
 
   function isNearWhitePixel(r, g, b, a) {
@@ -287,26 +458,48 @@
       const sheet = imgEl.getAttribute('data-sprite-sheet');
       const row = Number(imgEl.getAttribute('data-sprite-row') || 0);
       const col = Number(imgEl.getAttribute('data-sprite-col') || 0);
+      const showFallback = () => {
+        imgEl.classList.add('hidden', 'opacity-0');
+        const fallback = imgEl.nextElementSibling;
+        if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
+          fallback.classList.remove('hidden');
+        }
+      };
+
       const cached = getCroppedSpriteDataUrl(sheet, row, col);
       if (cached) {
         if (imgEl.src !== cached) imgEl.src = cached;
-        imgEl.classList.remove('opacity-0');
+        imgEl.classList.remove('hidden', 'opacity-0');
         const fallback = imgEl.nextElementSibling;
         if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
           fallback.classList.add('hidden');
         }
         return;
       }
-      loadSpriteSheet(sheet, () => {
-        const url = getCroppedSpriteDataUrl(sheet, row, col);
-        if (!url) return;
-        imgEl.src = url;
-        imgEl.classList.remove('opacity-0');
-        const fallback = imgEl.nextElementSibling;
-        if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
-          fallback.classList.add('hidden');
-        }
-      });
+
+      const entry = spriteSheetStore[sheet];
+      if (entry && entry.status === 'error') {
+        showFallback();
+        return;
+      }
+
+      loadSpriteSheet(
+        sheet,
+        () => {
+          const url = getCroppedSpriteDataUrl(sheet, row, col);
+          if (!url) {
+            showFallback();
+            return;
+          }
+          imgEl.src = url;
+          imgEl.classList.remove('hidden', 'opacity-0');
+          const fallback = imgEl.nextElementSibling;
+          if (fallback && fallback.classList.contains('ant-sprite-fallback')) {
+            fallback.classList.add('hidden');
+          }
+        },
+        showFallback
+      );
     });
   }
 
@@ -452,7 +645,7 @@
 
     return `
       <span class="relative inline-flex items-center justify-center" style="width:${size}px;height:${size}px;">
-        <img class="ant-sprite-img${extraClass}${cached ? '' : ' opacity-0'}"
+        <img class="ant-sprite-img${extraClass}${cached ? '' : ' hidden opacity-0'}"
              src="${cached || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}"
              data-sprite-sheet="${variant.sheet}"
              data-sprite-row="${variant.row}"
@@ -723,18 +916,22 @@
       `;
     }).join('');
 
+    const bgLoaded = villageBgStore.status === 'loaded' && Boolean(villageBgStore.url);
     stage.innerHTML = `
       <div class="village-bg-layer" aria-hidden="true">
-        <img class="village-bg-img"
-             src="/images/village/village-bg.gif"
-             alt=""
-             onerror="if(!this.dataset.fb1){this.dataset.fb1='1';this.src='/images/village/village-bg..gif';}else if(!this.dataset.fb2){this.dataset.fb2='1';this.src='/images/village/village-bg.png';}else{this.style.display='none';}" />
+        <img class="village-bg-img${bgLoaded ? '' : ' hidden'}"
+             src="${bgLoaded ? escapeHtml(villageBgStore.url) : ''}"
+             alt="" />
+        <div class="village-bg-fallback${bgLoaded ? ' hidden' : ''}">
+          ${renderVillageBgFallbackSvg()}
+        </div>
       </div>
       <div class="village-bg-scrim" aria-hidden="true"></div>
       <div class="village-bg-watermark-mask" aria-hidden="true"></div>
       ${landmarksHtml}
       ${actorsHtml || '<div class="relative z-10 flex h-full min-h-[360px] items-center justify-center text-xs text-slate-600 font-medium">개미 데이터를 불러오는 중입니다...</div>'}
     `;
+    hydrateVillageBackground(stage);
     hydrateSpriteElements(stage);
   }
 

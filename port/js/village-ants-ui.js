@@ -75,6 +75,8 @@
     ants: [],
     myPortfolio: null,
     myPortfolioError: '',
+    onlineUsers: [],
+    onlineCount: 0,
     kstNow: '',
     fxRate: 0,
     selectedAntId: '',
@@ -482,7 +484,10 @@
     if (antId === 'bf_ant') return 'male';
     if (antId === 'cm_ant') return 'female';
 
-    const seed = hashString(state.userId || state.nickname || antId || 'self_user');
+    const seedKey = antId === 'self_user'
+      ? (state.userId || state.nickname || 'self_user')
+      : String(antId || 'member');
+    const seed = hashString(seedKey);
     return seed % 2 === 0 ? 'male' : 'female';
   }
 
@@ -512,7 +517,10 @@
       return { sheet: gender, row: 0 };
     }
 
-    const seed = hashString(state.userId || state.nickname || antId || 'self_user');
+    const seedKey = antId === 'self_user'
+      ? (state.userId || state.nickname || 'self_user')
+      : String(opts.displayName || antId || 'member');
+    const seed = hashString(seedKey);
     return {
       sheet: gender,
       row: Math.floor(seed / 2) % SPRITE_ROWS
@@ -1074,28 +1082,53 @@
     return `${nick} (나)`;
   }
 
+  function getOnlineUserList() {
+    const rawList = Array.isArray(state.onlineUsers) ? state.onlineUsers : [];
+    const normalized = rawList
+      .filter(u => u && typeof u === 'object')
+      .map((u, idx) => ({
+        actor_key: String(u.actor_key || (u.is_self ? 'self_user' : `member_${idx}`)),
+        is_self: Boolean(u.is_self || u.actor_key === 'self_user'),
+        nickname: String(u.nickname || '개미'),
+        profit_rate: Number(u.profit_rate || 0)
+      }));
+
+    if (!normalized.some(u => u.is_self)) {
+      normalized.unshift({
+        actor_key: 'self_user',
+        is_self: true,
+        nickname: getSelfDisplayName(),
+        profit_rate: 0
+      });
+    }
+    return normalized;
+  }
+
   function getMapActors() {
     const actors = state.ants.map(ant => ({
       ...ant,
-      isSelf: false
+      isSelf: false,
+      isUser: false
     }));
 
     const mySummary = state.myPortfolio?.summary || null;
-    const myProfitRate = Number(mySummary?.netProfitRate ?? mySummary?.stockProfitRate ?? 0);
-    const myActionType = myProfitRate > 0 ? '수익' : myProfitRate < 0 ? '주의' : '관망';
-    const myHeadline = mySummary
-      ? `내 포트폴리오 ${formatRate(myProfitRate)} · 클릭해 요약 보기`
-      : '마을 산책 중 · 클릭해 내 포트폴리오 보기';
+    const hasMySummary = Boolean(mySummary);
+    const mySummaryProfitRate = Number(mySummary?.netProfitRate ?? mySummary?.stockProfitRate ?? 0);
 
-    actors.push({
-      ant_id: 'self_user',
-      isSelf: true,
-      nickname: getSelfDisplayName(),
-      profit_rate: myProfitRate,
-      latest_bubble: {
-        action_type: myActionType,
-        headline: myHeadline
-      }
+    getOnlineUserList().forEach((u) => {
+      const profitRate = u.is_self && hasMySummary ? mySummaryProfitRate : Number(u.profit_rate || 0);
+      const actionType = profitRate > 0 ? '매수' : profitRate < 0 ? '매도' : '관망';
+      actors.push({
+        ant_id: u.actor_key,
+        isSelf: u.is_self,
+        isUser: true,
+        nickname: u.is_self ? getSelfDisplayName() : u.nickname,
+        profit_rate: profitRate,
+        latest_bubble: {
+          action_type: actionType,
+          headline: ''
+        }
+      });
     });
 
     return actors;
@@ -1103,7 +1136,7 @@
 
   function pickNextPatrolTarget(actor, idx, current) {
     const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
-    const goActionZone = current.zoneIdx % 2 === 0 && !actor.isSelf;
+    const goActionZone = current.zoneIdx % 2 === 0 && !actor.isUser;
     const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_PATROL_NODES.length;
     const zone = goActionZone
       ? getZoneForAction(actionMeta.key, idx)
@@ -1168,10 +1201,10 @@
 
         let pos = state.actorPositions[actor.ant_id];
         if (!pos) {
-          const fallbackPt = snapToNearestWalkable(
-            actor.isSelf ? 50 : idx === 0 ? 13 : 87,
-            actor.isSelf ? 85 : 49
-          );
+          const spawnNode = actor.isUser && !actor.isSelf
+            ? VILLAGE_PATROL_NODES[(idx * 3 + 2) % VILLAGE_PATROL_NODES.length]
+            : { left: actor.isSelf ? 50 : idx === 0 ? 13 : 87, top: actor.isSelf ? 85 : 49 };
+          const fallbackPt = snapToNearestWalkable(spawnNode.left, spawnNode.top);
           pos = {
             left: fallbackPt.left,
             top: fallbackPt.top,
@@ -1615,16 +1648,43 @@
         facing: idx === 1 ? -1 : 1
       };
       const tier = getReturnAvatarTier(actor.profit_rate);
-      const clickHandler = actor.isSelf
-        ? 'window.VillageAntsUI.openMyPortfolioModal()'
-        : `window.VillageAntsUI.openTimetable('${escapeHtml(actor.ant_id)}')`;
-      const ariaLabel = actor.isSelf
-        ? `${escapeHtml(actor.nickname)} 내 포트폴리오 요약 보기`
-        : `${escapeHtml(actor.nickname)} 4단계 타임테이블 보기`;
+
+      if (actor.isUser) {
+        const userRate = Number(actor.profit_rate || 0);
+        const userRateCls = userRate > 0 ? 'text-emerald-600' : userRate < 0 ? 'text-rose-600' : 'text-slate-600';
+        const ariaLabel = `${escapeHtml(actor.nickname)} 수익률 ${escapeHtml(formatRate(userRate))}`;
+        return `
+          <div class="village-ant-actor village-ant-actor--user${actor.isSelf ? ' village-ant-actor--self' : ''}"
+               data-ant-actor="${escapeHtml(actor.ant_id)}"
+               data-motion="${escapeHtml(pos.motion)}"
+               style="left:${pos.left}%;top:${pos.top}%;"
+               aria-label="${ariaLabel}">
+            <div class="ant-speech-bubble ant-speech-bubble--user" data-action="${escapeHtml(actionMeta.key)}">
+              <div class="flex items-center justify-center gap-1.5 text-[11px] font-bold tabular-nums whitespace-nowrap">
+                <span class="text-slate-500">수익률</span>
+                <span class="${userRateCls}">${escapeHtml(formatRate(userRate))}</span>
+              </div>
+            </div>
+            <div class="ant-sprite-wrap">
+              <div class="ant-sprite-shadow"></div>
+              <div class="ant-sprite-figure" style="transform:scaleX(${pos.facing < 0 ? -1 : 1});">
+                ${renderAntAvatarSvg(actor.profit_rate, { size: 68, antId: actor.ant_id, displayName: actor.nickname })}
+              </div>
+            </div>
+            <div class="ant-nameplate${actor.isSelf ? ' ant-nameplate--self' : ''}">
+              <span>${escapeHtml(actor.nickname)}</span>
+              <span class="text-[10px] text-amber-300">${escapeHtml(tier.name)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      const clickHandler = `window.VillageAntsUI.openTimetable('${escapeHtml(actor.ant_id)}')`;
+      const ariaLabel = `${escapeHtml(actor.nickname)} 4단계 타임테이블 보기`;
 
       return `
         <button type="button"
-                class="village-ant-actor${actor.isSelf ? ' village-ant-actor--self' : ''}"
+                class="village-ant-actor"
                 data-ant-actor="${escapeHtml(actor.ant_id)}"
                 data-motion="${escapeHtml(pos.motion)}"
                 style="left:${pos.left}%;top:${pos.top}%;"
@@ -1643,7 +1703,7 @@
               ${renderAntAvatarSvg(actor.profit_rate, { size: 68, antId: actor.ant_id })}
             </div>
           </div>
-          <div class="ant-nameplate${actor.isSelf ? ' ant-nameplate--self' : ''}">
+          <div class="ant-nameplate">
             <span>${escapeHtml(actor.nickname)}</span>
             <span class="text-[10px] text-amber-300">${escapeHtml(tier.name)}</span>
           </div>
@@ -1704,7 +1764,7 @@
                   <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)} 아바타</span>
                   <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(ant.tier || '개미')}</span>
                 </div>
-                ${renderGenderToggleHtml(ant.ant_id)}
+                ${state.isAdmin ? renderGenderToggleHtml(ant.ant_id) : ''}
               </div>
               <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(ant.strategy_name || '')}</p>
               <div class="mt-2 flex items-baseline gap-2 flex-wrap">
@@ -1808,10 +1868,17 @@
 
   function renderHeaderMeta() {
     const metaEl = document.getElementById('villageMetaBadge');
-    if (!metaEl) return;
-    const fxText = state.fxRate > 0 ? `USD/KRW ${Math.round(state.fxRate).toLocaleString('ko-KR')}원` : '환율 확인 중';
-    const timeText = state.kstNow ? `KST ${state.kstNow}` : 'KST 대기';
-    metaEl.textContent = `${timeText} · ${fxText}`;
+    if (metaEl) {
+      const fxText = state.fxRate > 0 ? `USD/KRW ${Math.round(state.fxRate).toLocaleString('ko-KR')}원` : '환율 확인 중';
+      const timeText = state.kstNow ? `KST ${state.kstNow}` : 'KST 대기';
+      metaEl.textContent = `${timeText} · ${fxText}`;
+    }
+
+    const onlineEl = document.getElementById('villageOnlineBadge');
+    if (onlineEl) {
+      const count = Math.max(1, Number(state.onlineCount || getOnlineUserList().length || 1));
+      onlineEl.textContent = `접속중 ${count}명`;
+    }
   }
 
   async function fetchVillageAnts() {
@@ -1822,8 +1889,41 @@
     }
 
     state.ants = Array.isArray(data.ants) ? data.ants : [];
+    state.onlineUsers = Array.isArray(data.online_users) ? data.online_users : [];
+    state.onlineCount = Number(data.online_count || state.onlineUsers.length || 0);
     state.kstNow = data.kst_now || '';
     state.fxRate = Number(data.fx_rate || 0);
+
+    // 접속 중인 사용자 캐릭터 설정 및 초기 위치 동기화
+    state.onlineUsers.forEach((u, idx) => {
+      const actorKey = String(u.actor_key || (u.is_self ? 'self_user' : `member_${idx}`));
+      const storageKey = getGenderStorageKey(actorKey);
+      if (u.gender === 'male' || u.gender === 'female') {
+        state.genderPrefs[storageKey] = u.gender;
+      }
+      if (Number.isInteger(u.sprite_row) || u.custom_image) {
+        state.avatarPrefs[storageKey] = {
+          spriteRow: Number.isInteger(u.sprite_row) ? u.sprite_row : null,
+          customImage: u.custom_image || null
+        };
+      }
+      if (!state.actorPositions[actorKey]) {
+        const spawnNode = VILLAGE_PATROL_NODES[(idx * 3 + 7) % VILLAGE_PATROL_NODES.length];
+        const snapped = snapToNearestWalkable(spawnNode.left, spawnNode.top);
+        state.actorPositions[actorKey] = {
+          left: snapped.left,
+          top: snapped.top,
+          targetLeft: snapped.left,
+          targetTop: snapped.top,
+          pathQueue: [],
+          zoneIdx: (idx * 3 + 7) % VILLAGE_PATROL_NODES.length,
+          motion: 'watch',
+          facing: idx % 2 === 0 ? 1 : -1,
+          walkPhase: 0,
+          pauseUntil: 0
+        };
+      }
+    });
 
     // 서버 성별 및 캐릭터 이미지 설정 동기화 (서버 값이 있으면 우선 반영, 없으면 로컬 폴백 유지)
     state.ants.forEach((ant) => {
@@ -1996,7 +2096,7 @@
               </p>
             </div>
           </div>
-          ${renderGenderToggleHtml(ant.ant_id)}
+          ${state.isAdmin ? renderGenderToggleHtml(ant.ant_id) : ''}
         </div>
       `;
     }

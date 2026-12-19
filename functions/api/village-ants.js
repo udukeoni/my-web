@@ -168,6 +168,13 @@ export async function ensureVillageAntTables(db) {
                 updated_by TEXT,
                 updated_at TEXT NOT NULL
             )
+        `),
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS legend_ant_presence (
+                user_id TEXT PRIMARY KEY,
+                nickname TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL
+            )
         `)
     ]);
 
@@ -834,6 +841,82 @@ export async function onRequestGet(context) {
         const auth = verifySession(context.request);
         const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
 
+        if (sessionUserId) {
+            const sessionUser = await db.prepare(
+                'SELECT user_id, nickname, role, status FROM users WHERE user_id = ?'
+            ).bind(sessionUserId).first();
+            if (
+                sessionUser &&
+                sessionUser.status !== 'BLOCKED' &&
+                String(sessionUser.role || '').toUpperCase() !== 'NPC'
+            ) {
+                const displayNick = String(sessionUser.nickname || '').trim() || '개미';
+                await db.prepare(`
+                    INSERT INTO legend_ant_presence (user_id, nickname, last_seen_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        nickname = excluded.nickname,
+                        last_seen_at = excluded.last_seen_at
+                `).bind(sessionUserId, displayNick, dateTimeStr).run();
+            }
+        }
+
+        const kstCutoff = new Date(Date.now() + 9 * 3600 * 1000 - 5 * 60 * 1000)
+            .toISOString()
+            .replace('T', ' ')
+            .slice(0, 19);
+
+        const onlineRes = await db.prepare(`
+            SELECT p.user_id, u.user_no,
+                   COALESCE(NULLIF(TRIM(u.nickname), ''), p.nickname, '개미') AS nickname,
+                   p.last_seen_at,
+                   pref.gender, pref.sprite_row, pref.custom_image
+            FROM legend_ant_presence p
+            JOIN users u ON u.user_id = p.user_id
+            LEFT JOIN legend_ant_preferences pref ON pref.target_id = p.user_id
+            WHERE p.last_seen_at >= ?
+              AND COALESCE(u.status, 'ACTIVE') != 'BLOCKED'
+              AND UPPER(COALESCE(u.role, 'USER')) != 'NPC'
+            ORDER BY CASE WHEN p.user_id = ? THEN 0 ELSE 1 END, p.last_seen_at DESC
+            LIMIT 30
+        `).bind(kstCutoff, sessionUserId).all();
+
+        const onlineRows = onlineRes.results || [];
+        const allAccountIds = onlineRows.map(r => `${r.user_id}_ALL`);
+        const profitRateByAccountId = {};
+        if (allAccountIds.length > 0) {
+            const snapPlaceholders = allAccountIds.map(() => '?').join(',');
+            const snapRes = await db.prepare(`
+                SELECT account_id, invested, net_worth
+                FROM daily_snapshots
+                WHERE account_id IN (${snapPlaceholders})
+                ORDER BY snapshot_date DESC, snapshot_id DESC
+            `).bind(...allAccountIds).all();
+            for (const s of (snapRes.results || [])) {
+                if (profitRateByAccountId[s.account_id] !== undefined) continue;
+                const inv = Number(s.invested || 0);
+                const nw = Number(s.net_worth || 0);
+                profitRateByAccountId[s.account_id] = inv > 0
+                    ? Number((((nw - inv) / inv) * 100).toFixed(2))
+                    : 0;
+            }
+        }
+
+        const onlineUsers = onlineRows.map((r, idx) => {
+            const isSelf = Boolean(sessionUserId && r.user_id === sessionUserId);
+            return {
+                actor_key: isSelf ? 'self_user' : `member_${r.user_no ?? idx}`,
+                is_self: isSelf,
+                nickname: String(r.nickname || '개미'),
+                profit_rate: profitRateByAccountId[`${r.user_id}_ALL`] ?? 0,
+                gender: (r.gender === 'male' || r.gender === 'female') ? r.gender : null,
+                sprite_row: r.sprite_row !== null && r.sprite_row !== undefined && Number.isInteger(Number(r.sprite_row))
+                    ? Number(r.sprite_row)
+                    : null,
+                custom_image: r.custom_image ? String(r.custom_image) : null
+            };
+        });
+
         const prefIds = sessionUserId ? [...NPC_USER_IDS, sessionUserId] : [...NPC_USER_IDS];
         const prefPlaceholders = prefIds.map(() => '?').join(',');
         const prefRes = await db.prepare(
@@ -928,6 +1011,8 @@ export async function onRequestGet(context) {
             my_gender: sessionUserId ? (charPrefs[sessionUserId]?.gender || null) : null,
             my_sprite_row: sessionUserId ? (charPrefs[sessionUserId]?.sprite_row ?? null) : null,
             my_custom_image: sessionUserId ? (charPrefs[sessionUserId]?.custom_image || null) : null,
+            online_count: onlineUsers.length,
+            online_users: onlineUsers,
             ants
         });
     } catch (e) {

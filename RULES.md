@@ -12,7 +12,8 @@
 - `.dev.vars`, `backups/`, `.wrangler/`, API 키/시크릿은 절대 커밋하지 않는다.
 - DB 마이그레이션 적용, 운영 배포, 계정/권한 변경 전에는 반드시 사용자 확인을 받는다.
 
-## 문서 갱신
-- `D:\my-web\docs\` 아래 문서는 기능별로 분리 유지한다(`sleepingant-gem-knowledge.md`, `architecture.md`, `db-schema.md`, `changelog-recent.md`; `remote-test.md`는 제외).
-- 매 턴·소소한 수정마다 문서를 자동 갱신하지 않고, 사용자가 명시적으로 요청할 때만 갱신한다.
-- 문서 갱신 시에는 갱신된 `docs\` 문서들(위 4개)을 순서대로 합쳐서 `D:\my-web\docs\past_knowledge\sleepingant 프로젝트 통합 지식 문서 (YYYY-MM-DD).md`로 저장한다(같은 날짜 파일이 이미 있으면 `_2`, `_3` 부여).
+## 문서 갱신 프로토콜 (2트랙 + 자동 커밋·동기화)
+- 트리거 매칭: 완전 일치 우선, 어미 '최신화'/'갱신' 동의어 인식, 트랙 B 우선.
+- 트랙 A (증분): "지식 최신화", "문서 최신화", "변경이력 최신화" (및 '갱신' 치환형). 최근 변경/커밋 기준으로 docs/ 4종(sleepingant-gem-knowledge.md, architecture.md, db-schema.md, changelog-recent.md; remote-test.md 제외) 중 영향받는 문서만 갱신 후 past_knowledge/sleepingant 프로젝트 통합 지식 문서 (YYYY-MM-DD).md(중복 시 _2, _3) 병합 저장.
+- 트랙 B (전체): "프로젝트 문서 통합 최신화", "통합 문서 최신화", "통합 지식 최신화", "전체 문서 최신화", "전체 지식 최신화" (및 '갱신' 치환형). 전체 재검증 후 4종 갱신 및 동일 병합 저장.
+- 자동 커밋·동기화: docs/ 및 RULES.md만 스테이징(git add docs/ RULES.md). 소스 코드 미커밋 변경이 섞여 있으면 중단. 직전 커밋 번호(YYYY-MM-DD-NNN)를 이어받아 [DOCS] 커밋 메시지 작성·커밋 후 git push 실행.

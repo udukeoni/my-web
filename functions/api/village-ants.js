@@ -163,11 +163,26 @@ export async function ensureVillageAntTables(db) {
             CREATE TABLE IF NOT EXISTS legend_ant_preferences (
                 target_id TEXT PRIMARY KEY,
                 gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
+                sprite_row INTEGER,
+                custom_image TEXT,
                 updated_by TEXT,
                 updated_at TEXT NOT NULL
             )
         `)
     ]);
+
+    const prefColsRes = await db.prepare('PRAGMA table_info(legend_ant_preferences)').all();
+    const prefCols = new Set((prefColsRes.results || []).map(c => c.name));
+    const alterStmts = [];
+    if (!prefCols.has('sprite_row')) {
+        alterStmts.push(db.prepare('ALTER TABLE legend_ant_preferences ADD COLUMN sprite_row INTEGER'));
+    }
+    if (!prefCols.has('custom_image')) {
+        alterStmts.push(db.prepare('ALTER TABLE legend_ant_preferences ADD COLUMN custom_image TEXT'));
+    }
+    if (alterStmts.length > 0) {
+        await db.batch(alterStmts);
+    }
 }
 
 export function computeAntTier(netWorth, profitRate) {
@@ -822,13 +837,17 @@ export async function onRequestGet(context) {
         const prefIds = sessionUserId ? [...NPC_USER_IDS, sessionUserId] : [...NPC_USER_IDS];
         const prefPlaceholders = prefIds.map(() => '?').join(',');
         const prefRes = await db.prepare(
-            `SELECT target_id, gender FROM legend_ant_preferences WHERE target_id IN (${prefPlaceholders})`
+            `SELECT target_id, gender, sprite_row, custom_image FROM legend_ant_preferences WHERE target_id IN (${prefPlaceholders})`
         ).bind(...prefIds).all();
-        const genderPrefs = {};
+        const charPrefs = {};
         (prefRes.results || []).forEach(r => {
-            if (r.gender === 'male' || r.gender === 'female') {
-                genderPrefs[r.target_id] = r.gender;
-            }
+            charPrefs[r.target_id] = {
+                gender: (r.gender === 'male' || r.gender === 'female') ? r.gender : null,
+                sprite_row: r.sprite_row !== null && r.sprite_row !== undefined && Number.isInteger(Number(r.sprite_row))
+                    ? Number(r.sprite_row)
+                    : null,
+                custom_image: r.custom_image ? String(r.custom_image) : null
+            };
         });
 
         const ants = [];
@@ -871,7 +890,9 @@ export async function onRequestGet(context) {
 
             ants.push({
                 ...state,
-                gender: genderPrefs[antId] || (antId === 'cm_ant' ? 'female' : 'male'),
+                gender: charPrefs[antId]?.gender || (antId === 'cm_ant' ? 'female' : 'male'),
+                sprite_row: charPrefs[antId]?.sprite_row ?? null,
+                custom_image: charPrefs[antId]?.custom_image || null,
                 latest_bubble: latestLog ? {
                     headline: latestLog.headline,
                     action_type: latestLog.action_type,
@@ -904,7 +925,9 @@ export async function onRequestGet(context) {
             kst_now: dateTimeStr,
             fx_rate: fxInfo.rate,
             fx_info: fxInfo,
-            my_gender: sessionUserId ? (genderPrefs[sessionUserId] || null) : null,
+            my_gender: sessionUserId ? (charPrefs[sessionUserId]?.gender || null) : null,
+            my_sprite_row: sessionUserId ? (charPrefs[sessionUserId]?.sprite_row ?? null) : null,
+            my_custom_image: sessionUserId ? (charPrefs[sessionUserId]?.custom_image || null) : null,
             ants
         });
     } catch (e) {
@@ -1031,6 +1054,74 @@ export async function onRequestPost(context) {
                 action: 'set_gender',
                 target_id: isSelfTarget ? 'self_user' : resolvedTargetId,
                 gender,
+                updated_at: dateTimeStr
+            });
+        }
+
+        if (action === 'set_avatar') {
+            const actor = await resolveSessionActor(db, request);
+            if (!actor.ok) {
+                return jsonResponse({ success: false, error: actor.error }, actor.status);
+            }
+
+            const rawTarget = String(body.target_id || 'self_user').trim();
+            const isSelfTarget = !rawTarget || rawTarget === 'self_user' || rawTarget === actor.user.user_id;
+            const resolvedTargetId = isSelfTarget ? actor.user.user_id : rawTarget;
+
+            if (!isSelfTarget && !NPC_USER_IDS.includes(resolvedTargetId)) {
+                return jsonResponse({ success: false, error: `유효하지 않은 대상입니다: ${resolvedTargetId}` }, 400);
+            }
+            if (!isSelfTarget && !actor.isAdmin) {
+                return jsonResponse({ success: false, error: '일반 사용자는 본인 아바타 이미지만 변경할 수 있습니다.' }, 403);
+            }
+
+            const mode = String(body.mode || '').trim().toLowerCase();
+            let nextSpriteRow = null;
+            let nextCustomImage = null;
+
+            if (mode === 'preset') {
+                const row = Number(body.sprite_row);
+                if (!Number.isInteger(row) || row < 0 || row > 4) {
+                    return jsonResponse({ success: false, error: '프리셋 번호(sprite_row)는 0~4 사이의 정수여야 합니다.' }, 400);
+                }
+                nextSpriteRow = row;
+                nextCustomImage = null;
+            } else if (mode === 'custom') {
+                const img = String(body.custom_image || '').trim();
+                const isValidDataUrl = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(img);
+                const isValidPath = /^(\/images\/|https?:\/\/)/i.test(img);
+                if (!img || img.length > 200000 || (!isValidDataUrl && !isValidPath)) {
+                    return jsonResponse({ success: false, error: '유효한 이미지 데이터 또는 URL(200KB 이하)이어야 합니다.' }, 400);
+                }
+                nextSpriteRow = null;
+                nextCustomImage = img;
+            } else if (mode === 'reset') {
+                nextSpriteRow = null;
+                nextCustomImage = null;
+            } else {
+                return jsonResponse({ success: false, error: 'mode는 preset, custom, reset 중 하나여야 합니다.' }, 400);
+            }
+
+            await ensureVillageAntTables(db);
+            const { dateTimeStr } = getKstDateParts();
+            const fallbackGender = resolvedTargetId === 'cm_ant' ? 'female' : 'male';
+
+            await db.prepare(`
+                INSERT INTO legend_ant_preferences (target_id, gender, sprite_row, custom_image, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(target_id) DO UPDATE SET
+                    sprite_row = excluded.sprite_row,
+                    custom_image = excluded.custom_image,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+            `).bind(resolvedTargetId, fallbackGender, nextSpriteRow, nextCustomImage, actor.user.user_id, dateTimeStr).run();
+
+            return jsonResponse({
+                success: true,
+                action: 'set_avatar',
+                target_id: isSelfTarget ? 'self_user' : resolvedTargetId,
+                sprite_row: nextSpriteRow,
+                custom_image: nextCustomImage,
                 updated_at: dateTimeStr
             });
         }

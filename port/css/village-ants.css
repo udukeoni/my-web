@@ -358,6 +358,68 @@
   cursor: not-allowed;
 }
 
+/* 성별 토글 + 이미지 변경 컨트롤 묶음 */
+.ant-char-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ant-image-change-btn {
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  padding: 3px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #334155;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ant-image-change-btn:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.ant-custom-avatar-img {
+  border-radius: 9999px;
+  object-fit: cover;
+  border: 1.5px solid rgba(148, 163, 184, 0.5);
+  background: #ffffff;
+}
+
+dialog.village-timetable-dialog.village-avatar-dialog {
+  width: min(94vw, 520px);
+}
+
+.ant-preset-option {
+  border: 1.5px solid #e2e8f0;
+  border-radius: 0.75rem;
+  padding: 6px 4px;
+  background: #f8fafc;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.ant-preset-option:hover {
+  border-color: #94a3b8;
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.ant-preset-option.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
 /* 4단계 아바타 반짝임 */
 .ant-avatar-glam-sparkle {
   animation: antGlamTwinkle 1.8s ease-in-out infinite;

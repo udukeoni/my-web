@@ -5,40 +5,44 @@
   'use strict';
 
   const VILLAGE_ZONES = [
-    { key: 'observatory', label: '시황 관측소', left: 22, top: 44 },
-    { key: 'exchange', label: '시세 거래소', left: 76, top: 45 },
-    { key: 'vault', label: '개미 금고', left: 26, top: 75 },
-    { key: 'bench', label: '수익 벤치', left: 72, top: 75 },
+    { key: 'observatory', label: '시황 관측소', left: 15, top: 28 },
+    { key: 'exchange', label: '시세 거래소', left: 85, top: 28 },
+    { key: 'vault', label: '개미 금고', left: 15, top: 70 },
+    { key: 'bench', label: '수익 벤치', left: 85, top: 70 },
     { key: 'plaza', label: '중앙 광장', left: 50, top: 60 }
   ];
 
-  // 맵 보행 영역, 호수 수면 충돌 마스크, 4개 다리 및 산책 노드 정의
-  const MAP_GRID_BOUNDS = { minX: 12, maxX: 88, minY: 38, maxY: 84, step: 2 };
-  const LAKE_CENTER = { x: 50, y: 60 };
-  const ISLAND_ELLIPSE = { rx: 11, ry: 10 };
-  const LAKE_OUTER_ELLIPSE = { rx: 23, ry: 18.5 };
+  // 맵 보행 영역, 호수 수면/분수대 충돌 마스크, 발밑 앵커 패딩, 4개 다리 및 산책 노드 정의 (village-bg.png 기준)
+  const MAP_GRID_BOUNDS = { minX: 10, maxX: 90, minY: 12, maxY: 88, step: 2 };
+  const LAKE_CENTER = { x: 50, y: 49 };
+  const ISLAND_ELLIPSE = { rx: 15.5, ry: 13.5 };
+  const FOUNTAIN_ELLIPSE = { x: 50, y: 48, rx: 5.2, ry: 5.2 };
+  const LAKE_OUTER_ELLIPSE = { rx: 31.5, ry: 27.5 };
+  const FOOT_ANCHOR_PADDING = { x: 1.8, y: 1.8 };
 
   const VILLAGE_PATROL_NODES = [
-    { key: 'observatory', label: '시황 관측소', left: 22, top: 44, area: 'outer' },
-    { key: 'exchange', label: '시세 거래소', left: 76, top: 45, area: 'outer' },
-    { key: 'vault', label: '개미 금고', left: 26, top: 75, area: 'outer' },
-    { key: 'bench', label: '수익 벤치', left: 72, top: 75, area: 'outer' },
-    { key: 'flower_nw', label: '서북 꽃밭', left: 18, top: 52, area: 'outer' },
-    { key: 'flower_ne', label: '동북 꽃밭', left: 82, top: 52, area: 'outer' },
-    { key: 'walk_n', label: '북쪽 산책로', left: 50, top: 39, area: 'outer' },
-    { key: 'walk_s', label: '남쪽 산책로', left: 50, top: 81, area: 'outer' },
-    { key: 'bridge_top', label: '북쪽 다리', left: 50, top: 46, area: 'bridge' },
-    { key: 'bridge_bottom', label: '남쪽 다리', left: 50, top: 74, area: 'bridge' },
-    { key: 'bridge_left', label: '서쪽 다리', left: 33, top: 60, area: 'bridge' },
-    { key: 'bridge_right', label: '동쪽 다리', left: 67, top: 60, area: 'bridge' },
-    { key: 'plaza', label: '중앙 분수 섬', left: 50, top: 60, area: 'island' },
-    { key: 'island_n', label: '분수 북쪽', left: 50, top: 54, area: 'island' },
-    { key: 'island_s', label: '분수 남쪽', left: 50, top: 66, area: 'island' },
-    { key: 'island_w', label: '분수 서쪽', left: 44, top: 60, area: 'island' },
-    { key: 'island_e', label: '분수 동쪽', left: 56, top: 60, area: 'island' }
+    { key: 'observatory', label: '시황 관측소', left: 15, top: 28, area: 'outer' },
+    { key: 'exchange', label: '시세 거래소', left: 85, top: 28, area: 'outer' },
+    { key: 'vault', label: '개미 금고', left: 15, top: 70, area: 'outer' },
+    { key: 'bench', label: '수익 벤치', left: 85, top: 70, area: 'outer' },
+    { key: 'walk_nw', label: '서북 산책로', left: 26, top: 18, area: 'outer' },
+    { key: 'walk_ne', label: '동북 산책로', left: 74, top: 18, area: 'outer' },
+    { key: 'walk_n', label: '북쪽 산책로', left: 50, top: 14, area: 'outer' },
+    { key: 'walk_s', label: '남쪽 산책로', left: 50, top: 85, area: 'outer' },
+    { key: 'walk_w', label: '서쪽 산책로', left: 13, top: 49, area: 'outer' },
+    { key: 'walk_e', label: '동쪽 산책로', left: 87, top: 49, area: 'outer' },
+    { key: 'bridge_top', label: '북쪽 다리', left: 50, top: 25, area: 'bridge' },
+    { key: 'bridge_bottom', label: '남쪽 다리', left: 50, top: 73, area: 'bridge' },
+    { key: 'bridge_left', label: '서쪽 다리', left: 27, top: 49, area: 'bridge' },
+    { key: 'bridge_right', label: '동쪽 다리', left: 73, top: 49, area: 'bridge' },
+    { key: 'island_n', label: '분수 북쪽', left: 50, top: 38, area: 'island' },
+    { key: 'island_s', label: '분수 남쪽', left: 50, top: 60, area: 'island' },
+    { key: 'island_w', label: '분수 서쪽', left: 40, top: 49, area: 'island' },
+    { key: 'island_e', label: '분수 동쪽', left: 60, top: 49, area: 'island' }
   ];
 
   const GENDER_STORAGE_KEY = 'village_ant_gender_prefs_v1';
+  const AVATAR_STORAGE_KEY = 'village_ant_avatar_prefs_v1';
 
   const VILLAGE_BG_URL = '/images/village/village-bg.png';
 
@@ -81,10 +85,12 @@
     lastFrameTime: 0,
     refreshTimer: null,
     genderPrefs: {},
+    avatarPrefs: {},
+    avatarPickerTargetId: '',
     actorPositions: {
-      bf_ant: { left: 22, top: 58, targetLeft: 22, targetTop: 58, pathQueue: [], zoneIdx: 0, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
-      cm_ant: { left: 76, top: 58, targetLeft: 76, targetTop: 58, pathQueue: [], zoneIdx: 1, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 },
-      self_user: { left: 50, top: 81, targetLeft: 50, targetTop: 81, pathQueue: [], zoneIdx: 7, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 }
+      bf_ant: { left: 13, top: 49, targetLeft: 13, targetTop: 49, pathQueue: [], zoneIdx: 8, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
+      cm_ant: { left: 87, top: 49, targetLeft: 87, targetTop: 49, pathQueue: [], zoneIdx: 9, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 },
+      self_user: { left: 50, top: 85, targetLeft: 50, targetTop: 85, pathQueue: [], zoneIdx: 7, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 }
     }
   };
 
@@ -179,6 +185,12 @@
     return (dx * dx + dy * dy) <= 1;
   }
 
+  function isInsideFountain(x, y) {
+    const dx = (x - FOUNTAIN_ELLIPSE.x) / FOUNTAIN_ELLIPSE.rx;
+    const dy = (y - FOUNTAIN_ELLIPSE.y) / FOUNTAIN_ELLIPSE.ry;
+    return (dx * dx + dy * dy) <= 1;
+  }
+
   function isInsideOuterLake(x, y) {
     const dx = (x - LAKE_CENTER.x) / LAKE_OUTER_ELLIPSE.rx;
     const dy = (y - LAKE_CENTER.y) / LAKE_OUTER_ELLIPSE.ry;
@@ -186,10 +198,10 @@
   }
 
   function isOnBridge(x, y) {
-    const onTop = Math.abs(x - 50) <= 3.6 && y >= 40 && y <= 52;
-    const onBottom = Math.abs(x - 50) <= 3.6 && y >= 68 && y <= 80;
-    const onLeft = Math.abs(y - 60) <= 3.6 && x >= 26 && x <= 40;
-    const onRight = Math.abs(y - 60) <= 3.6 && x >= 60 && x <= 74;
+    const onTop = Math.abs(x - 50) <= 3.8 && y >= 14 && y <= 38;
+    const onBottom = Math.abs(x - 50) <= 3.8 && y >= 60 && y <= 86;
+    const onLeft = Math.abs(y - 49) <= 3.8 && x >= 16 && x <= 37;
+    const onRight = Math.abs(y - 49) <= 3.8 && x >= 63 && x <= 84;
     return onTop || onBottom || onLeft || onRight;
   }
 
@@ -197,11 +209,24 @@
     return isInsideOuterLake(x, y) && !isInsideIsland(x, y) && !isOnBridge(x, y);
   }
 
-  function isWalkablePoint(x, y) {
+  function isRawWalkablePoint(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
     if (x < MAP_GRID_BOUNDS.minX || x > MAP_GRID_BOUNDS.maxX) return false;
     if (y < MAP_GRID_BOUNDS.minY || y > MAP_GRID_BOUNDS.maxY) return false;
+    if (isInsideFountain(x, y)) return false;
     return !isInLakeWater(x, y);
+  }
+
+  function isWalkablePoint(x, y) {
+    if (!isRawWalkablePoint(x, y)) return false;
+    const px = FOOT_ANCHOR_PADDING.x;
+    const py = FOOT_ANCHOR_PADDING.y;
+    return (
+      isRawWalkablePoint(x - px, y) &&
+      isRawWalkablePoint(x + px, y) &&
+      isRawWalkablePoint(x, y - py) &&
+      isRawWalkablePoint(x, y + py)
+    );
   }
 
   const WALK_GRID = (() => {
@@ -251,25 +276,13 @@
   }
 
   function snapToNearestWalkable(x, y) {
-    const clampedX = Math.max(MAP_GRID_BOUNDS.minX, Math.min(MAP_GRID_BOUNDS.maxX, Number(x || 50)));
-    const clampedY = Math.max(MAP_GRID_BOUNDS.minY, Math.min(MAP_GRID_BOUNDS.maxY, Number(y || 60)));
+    const clampedX = Math.max(MAP_GRID_BOUNDS.minX, Math.min(MAP_GRID_BOUNDS.maxX, Number.isFinite(Number(x)) ? Number(x) : 50));
+    const clampedY = Math.max(MAP_GRID_BOUNDS.minY, Math.min(MAP_GRID_BOUNDS.maxY, Number.isFinite(Number(y)) ? Number(y) : 85));
     if (isWalkablePoint(clampedX, clampedY)) {
       return { left: clampedX, top: clampedY };
     }
     const cell = findNearestWalkableCell(clampedX, clampedY);
     return gridCoordToWorld(cell.c, cell.r);
-  }
-
-  function hasWalkableLineOfSight(ax, ay, bx, by) {
-    const dist = Math.hypot(bx - ax, by - ay);
-    const steps = Math.max(2, Math.ceil(dist / 0.9));
-    for (let i = 0; i <= steps; i += 1) {
-      const t = i / steps;
-      const sx = ax + (bx - ax) * t;
-      const sy = ay + (by - ay) * t;
-      if (!isWalkablePoint(sx, sy)) return false;
-    }
-    return true;
   }
 
   function findWalkablePath(startX, startY, goalX, goalY) {
@@ -370,24 +383,27 @@
       rawPoints.push({ left: goalSnapped.left, top: goalSnapped.top });
     }
 
-    // 직선 시야(수면 미접촉) 구간만 단순화
-    const smoothed = [];
-    let anchor = startSnapped;
-    let i = 0;
-    while (i < rawPoints.length) {
-      let furthest = i;
-      for (let j = rawPoints.length - 1; j > i; j -= 1) {
-        if (hasWalkableLineOfSight(anchor.left, anchor.top, rawPoints[j].left, rawPoints[j].top)) {
-          furthest = j;
-          break;
+    // 직선 시야 스무딩 제거: 수면 모서리 절단을 막기 위해 동일 방향 직선(공선) 웨이포인트만 병합
+    const compressed = [];
+    for (let i = 0; i < rawPoints.length; i += 1) {
+      const pt = rawPoints[i];
+      if (compressed.length >= 2) {
+        const a = compressed[compressed.length - 2];
+        const b = compressed[compressed.length - 1];
+        const dx1 = Math.sign(b.left - a.left);
+        const dy1 = Math.sign(b.top - a.top);
+        const dx2 = Math.sign(pt.left - b.left);
+        const dy2 = Math.sign(pt.top - b.top);
+        const cross = (b.left - a.left) * (pt.top - b.top) - (b.top - a.top) * (pt.left - b.left);
+        if (dx1 === dx2 && dy1 === dy2 && Math.abs(cross) < 1e-6) {
+          compressed[compressed.length - 1] = pt;
+          continue;
         }
       }
-      smoothed.push(rawPoints[furthest]);
-      anchor = rawPoints[furthest];
-      i = furthest + 1;
+      compressed.push(pt);
     }
 
-    return smoothed;
+    return compressed;
   }
 
   function loadGenderPrefsFromStorage() {
@@ -421,6 +437,43 @@
     return String(antId || '');
   }
 
+  function loadAvatarPrefsFromStorage() {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(AVATAR_STORAGE_KEY) : '';
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state.avatarPrefs = parsed;
+        }
+      }
+    } catch (_) {
+      // localStorage 접근 불가 시 메모리 상태만 사용
+    }
+  }
+
+  function saveAvatarPrefsToStorage() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(state.avatarPrefs));
+      }
+    } catch (_) {
+      // 무시
+    }
+  }
+
+  function getCharacterAvatarPref(antId) {
+    const key = getGenderStorageKey(antId);
+    const saved = state.avatarPrefs[key];
+    if (!saved || typeof saved !== 'object') return null;
+    const spriteRow = Number.isInteger(saved.spriteRow) ? saved.spriteRow : null;
+    const customImage = typeof saved.customImage === 'string' && saved.customImage ? saved.customImage : null;
+    return { spriteRow, customImage };
+  }
+
+  function canEditCharacterImage(antId) {
+    return antId === 'self_user' || state.isAdmin;
+  }
+
   function getCharacterGender(antId) {
     const key = getGenderStorageKey(antId);
     const saved = state.genderPrefs[key];
@@ -446,6 +499,13 @@
       return {
         sheet: gender,
         row: Math.max(0, Math.min(SPRITE_ROWS - 1, opts.row))
+      };
+    }
+    const avatarPref = getCharacterAvatarPref(antId);
+    if (avatarPref && Number.isInteger(avatarPref.spriteRow)) {
+      return {
+        sheet: gender,
+        row: Math.max(0, Math.min(SPRITE_ROWS - 1, avatarPref.spriteRow))
       };
     }
     if (antId === 'bf_ant' || antId === 'cm_ant') {
@@ -937,6 +997,29 @@
     const tier = getReturnAvatarTier(profitRate);
     const size = Number(opts.size || 68);
     const extraClass = opts.className ? ` ${opts.className}` : '';
+    const customImage = opts.useSpriteOnly
+      ? null
+      : (opts.customImage ?? getCharacterAvatarPref(opts.antId)?.customImage ?? null);
+
+    if (customImage) {
+      const fallbackSvg = renderFallbackAntAvatarSvg(profitRate, {
+        ...opts,
+        className: `ant-sprite-fallback hidden${extraClass}`
+      });
+      return `
+        <span class="relative inline-flex items-center justify-center" style="width:${size}px;height:${size}px;">
+          <img class="ant-sprite-img ant-custom-avatar-img${extraClass}"
+               src="${escapeHtml(customImage)}"
+               width="${size}"
+               height="${size}"
+               alt=""
+               aria-hidden="true"
+               onerror="this.classList.add('hidden');if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden');"
+               style="width:${size}px;height:${size}px;" />
+          ${fallbackSvg}
+        </span>`;
+    }
+
     const variant = resolveSpriteVariant(opts.antId, opts);
     const cached = getCroppedSpriteDataUrl(variant.sheet, variant.row, tier.tierCol);
     const fallbackSvg = renderFallbackAntAvatarSvg(profitRate, {
@@ -1057,8 +1140,8 @@
       const actorEl = stage.querySelector(`[data-ant-actor="${actor.ant_id}"]`);
       if (!actorEl) return;
       const pos = state.actorPositions[actor.ant_id] || {
-        left: actor.isSelf ? 50 : idx === 0 ? 22 : 76,
-        top: actor.isSelf ? 81 : 58,
+        left: actor.isSelf ? 50 : idx === 0 ? 13 : 87,
+        top: actor.isSelf ? 85 : 49,
         motion: 'watch',
         facing: idx === 1 ? -1 : 1
       };
@@ -1086,8 +1169,8 @@
         let pos = state.actorPositions[actor.ant_id];
         if (!pos) {
           const fallbackPt = snapToNearestWalkable(
-            actor.isSelf ? 50 : idx === 0 ? 22 : 76,
-            actor.isSelf ? 81 : 58
+            actor.isSelf ? 50 : idx === 0 ? 13 : 87,
+            actor.isSelf ? 85 : 49
           );
           pos = {
             left: fallbackPt.left,
@@ -1134,17 +1217,25 @@
           const dist = Math.hypot(dx, dy);
 
           if (dist > 0.35) {
+            const prevLeft = pos.left;
+            const prevTop = pos.top;
             const speed = actor.isSelf ? 10.2 : 9.5; // % per second
             const step = Math.min(dist, speed * dt);
-            const nextLeft = pos.left + (dx / dist) * step;
-            const nextTop = pos.top + (dy / dist) * step;
-            if (isWalkablePoint(nextLeft, nextTop)) {
-              pos.left = nextLeft;
-              pos.top = nextTop;
-            } else {
-              const snapped = snapToNearestWalkable(nextLeft, nextTop);
-              pos.left = snapped.left;
-              pos.top = snapped.top;
+            const nextLeft = prevLeft + (dx / dist) * step;
+            const nextTop = prevTop + (dy / dist) * step;
+            pos.left = nextLeft;
+            pos.top = nextTop;
+
+            // 매 프레임 이동 후 수면/충돌 판정 시 직전 유효 좌표로 즉시 롤백
+            if (!isWalkablePoint(pos.left, pos.top)) {
+              if (isWalkablePoint(prevLeft, prevTop)) {
+                pos.left = prevLeft;
+                pos.top = prevTop;
+              } else {
+                const snapped = snapToNearestWalkable(prevLeft, prevTop);
+                pos.left = snapped.left;
+                pos.top = snapped.top;
+              }
               const finalTarget = pos.pathQueue[pos.pathQueue.length - 1];
               pos.pathQueue = finalTarget
                 ? findWalkablePath(pos.left, pos.top, finalTarget.left, finalTarget.top)
@@ -1267,12 +1358,268 @@
                       ${onclickAttr}>${label}</button>`;
     };
 
+    const imageBtnHtml = canEditCharacterImage(antId)
+      ? `<button type="button"
+                 class="ant-image-change-btn"
+                 onclick="window.VillageAntsUI.openAvatarPicker('${escapeHtml(antId)}')"
+                 title="캐릭터 이미지 변경">이미지 변경</button>`
+      : '';
+
     return `
-      <div class="${wrapCls}" role="group" aria-label="성별 전환" title="${escapeHtml(titleAttr)}">
-        ${makeBtn('male', '남')}
-        ${makeBtn('female', '여')}
+      <div class="ant-char-controls">
+        <div class="${wrapCls}" role="group" aria-label="성별 전환" title="${escapeHtml(titleAttr)}">
+          ${makeBtn('male', '남')}
+          ${makeBtn('female', '여')}
+        </div>
+        ${imageBtnHtml}
       </div>
     `;
+  }
+
+  function ensureAvatarPickerDialog() {
+    let dialog = document.getElementById('villageAvatarPickerDialog');
+    if (dialog) return dialog;
+
+    dialog = document.createElement('dialog');
+    dialog.id = 'villageAvatarPickerDialog';
+    dialog.className = 'village-timetable-dialog village-avatar-dialog';
+    dialog.setAttribute('aria-labelledby', 'villageAvatarPickerTitle');
+    dialog.innerHTML = `
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/80">
+        <div>
+          <h3 id="villageAvatarPickerTitle" class="text-sm font-bold text-slate-900">캐릭터 이미지 변경</h3>
+          <p id="villageAvatarPickerSubtitle" class="text-[11px] text-slate-500">스프라이트 프리셋 또는 커스텀 이미지를 선택하세요.</p>
+        </div>
+        <button type="button"
+                onclick="window.VillageAntsUI.closeAvatarPicker()"
+                class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 cursor-pointer">
+          닫기
+        </button>
+      </div>
+      <div id="villageAvatarPickerBody" class="p-4 space-y-4 overflow-y-auto"></div>
+    `;
+
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) {
+        dialog.close();
+      }
+    });
+
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  function getTargetActorMeta(antId) {
+    if (antId === 'self_user') {
+      const mySummary = state.myPortfolio?.summary || null;
+      const profitRate = Number(mySummary?.netProfitRate ?? mySummary?.stockProfitRate ?? 0);
+      return { antId: 'self_user', nickname: getSelfDisplayName(), profitRate };
+    }
+    const ant = state.ants.find(a => a.ant_id === antId);
+    return {
+      antId,
+      nickname: ant?.nickname || antId,
+      profitRate: Number(ant?.profit_rate || 0)
+    };
+  }
+
+  function renderAvatarPickerBody(antId) {
+    const body = document.getElementById('villageAvatarPickerBody');
+    const subtitle = document.getElementById('villageAvatarPickerSubtitle');
+    if (!body) return;
+
+    const meta = getTargetActorMeta(antId);
+    const gender = getCharacterGender(antId);
+    const tier = getReturnAvatarTier(meta.profitRate);
+    const pref = getCharacterAvatarPref(antId);
+    const activeVariant = resolveSpriteVariant(antId);
+    const hasCustom = Boolean(pref?.customImage);
+
+    if (subtitle) {
+      subtitle.textContent = `${meta.nickname} · ${gender === 'female' ? '여성' : '남성'} · ${tier.name} 티어`;
+    }
+
+    const presetCardsHtml = Array.from({ length: SPRITE_ROWS }, (_, rowIdx) => {
+      const isSelected = !hasCustom && activeVariant.row === rowIdx;
+      return `
+        <button type="button"
+                class="ant-preset-option${isSelected ? ' is-selected' : ''}"
+                onclick="window.VillageAntsUI.setCharacterAvatar('${escapeHtml(antId)}', { mode: 'preset', spriteRow: ${rowIdx} })">
+          <div class="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center mx-auto">
+            ${renderAntAvatarSvg(meta.profitRate, { size: 44, antId, sheet: gender, row: rowIdx, useSpriteOnly: true })}
+          </div>
+          <span class="block mt-1 text-[11px] font-bold text-slate-700">프리셋 ${rowIdx + 1}</span>
+        </button>
+      `;
+    }).join('');
+
+    const customPreviewHtml = hasCustom
+      ? `<div class="flex items-center gap-2.5 p-2.5 rounded-lg border border-blue-200 bg-blue-50/50">
+           <img src="${escapeHtml(pref.customImage)}" alt="현재 커스텀 이미지" class="w-11 h-11 rounded-lg object-cover border border-slate-200 bg-white" />
+           <div class="text-[11px] text-slate-700 font-medium">현재 커스텀 이미지가 적용되어 있습니다.</div>
+         </div>`
+      : '';
+
+    body.innerHTML = `
+      <div>
+        <div class="text-xs font-bold text-slate-800 mb-2">스프라이트 프리셋 선택 (5종)</div>
+        <div class="grid grid-cols-5 gap-2">
+          ${presetCardsHtml}
+        </div>
+      </div>
+      <div class="pt-3 border-t border-slate-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-800">커스텀 이미지 교체</span>
+          <button type="button"
+                  onclick="window.VillageAntsUI.setCharacterAvatar('${escapeHtml(antId)}', { mode: 'reset' })"
+                  class="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer">
+            기본 이미지로 복원
+          </button>
+        </div>
+        ${customPreviewHtml}
+        <label class="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition">
+          <span>이미지 파일 선택 (PNG/JPG/WebP)</span>
+          <input type="file" id="villageAvatarFileInput" accept="image/*" class="hidden" />
+        </label>
+        <p class="text-[10px] text-slate-400">선택한 이미지는 정사각형 128×128으로 자동 최적화되어 저장됩니다.</p>
+      </div>
+    `;
+
+    hydrateSpriteElements(body);
+
+    const fileInput = document.getElementById('villageAvatarFileInput');
+    if (fileInput) {
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target?.files?.[0];
+        if (file) {
+          handleAvatarFileUpload(antId, file);
+        }
+      });
+    }
+  }
+
+  function resizeImageToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('이미지 파일을 읽을 수 없습니다.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('지원하지 않는 이미지 형식입니다.'));
+        img.onload = () => {
+          const size = 128;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('캔버스 컨텍스트를 생성할 수 없습니다.'));
+            return;
+          }
+          const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+          const sx = Math.max(0, ((img.naturalWidth || img.width) - minSide) / 2);
+          const sy = Math.max(0, ((img.naturalHeight || img.height) - minSide) / 2);
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          let dataUrl = canvas.toDataURL('image/png');
+          if (dataUrl.length > 160000) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          }
+          resolve(dataUrl);
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleAvatarFileUpload(antId, file) {
+    if (!canEditCharacterImage(antId)) {
+      setVillageStatusMessage('일반 사용자는 본인 아바타 이미지만 변경할 수 있습니다.', 'error');
+      return;
+    }
+    try {
+      const dataUrl = await resizeImageToDataUrl(file);
+      await setCharacterAvatar(antId, { mode: 'custom', customImage: dataUrl });
+    } catch (err) {
+      setVillageStatusMessage(err?.message || '이미지 처리 중 오류가 발생했습니다.', 'error');
+    }
+  }
+
+  function openAvatarPicker(antId) {
+    if (!canEditCharacterImage(antId)) {
+      setVillageStatusMessage('관리자만 NPC 캐릭터의 이미지를 변경할 수 있습니다.', 'error');
+      return;
+    }
+    state.avatarPickerTargetId = antId;
+    const dialog = ensureAvatarPickerDialog();
+    renderAvatarPickerBody(antId);
+    if (typeof dialog.showModal === 'function' && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function closeAvatarPicker() {
+    state.avatarPickerTargetId = '';
+    const dialog = document.getElementById('villageAvatarPickerDialog');
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+  }
+
+  async function setCharacterAvatar(antId, opts = {}) {
+    if (!canEditCharacterImage(antId)) {
+      setVillageStatusMessage('관리자만 NPC 캐릭터의 이미지를 변경할 수 있습니다.', 'error');
+      return;
+    }
+
+    const mode = String(opts.mode || 'reset');
+    const storageKey = getGenderStorageKey(antId);
+    let nextPref = { spriteRow: null, customImage: null };
+    let bodyPayload = { action: 'set_avatar', target_id: antId, mode: 'reset' };
+
+    if (mode === 'preset') {
+      const row = Math.max(0, Math.min(SPRITE_ROWS - 1, Number(opts.spriteRow || 0)));
+      nextPref = { spriteRow: row, customImage: null };
+      bodyPayload = { action: 'set_avatar', target_id: antId, mode: 'preset', sprite_row: row };
+    } else if (mode === 'custom') {
+      const img = String(opts.customImage || '').trim();
+      if (!img) return;
+      nextPref = { spriteRow: null, customImage: img };
+      bodyPayload = { action: 'set_avatar', target_id: antId, mode: 'custom', custom_image: img };
+    }
+
+    state.avatarPrefs[storageKey] = nextPref;
+    saveAvatarPrefsToStorage();
+
+    renderVillageMap();
+    renderParticipantCards();
+
+    const dialog = document.getElementById('villageTimetableDialog');
+    if (dialog && dialog.open && state.selectedAntId) {
+      renderTimetableModalContent(state.selectedAntId, state.selectedTurnId);
+    }
+    const myDialog = document.getElementById('villageMyPortfolioDialog');
+    if (myDialog && myDialog.open) {
+      renderMyPortfolioModalContent();
+    }
+    const pickerDialog = document.getElementById('villageAvatarPickerDialog');
+    if (pickerDialog && pickerDialog.open && state.avatarPickerTargetId === antId) {
+      renderAvatarPickerBody(antId);
+    }
+
+    try {
+      const res = await fetch('/api/village-ants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload)
+      });
+      if (res.status === 404 || res.status === 405) return;
+      const data = await res.json().catch(() => null);
+      if (res.status === 403 || res.status === 400) {
+        setVillageStatusMessage(data?.error || '이미지 변경 권한이 없습니다.', 'error');
+      }
+    } catch (_) {
+      // 오프라인/서버 미지원 시 localStorage 폴백 유지
+    }
   }
 
   async function setCharacterGender(antId, gender) {
@@ -1327,8 +1674,8 @@
       const bubble = actor.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
       const pos = state.actorPositions[actor.ant_id] || {
-        left: actor.isSelf ? 50 : idx === 0 ? 22 : 76,
-        top: actor.isSelf ? 81 : 58,
+        left: actor.isSelf ? 50 : idx === 0 ? 13 : 87,
+        top: actor.isSelf ? 85 : 49,
         motion: actionMeta.motion,
         facing: idx === 1 ? -1 : 1
       };
@@ -1534,16 +1881,30 @@
     state.kstNow = data.kst_now || '';
     state.fxRate = Number(data.fx_rate || 0);
 
-    // 서버 성별 설정 동기화 (서버 값이 있으면 우선 반영, 없으면 로컬 폴백 유지)
+    // 서버 성별 및 캐릭터 이미지 설정 동기화 (서버 값이 있으면 우선 반영, 없으면 로컬 폴백 유지)
     state.ants.forEach((ant) => {
+      const key = getGenderStorageKey(ant.ant_id);
       if (ant.gender === 'male' || ant.gender === 'female') {
-        state.genderPrefs[getGenderStorageKey(ant.ant_id)] = ant.gender;
+        state.genderPrefs[key] = ant.gender;
+      }
+      if (Number.isInteger(ant.sprite_row) || ant.custom_image) {
+        state.avatarPrefs[key] = {
+          spriteRow: Number.isInteger(ant.sprite_row) ? ant.sprite_row : null,
+          customImage: ant.custom_image || null
+        };
       }
     });
     if (data.my_gender === 'male' || data.my_gender === 'female') {
       state.genderPrefs[getGenderStorageKey('self_user')] = data.my_gender;
     }
+    if (Number.isInteger(data.my_sprite_row) || data.my_custom_image) {
+      state.avatarPrefs[getGenderStorageKey('self_user')] = {
+        spriteRow: Number.isInteger(data.my_sprite_row) ? data.my_sprite_row : null,
+        customImage: data.my_custom_image || null
+      };
+    }
     saveGenderPrefsToStorage();
+    saveAvatarPrefsToStorage();
 
     // 최신 행동에 맞춰 초기 위치가 없으면 배치 (수면 회피 스냅)
     state.ants.forEach((ant, idx) => {
@@ -2071,7 +2432,7 @@
       }
 
       (data.results || []).forEach((r, idx) => {
-        const snapped = snapToNearestWalkable(r.ant_id === 'bf_ant' ? 22 : 76, 58);
+        const snapped = snapToNearestWalkable(r.ant_id === 'bf_ant' ? 13 : 87, 49);
         state.actorPositions[r.ant_id] = {
           left: snapped.left,
           top: snapped.top,
@@ -2127,8 +2488,8 @@
         const meta = mapActionMeta(r.action_type);
         const zone = getZoneForAction(meta.key, idx);
         const prev = state.actorPositions[r.ant_id] || {
-          left: r.ant_id === 'bf_ant' ? 22 : 76,
-          top: 58,
+          left: r.ant_id === 'bf_ant' ? 13 : 87,
+          top: 49,
           facing: r.ant_id === 'bf_ant' ? 1 : -1,
           walkPhase: 0
         };
@@ -2211,6 +2572,7 @@
       if (context.role) state.role = String(context.role);
 
       loadGenderPrefsFromStorage();
+      loadAvatarPrefsFromStorage();
       bindEventsOnce();
       renderAdminToolbar();
       refreshAll();
@@ -2231,6 +2593,9 @@
     runTurn,
     refreshAll,
     setCharacterGender,
+    openAvatarPicker,
+    closeAvatarPicker,
+    setCharacterAvatar,
     renderAntAvatarSvg,
     getReturnAvatarTier
   };

@@ -1086,20 +1086,11 @@ export async function onRequestPost(context) {
                 }
                 nextSpriteRow = row;
                 nextCustomImage = null;
-            } else if (mode === 'custom') {
-                const img = String(body.custom_image || '').trim();
-                const isValidDataUrl = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(img);
-                const isValidPath = /^(\/images\/|https?:\/\/)/i.test(img);
-                if (!img || img.length > 200000 || (!isValidDataUrl && !isValidPath)) {
-                    return jsonResponse({ success: false, error: '유효한 이미지 데이터 또는 URL(200KB 이하)이어야 합니다.' }, 400);
-                }
-                nextSpriteRow = null;
-                nextCustomImage = img;
             } else if (mode === 'reset') {
                 nextSpriteRow = null;
                 nextCustomImage = null;
             } else {
-                return jsonResponse({ success: false, error: 'mode는 preset, custom, reset 중 하나여야 합니다.' }, 400);
+                return jsonResponse({ success: false, error: 'mode는 preset 또는 reset 중 하나여야 합니다.' }, 400);
             }
 
             await ensureVillageAntTables(db);

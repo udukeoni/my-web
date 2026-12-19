@@ -1358,22 +1358,36 @@
                       ${onclickAttr}>${label}</button>`;
     };
 
-    const imageBtnHtml = canEditCharacterImage(antId)
-      ? `<button type="button"
-                 class="ant-image-change-btn"
-                 onclick="window.VillageAntsUI.openAvatarPicker('${escapeHtml(antId)}')"
-                 title="캐릭터 이미지 변경">이미지 변경</button>`
-      : '';
-
     return `
       <div class="ant-char-controls">
         <div class="${wrapCls}" role="group" aria-label="성별 전환" title="${escapeHtml(titleAttr)}">
           ${makeBtn('male', '남')}
           ${makeBtn('female', '여')}
         </div>
-        ${imageBtnHtml}
       </div>
     `;
+  }
+
+  function renderAvatarThumbnailBox(antId, profitRate, opts = {}) {
+    const size = opts.size || 58;
+    const boxSizeClass = opts.boxSizeClass || 'w-16 h-16';
+    const extraBoxClass = opts.extraBoxClass || '';
+    const displayName = opts.displayName || getTargetActorMeta(antId).nickname || antId;
+    const avatarHtml = renderAntAvatarSvg(profitRate, { size, antId });
+    const baseClass = `shrink-0 ${boxSizeClass} rounded-xl bg-white border border-slate-200 flex items-center justify-center${extraBoxClass ? ` ${extraBoxClass}` : ''}`;
+
+    if (canEditCharacterImage(antId)) {
+      return `
+        <button type="button"
+                class="ant-avatar-trigger ${baseClass}"
+                onclick="window.VillageAntsUI.openAvatarPicker('${escapeHtml(antId)}')"
+                title="클릭하여 캐릭터 이미지 변경"
+                aria-label="${escapeHtml(displayName)} 캐릭터 이미지 변경">
+          ${avatarHtml}
+        </button>
+      `;
+    }
+    return `<div class="${baseClass}">${avatarHtml}</div>`;
   }
 
   function ensureAvatarPickerDialog() {
@@ -1388,7 +1402,7 @@
       <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/80">
         <div>
           <h3 id="villageAvatarPickerTitle" class="text-sm font-bold text-slate-900">캐릭터 이미지 변경</h3>
-          <p id="villageAvatarPickerSubtitle" class="text-[11px] text-slate-500">스프라이트 프리셋 또는 커스텀 이미지를 선택하세요.</p>
+          <p id="villageAvatarPickerSubtitle" class="text-[11px] text-slate-500">스프라이트 프리셋(5종)을 선택하거나 기본 이미지로 복원하세요.</p>
         </div>
         <button type="button"
                 onclick="window.VillageAntsUI.closeAvatarPicker()"
@@ -1431,16 +1445,14 @@
     const meta = getTargetActorMeta(antId);
     const gender = getCharacterGender(antId);
     const tier = getReturnAvatarTier(meta.profitRate);
-    const pref = getCharacterAvatarPref(antId);
     const activeVariant = resolveSpriteVariant(antId);
-    const hasCustom = Boolean(pref?.customImage);
 
     if (subtitle) {
       subtitle.textContent = `${meta.nickname} · ${gender === 'female' ? '여성' : '남성'} · ${tier.name} 티어`;
     }
 
     const presetCardsHtml = Array.from({ length: SPRITE_ROWS }, (_, rowIdx) => {
-      const isSelected = !hasCustom && activeVariant.row === rowIdx;
+      const isSelected = activeVariant.row === rowIdx;
       return `
         <button type="button"
                 class="ant-preset-option${isSelected ? ' is-selected' : ''}"
@@ -1453,13 +1465,6 @@
       `;
     }).join('');
 
-    const customPreviewHtml = hasCustom
-      ? `<div class="flex items-center gap-2.5 p-2.5 rounded-lg border border-blue-200 bg-blue-50/50">
-           <img src="${escapeHtml(pref.customImage)}" alt="현재 커스텀 이미지" class="w-11 h-11 rounded-lg object-cover border border-slate-200 bg-white" />
-           <div class="text-[11px] text-slate-700 font-medium">현재 커스텀 이미지가 적용되어 있습니다.</div>
-         </div>`
-      : '';
-
     body.innerHTML = `
       <div>
         <div class="text-xs font-bold text-slate-800 mb-2">스프라이트 프리셋 선택 (5종)</div>
@@ -1467,81 +1472,16 @@
           ${presetCardsHtml}
         </div>
       </div>
-      <div class="pt-3 border-t border-slate-200 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold text-slate-800">커스텀 이미지 교체</span>
-          <button type="button"
-                  onclick="window.VillageAntsUI.setCharacterAvatar('${escapeHtml(antId)}', { mode: 'reset' })"
-                  class="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer">
-            기본 이미지로 복원
-          </button>
-        </div>
-        ${customPreviewHtml}
-        <label class="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer transition">
-          <span>이미지 파일 선택 (PNG/JPG/WebP)</span>
-          <input type="file" id="villageAvatarFileInput" accept="image/*" class="hidden" />
-        </label>
-        <p class="text-[10px] text-slate-400">선택한 이미지는 정사각형 128×128으로 자동 최적화되어 저장됩니다.</p>
+      <div class="pt-3 border-t border-slate-200 flex items-center justify-end">
+        <button type="button"
+                onclick="window.VillageAntsUI.setCharacterAvatar('${escapeHtml(antId)}', { mode: 'reset' })"
+                class="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer">
+          기본 이미지로 복원
+        </button>
       </div>
     `;
 
     hydrateSpriteElements(body);
-
-    const fileInput = document.getElementById('villageAvatarFileInput');
-    if (fileInput) {
-      fileInput.addEventListener('change', (e) => {
-        const file = e.target?.files?.[0];
-        if (file) {
-          handleAvatarFileUpload(antId, file);
-        }
-      });
-    }
-  }
-
-  function resizeImageToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('이미지 파일을 읽을 수 없습니다.'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('지원하지 않는 이미지 형식입니다.'));
-        img.onload = () => {
-          const size = 128;
-          const canvas = document.createElement('canvas');
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('캔버스 컨텍스트를 생성할 수 없습니다.'));
-            return;
-          }
-          const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-          const sx = Math.max(0, ((img.naturalWidth || img.width) - minSide) / 2);
-          const sy = Math.max(0, ((img.naturalHeight || img.height) - minSide) / 2);
-          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          let dataUrl = canvas.toDataURL('image/png');
-          if (dataUrl.length > 160000) {
-            dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          }
-          resolve(dataUrl);
-        };
-        img.src = String(reader.result || '');
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function handleAvatarFileUpload(antId, file) {
-    if (!canEditCharacterImage(antId)) {
-      setVillageStatusMessage('일반 사용자는 본인 아바타 이미지만 변경할 수 있습니다.', 'error');
-      return;
-    }
-    try {
-      const dataUrl = await resizeImageToDataUrl(file);
-      await setCharacterAvatar(antId, { mode: 'custom', customImage: dataUrl });
-    } catch (err) {
-      setVillageStatusMessage(err?.message || '이미지 처리 중 오류가 발생했습니다.', 'error');
-    }
   }
 
   function openAvatarPicker(antId) {
@@ -1580,11 +1520,6 @@
       const row = Math.max(0, Math.min(SPRITE_ROWS - 1, Number(opts.spriteRow || 0)));
       nextPref = { spriteRow: row, customImage: null };
       bodyPayload = { action: 'set_avatar', target_id: antId, mode: 'preset', sprite_row: row };
-    } else if (mode === 'custom') {
-      const img = String(opts.customImage || '').trim();
-      if (!img) return;
-      nextPref = { spriteRow: null, customImage: img };
-      bodyPayload = { action: 'set_avatar', target_id: antId, mode: 'custom', custom_image: img };
     }
 
     state.avatarPrefs[storageKey] = nextPref;
@@ -1737,7 +1672,10 @@
     const grid = document.getElementById('villageCardsGrid');
     if (!grid) return;
 
-    const npcCardsHtml = state.ants.map(ant => {
+    grid.classList.toggle('lg:grid-cols-3', state.isAdmin);
+    grid.classList.toggle('lg:grid-cols-1', !state.isAdmin);
+
+    const npcCardsHtml = state.isAdmin ? state.ants.map(ant => {
       const tier = getReturnAvatarTier(ant.profit_rate);
       const bubble = ant.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
@@ -1753,9 +1691,12 @@
       return `
         <article class="rounded-xl border ${tier.cardAccent} p-4 shadow-sm flex flex-col justify-between gap-3">
           <div class="flex items-start gap-3">
-            <div class="shrink-0 w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-inner">
-              ${renderAntAvatarSvg(ant.profit_rate, { size: 58, antId: ant.ant_id })}
-            </div>
+            ${renderAvatarThumbnailBox(ant.ant_id, ant.profit_rate, {
+              size: 58,
+              boxSizeClass: 'w-16 h-16',
+              extraBoxClass: 'shadow-inner',
+              displayName: ant.nickname
+            })}
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center flex-wrap gap-1.5 min-w-0">
@@ -1796,7 +1737,7 @@
           </div>
         </article>
       `;
-    }).join('');
+    }).join('') : '';
 
     // 로그인 사용자 본인 포트폴리오 카드 (초기자본 0원, {user_id}_ALL 기준)
     const mySummary = state.myPortfolio?.summary || null;
@@ -1810,9 +1751,12 @@
     const myCardHtml = `
       <article class="rounded-xl border ${myTier.cardAccent} p-4 shadow-sm flex flex-col justify-between gap-3">
         <div class="flex items-start gap-3">
-          <div class="shrink-0 w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-inner">
-            ${renderAntAvatarSvg(myProfitRate, { size: 58, antId: 'self_user' })}
-          </div>
+          ${renderAvatarThumbnailBox('self_user', myProfitRate, {
+            size: 58,
+            boxSizeClass: 'w-16 h-16',
+            extraBoxClass: 'shadow-inner',
+            displayName: getSelfDisplayName()
+          })}
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center flex-wrap gap-1.5 min-w-0">
@@ -2036,9 +1980,11 @@
       headerEl.innerHTML = `
         <div class="flex items-center justify-between gap-3 min-w-0">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
-              ${renderAntAvatarSvg(ant.profit_rate, { size: 44, antId: ant.ant_id })}
-            </div>
+            ${renderAvatarThumbnailBox(ant.ant_id, ant.profit_rate, {
+              size: 44,
+              boxSizeClass: 'w-12 h-12',
+              displayName: ant.nickname
+            })}
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <h3 id="villageTimetableTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(ant.nickname)} 타임테이블</h3>
@@ -2213,9 +2159,11 @@
       headerEl.innerHTML = `
         <div class="flex items-center justify-between gap-3 min-w-0">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
-              ${renderAntAvatarSvg(profitRate, { size: 44, antId: 'self_user' })}
-            </div>
+            ${renderAvatarThumbnailBox('self_user', profitRate, {
+              size: 44,
+              boxSizeClass: 'w-12 h-12',
+              displayName: getSelfDisplayName()
+            })}
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(getSelfDisplayName())} 미니 자산현황</h3>

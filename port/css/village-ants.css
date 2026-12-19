@@ -21,7 +21,7 @@
   }
 }
 
-/* 마을 일러스트 배경 레이어 (원본 비율 유지 + 우측 하단 코너 워터마크 최소 마스킹) */
+/* 마을 일러스트 배경 레이어 (원본 비율 유지) */
 .village-bg-layer {
   position: absolute;
   inset: 0;
@@ -70,25 +70,6 @@
   );
   pointer-events: none;
   z-index: 1;
-}
-
-.village-bg-watermark-mask {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: clamp(104px, 14%, 148px);
-  height: clamp(34px, 7%, 48px);
-  border-top-left-radius: 24px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  background: radial-gradient(
-    ellipse at 100% 100%,
-    rgba(15, 23, 42, 0.62) 0%,
-    rgba(15, 23, 42, 0.34) 55%,
-    rgba(15, 23, 42, 0) 88%
-  );
-  pointer-events: none;
-  z-index: 2;
 }
 
 /* NPC 액터 (requestAnimationFrame 기반 상시 이동 및 상태별 모션) */
@@ -370,6 +351,65 @@ dialog.village-timetable-dialog::backdrop {
   bottom: -0.75rem;
   width: 2px;
   background: #e2e8f0;
+}
+
+@media (max-width: 640px) {
+  .village-map-stage {
+    min-height: 240px;
+    aspect-ratio: 16 / 10;
+    max-height: 300px;
+  }
+
+  .ant-speech-bubble {
+    max-width: 136px;
+    min-width: 100px;
+    padding: 4px 7px;
+    border-radius: 9px;
+    margin-bottom: 5px;
+  }
+
+  .ant-speech-bubble::after {
+    bottom: -5px;
+    width: 8px;
+    height: 8px;
+  }
+
+  .ant-bubble-badge {
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+
+  .ant-bubble-headline {
+    margin-top: 2px;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  .ant-sprite-wrap {
+    width: 48px;
+    height: 48px;
+  }
+
+  .ant-sprite-shadow {
+    width: 30px;
+    height: 7px;
+    bottom: 1px;
+  }
+
+  .ant-sprite-wrap .ant-sprite-figure > span,
+  .ant-sprite-wrap .ant-sprite-img,
+  .ant-sprite-wrap .ant-sprite-svg {
+    width: 46px !important;
+    height: 46px !important;
+  }
+
+  .ant-nameplate {
+    margin-top: 1px;
+    padding: 1px 6px;
+    font-size: 9.5px;
+    gap: 3px;
+    max-width: 132px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

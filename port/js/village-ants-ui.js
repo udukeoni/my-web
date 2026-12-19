@@ -12,10 +12,7 @@
     { key: 'plaza', label: '중앙 광장', left: 49, top: 60 }
   ];
 
-  const VILLAGE_BG_CANDIDATES = [
-    '/images/village/village-bg.gif',
-    '/images/village/village-bg.png'
-  ];
+  const VILLAGE_BG_URL = '/images/village/village-bg.png';
 
   const SPRITE_SHEETS = {
     male: '/images/village/ants-male-tiers.png',
@@ -240,7 +237,7 @@
       cbs.forEach(cb => cb(url));
     };
 
-    fetchVerifiedImageUrl(VILLAGE_BG_CANDIDATES).then((objectUrl) => {
+    fetchVerifiedImageUrl(VILLAGE_BG_URL).then((objectUrl) => {
       if (!objectUrl) {
         villageBgStore.status = 'error';
         villageBgStore.url = '';
@@ -926,7 +923,6 @@
         </div>
       </div>
       <div class="village-bg-scrim" aria-hidden="true"></div>
-      <div class="village-bg-watermark-mask" aria-hidden="true"></div>
       ${actorsHtml || '<div class="relative z-10 flex h-full min-h-[360px] items-center justify-center text-xs text-slate-600 font-medium">개미 데이터를 불러오는 중입니다...</div>'}
     `;
     hydrateVillageBackground(stage);

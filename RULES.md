@@ -3,7 +3,7 @@
 ## 필수 확인
 - 구조·API가 헷갈릴 때만 `D:\my-web\docs\architecture.md`를 읽는다.
 - DB/쿼리 수정 전에는 `D:\my-web\docs\db-schema.md`를 확인한다.
-- 과거 기록 전체(`sleepingant-gem-knowledge.md`)는 요청이 없으면 읽지 않는다.
+- 요약 허브(`sleepingant-gem-knowledge.md`)와 `past_knowledge/`는 문서 갱신·요청 시에만 읽는다.
 
 ## 수정·배포 규칙
 - 요청한 파일·기능만 수정하고, 관련 없는 코드/레이아웃은 건드리지 않는다.

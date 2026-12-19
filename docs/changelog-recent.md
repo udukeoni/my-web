@@ -1,0 +1,54 @@
+# my-web (`sleepingant`) 최근 변경 이력
+
+- **기준 기간**: 2026-12-06 ~ 2026-12-19 (최신 커밋: `2499131` / `2026-12-19-010`)
+- 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-19 (개미빌리지 NPC · 인라인 대시보드)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-19 | `2499131` (`2026-12-19-010`) | 개미빌리지 상단 버튼 정리 및 타임테이블 모달 초기화 추가 | `port/admin-users.html`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `372b7cb` (`2026-12-19-009`) | 개미빌리지 배경 비율 보정 및 랜드마크 오버레이 제거 | `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `df29bbe`, `657ba58`, `7c4be83` (`007`~`008`) | 개미빌리지 배경·남여 5종 스프라이트 시트 리뉴얼 및 `images/village/` 정적 에셋 서빙 경로/폴백 보강 | `images/village/*`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | Pages 루트 정적 서빙 경로(`images/village/`) 기준 유지 |
+| 2026-12-19 | `5b35c43` (`2026-12-19-006`) | `trade_logs` 컬럼 오류 수정 및 카드 ID 노출 숨김 | `functions/api/village-ants.js`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `84c0eb7` (`2026-12-19-005`) | 개미빌리지 내 포트폴리오 팝업 및 NPC 초기상태 리셋 기능 추가 | `functions/api/village-ants.js`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `8f132f9` (`2026-12-19-004`) | 관리자용 포트폴리오 인라인 대시보드 메뉴 추가 | `functions/api/portfolio.js`, `port/admin-users.html` | ADMIN 전용 타 계정 조회 |
+| 2026-12-19 | `a3f3acb`, `cad017c`, `11d03bf` (`001`~`003`) | NPC(`bf_ant`, `cm_ant`) 권한 체계·계좌 초기화, 1턴 매매 엔진·4단계 타임테이블 API 및 개미빌리지 UI 신설 | `functions/_utils/valuation.js`, `functions/api/village-ants.js`, `functions/api/auth.js`, `functions/api/admin-users.js`, `sql/migrate_npc_accounts.sql`, `sql/migrate_village_ants.sql`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | 원격/로컬 D1에 `migrate_npc_accounts.sql`, `migrate_village_ants.sql` 적용 필요 |
+
+---
+
+## 2026-12-18 (사이트 관리 · IP 영구차단 · OCR 제거 및 텍스트 빠른 입력)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-18 | `0c02a4d`, `171eb6b` (`006`~`007`) | 관리자 전용 사이트 관리 메뉴(운영 계기판, 무료 한도·유료 전환 판별, 구조도 탐색기) 추가 | `functions/api/admin-site-stats.js`, `port/admin-users.html` | ADMIN 전용 |
+| 2026-12-18 | `f6ad5eb` (`2026-12-18-005`) | IP 차단 12시간 자동 만료 및 영구차단 전환 기능 추가 | `functions/_utils/ip-blocks.js`, `functions/api/auth.js`, `functions/api/ip-blocks.js`, `port/admin-users.html`, `sql/migrate_ip_blocks_permanent.sql` | `blocked_ips` 테이블 `is_permanent`, `expires_at` 컬럼 필요 |
+| 2026-12-18 | `e4f108d` (`2026-12-18-004`) | 보유종목상세·밴드리밸런싱·거래내역 세부 탭 기본 폰트 12px 통일 | `port/js/components/assetListTable.js`, `port/portfolio.html` | - |
+| 2026-12-18 | `65d0498`, `0867a51`, `d33e1dc` (`001`~`003`) | 거래내역 텍스트 빠른 입력·예수금 차액 자동 연동 추가 및 기존 이미지 업로드·OCR 코드 완전 제거 | `port/js/app.js`, `port/portfolio.html` | Tesseract OCR 의존 제거됨 |
+
+---
+
+## 2026-12-09 ~ 2026-12-13 (배당 이력 캐시 · UI 개선)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-13 | `e1c7782` (`2026-12-13-001`) | PC 종목잔고 테이블 폰트 크기 및 열 균형 개선 | `port/js/components/assetListTable.js`, `port/portfolio.html` | - |
+| 2026-12-12 | `f1961d4` (`2026-12-12-001`) | 모바일 종목잔고 클릭 토글 전체 종목 일괄 전환으로 수정 | `port/js/components/assetListTable.js` | - |
+| 2026-12-10 | `f76d47c` (`2026-12-10-001`) | 배당 이력 캐시 API 및 분배금 추이 실제·예상 하이브리드 차트 구현 | `.github/workflows/sync-prices.yml`, `functions/_utils/dividends.js`, `functions/api/dividends.js`, `functions/api/sync-dividends.js`, `port/js/components/dividendChart.js`, `sql/migrate_dividend_history.sql` | `dividend_history` 테이블 필요 |
+| 2026-12-09 | `bedbdf9` (`2026-12-09-001`) | 자산요약카드 `(Net Worth)` 영어 표기 제거 | `port/js/components/summaryCard.js` | - |
+
+---
+
+## 2026-12-06 ~ 2026-12-08 (인증 복원 · 건의/쪽지 · 예상이자 · 탭 개편)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-08 | `5d33722` (`2026-12-08-008`) | 상단 3탭 통합 및 거래내역 4개 하위 탭 세분화 | `port/js/app.js`, `port/portfolio.html` | - |
+| 2026-12-08 | `0ef8c5a` (`2026-12-08-007`) | 예상이자 탭 및 D1 금리 연동·정기 동기화 구현 | `.github/workflows/sync-interest-rates.yml`, `functions/api/interest-rates.js`, `functions/api/sync-interest-rates.js`, `port/js/components/expectedInterestView.js`, `sql/migrate_interest_rates.sql` | `account_interest_rates` 테이블 필요 |
+| 2026-12-07 ~ 12-08 | `138404e`, `d35093e`, `f4424aa`, `18448c8` | 자산비중·섹터테마·자산구성 3탭 확장 및 차트 개편 | `port/js/components/sectorThemeView.js`, `port/js/app.js`, `port/portfolio.html` | - |
+| 2026-12-07 | `761af77` (`2026-12-07-009`) | 국장·미장 마감 후 1일 2회(KST 06:17, 15:47) 스냅샷 스케줄 전환 | `.github/workflows/sync-prices.yml`, `functions/api/snapshot-daily.js` | - |
+| 2026-12-06 ~ 12-07 | `da90d6b` ~ `1616567` | 순수 텍스트 건의 게시판, 쪽지 발송/회신/소프트삭제, `MNG` 권한 및 `site_settings` 제어 추가 | `functions/api/suggestions.js`, `functions/api/admin-messages.js`, `functions/api/site-settings.js`, `sql/create_suggestions.sql`, `port/admin-users.html` | - |
+| 2026-12-06 | `1f79cc6` ~ `fc0f4f3` | 로그인 실패 시 자동 IP 차단(5분 내 5회) 및 IP 차단 관리 기능 추가 | `functions/api/ip-blocks.js`, `functions/api/auth.js`, `port/admin-users.html` | - |
+| 2026-12-06 | `931d10e` (`2026-12-06-011`) | 홈페이지 내 Google OAuth 인증 코드 및 안내 문구 완전 제거 (ID/PW + 이메일 인증 단일화) | `index.html`, `functions/api/auth/google.js`(삭제) | `9ce4dda`로 복원된 ID/PW·이메일 인증 체계 사용 |

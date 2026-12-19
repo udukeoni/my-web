@@ -1,0 +1,403 @@
+# my-web (`sleepingant`) 통합 프로젝트 지식 문서 (Gemini Gem Knowledge)
+
+- **프로젝트명**: `my-web` (서비스명: `sleepingant`)
+- **운영 URL**: `https://sleepingant.pages.dev`
+- **로컬 워크스페이스**: `D:\my-web`
+- **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
+- **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, 인라인 SVG (FontAwesome CDN 폴백 병행)
+- **문서 기준 시점**: 2026-12-19 (최신 커밋 `2499131` / `2026-12-19-010` 기준)
+- **관련 기준 문서**:
+  - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
+  - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
+  - 최근 변경 이력: [changelog-recent.md](file:///D:/my-web/docs/changelog-recent.md)
+
+---
+
+## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-19)
+
+1. **인증 및 보안 체계 전환 (ID/PW + 이메일 인증 + IP 자동 차단)**:
+   - 2026-12-05 Google OAuth 단일 인증에서 `9ce4dda` / `931d10e`(2026-12-06) 커밋을 거쳐 **ID/PW + 5자리 이메일 인증(`POST /api/register`, `POST /api/email-verify`, `POST /api/auth`)** 체계로 복원 및 단일화(`functions/api/auth/google.js` 제거).
+   - 비밀번호 3회 실패 후 4회차 시도 시 계정 자동 잠금(`is_locked = 1`, `status = 'LOCKED'`) 및 `admin_messages`에 `UNLOCK_REQUEST` 자동 생성.
+   - 동일 IP에서 5분 내 로그인 5회 이상 실패 시 `blocked_ips`에 12시간 자동 차단 등록, 관리자 화면에서 영구 차단(`is_permanent = 1`) 전환 및 해제 지원.
+   - `port/policy.html`(이용약관·개인정보처리방침·투자 면책 고지) 신설 및 회원가입 약관 동의(`terms_agreed`) 연동.
+2. **대시보드 탭 개편·예상이자·배당 하이브리드 차트·텍스트 빠른 입력**:
+   - 상단 뷰를 **자산현황(`OVERVIEW`) · 종목잔고(`HOLDINGS`) · 거래내역(`TRANSACTIONS`)** 3대 탭으로 통합하고, 거래내역 내부를 4개 하위 탭으로 세분화(`5d33722`).
+   - **예상이자 탭 (`expectedInterestView.js`, `/api/interest-rates`, `/api/sync-interest-rates`)**: 계좌별 예금·CMA 적용 금리(`account_interest_rates`)를 매일 09:00 KST 동기화해 예상 세후 이자 계산.
+   - **배당 이력 캐시 및 하이브리드 차트 (`/api/dividends`, `/api/sync-dividends`, `dividendChart.js`)**: `dividend_history` 테이블에 배당 이력을 캐싱하여 실제 수령액 + 예상 분배금을 월간 추이로 표시.
+   - **OCR 제거 및 텍스트 빠른 입력 (`65d0498`, `0867a51`)**: Tesseract.js 이미지 업로드·OCR 코드를 완전 제거하고, 텍스트 붙여넣기 기반 빠른 거래내역 입력 및 예수금 차액 자동 연동을 도입.
+3. **사용자·사이트 관리 확장 및 건의 게시판**:
+   - `MNG`(매니저) 권한 신설, 회원·관리자 양방향 쪽지함(답장·소프트삭제), 순수 텍스트 전용 건의 게시판(`suggestion_posts`, `suggestion_comments`, `suggestions.js`) 추가.
+   - `site_settings`로 회원가입 허용(`signup_enabled`) 및 건의 게시판 노출/권한 제어.
+   - `ADMIN` 전용 **사이트 관리** 메뉴(`/api/admin-site-stats`)에서 D1 테이블별 용량, 무료 한도 대비 사용률, 구조도 탐색기 제공.
+4. **개미빌리지 NPC 시뮬레이션 & 관리자 인라인 대시보드 (2026-12-19)**:
+   - `NPC` 권한 계정(`bf_ant` BF개미, `cm_ant` CM개미) 및 초기 5천만 원 계좌(`sql/migrate_npc_accounts.sql`), 로그·4단계 사고 타임테이블(`sql/migrate_village_ants.sql`) 도입.
+   - `/api/village-ants`로 1턴 매매 시뮬레이션, 4단계 타임테이블 조회, 내 포트폴리오 팝업, NPC 초기 리셋 제공.
+   - `images/village/` 배경(`.png`/`.gif`) 및 남·여 5티어 스프라이트 시트 서빙, `admin-users.html` 내 관리자용 포트폴리오 인라인 대시보드 추가.
+
+---
+
+## 2. 인프라 · 무인 배치 · 동기화 요약
+
+- **Cloudflare Pages + Functions**: `wrangler.toml`(`name = "my-web"`, `pages_build_output_dir = "."`, D1 바인딩 `DB` → `portfolio-db`).
+- **GitHub Actions 무인 배치 (`.github/workflows/*.yml` 실제 cron 기준)**:
+  - `daily_fgi.yml`: UTC `0 3,9,15,21 * * *` (KST 00:00, 06:00, 12:00, 18:00) → `POST /api/sync-fgi`
+  - `sync-prices.yml`: UTC `17 21 * * *` (KST 06:17, 미장 마감 후) & `47 6 * * *` (KST 15:47, 국장 마감 후) → `POST /api/sync-prices` → `POST /api/snapshot-daily` → `POST /api/sync-dividends`
+  - `sync-interest-rates.yml`: UTC `0 0 * * *` (매일 KST 09:00) → `POST /api/sync-interest-rates`
+- **로컬 D1 동기화 (`scripts/sync-d1.ps1`)**: 원격 D1 덤프(`backups/d1/`) → 로컬 D1 초기화·반영 → 14일 초과 백업 자동 정리 (`register-d1-sync-task.ps1`로 매일 23:30 작업 스케줄러 등록 가능).
+- **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간)를 검증하며 미인증 시 `/?login=1`로 리다이렉트(`/port/policy.html`, `/port/policy`는 공개 허용).
+
+> 전체 디렉토리 트리, 인증 상세 흐름, API 27종 전체 매핑은 [architecture.md](file:///D:/my-web/docs/architecture.md)를 참조하세요.
+
+---
+
+## 3. D1 (`portfolio-db`) 테이블 구성 요약
+
+- **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
+- **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
+- **개미빌리지 NPC**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`)
+
+> 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
+
+---
+
+## 4. 운영·개발·배포 주의사항
+
+1. **보안 및 시크릿 관리**: `.dev.vars`, `backups/`, `.wrangler/`, API 키/토큰/비밀번호는 절대 커밋하거나 문서에 포함하지 않는다.
+2. **정적 캐시 버스팅 & 문법 검증**: JS 수정 후에는 `node --check <파일>`로 문법을 검증하고, `port/portfolio.html`·`port/admin-users.html`의 `<script src="...?v=...">` 버전을 올린다.
+3. **해외주식 & `ALL` 합산**: 해외주식 계좌는 수량 6자리, 예수금 2자리(USD) 정밀도로 처리하며, `ALL` 뷰에서는 실시간 `USD/KRW` 환율을 곱해 원화(`KRW`)로 통합 합산한다(`functions/_utils/valuation.js`, `quotes.js`).
+4. **리밸런싱 밴드 계산**: `rebalance.js`는 DB에 `±2%p`를 저장하지만, 실제 화면 조회(`portfolio.js`, `app.js`)에서는 목표비중의 `±20%`(`target * 0.8` ~ `target * 1.2`) 기준으로 동적 판정한다.
+5. **로컬 쿠키 `Secure` 속성**: `http://localhost` / `http://127.0.0.1`에서는 정상 동작하나 사설 LAN IP(`http://192.168.x.x`)에서는 `Secure` 쿠키가 저장되지 않을 수 있다.
+6. **문서 갱신 및 병합 백업 규칙**: `RULES.md`에 따라 사용자가 명시적으로 요청할 때만 갱신하며, 갱신된 4개 문서를 합쳐 `docs/past_knowledge/sleepingant 프로젝트 통합 지식 문서 (YYYY-MM-DD).md`로 보관한다(중복 시 `_2`, `_3` 부여).
+
+
+---
+
+# my-web (`sleepingant`) 아키텍처 기준 문서
+
+- **최종 갱신일**: 2026-12-19 (기준 커밋: `2499131` / `2026-12-19-010`)
+- **운영 URL**: `https://sleepingant.pages.dev`
+- **로컬 워크스페이스**: `D:\my-web`
+
+---
+
+## 1. 인프라 및 기술 스택
+
+| 구분 | 구성 요소 | 비고 |
+|---|---|---|
+| **호스팅 / 런타임** | Cloudflare Pages + Cloudflare Pages Functions | 별도 빌드 단계 없이 루트(`.`) 정적 배포 + `functions/` 서버리스 라우팅 |
+| **데이터베이스** | Cloudflare D1 (`portfolio-db`, 바인딩 `env.DB`) | SQLite 기반. `scripts/sync-d1.ps1`로 원격→로컬 백업/동기화 |
+| **무인 배치** | GitHub Actions (`.github/workflows/*.yml`) | 공포탐욕지수(6시간), 주가·스냅샷·배당(1일 2회 KST), 예금·CMA 금리(매일 09:00 KST) |
+| **프론트엔드** | Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard, ApexCharts, 인라인 SVG | `port/portfolio.html` 등 `<script src="...?v=...">` 쿼리 캐시 버스팅 |
+| **외부 데이터 소스** | 네이버 증권(국내/해외 시세·자동완성·USD/KRW 환율·배당), Yahoo Finance(해외 배당), CNN FGI, Alternative.me(코인 FGI), 은행연합회/네이버 금리 | `functions/_utils/quotes.js`, `dividends.js` 캐시/TTL 적용 |
+
+---
+
+## 2. 디렉토리 구조
+
+```text
+D:\my-web
+├── index.html                           # 메인: 공포탐욕지수(S&P500·코인) + ID/PW 로그인·회원가입 모달
+├── wrangler.toml                        # Cloudflare Pages & D1(portfolio-db) 바인딩 설정
+├── RULES.md                             # 프로젝트 작업·문서·배포 규칙
+├── .github/workflows/
+│   ├── daily_fgi.yml                    # 6시간 주기 CNN FGI 동기화 (/api/sync-fgi)
+│   ├── sync-prices.yml                  # KST 06:17, 15:47 종가 동기화 → 일별 스냅샷 → 배당 동기화
+│   └── sync-interest-rates.yml          # KST 09:00 예금·CMA 적용 금리 동기화 (/api/sync-interest-rates)
+├── images/village/                      # 개미빌리지 배경(village-bg.png/.gif) 및 남/여 5티어 스프라이트 시트
+├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
+│   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
+│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·인라인 대시보드)
+│   ├── trend-history.html               # 일별 자산 변동 기록 장부 (1W/1M/3M/ALL, USD/KRW 환산)
+│   ├── policy.html                      # 이용약관·개인정보처리방침·투자 면책 고지 (비로그인 열람 허용)
+│   ├── css/
+│   │   ├── dashboard.css                # 시세 플래시·요약 펄스 애니메이션
+│   │   └── village-ants.css             # 개미빌리지 맵·스프라이트·타임테이블 모달 스타일
+│   └── js/
+│       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
+│       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
+│       ├── village-ants-ui.js           # 개미빌리지 UI·1턴 실행·타임테이블 모달·내 포트폴리오 팝업
+│       └── components/
+│           ├── summaryCard.js           # 총 순자산·평가손익·자산 추이 ApexCharts, 통화/수량 포맷터
+│           ├── treemapChart.js          # 자산 비중 트리맵
+│           ├── dividendChart.js         # 분배/배당금 연도별 월간 실제·예상 하이브리드 차트
+│           ├── sectorThemeView.js       # 섹터·테마 분석 뷰
+│           ├── expectedInterestView.js  # 예상이자 탭 뷰 (D1 금리 연동)
+│           └── assetListTable.js        # 보유종목 상세(밴드 리밸런싱) 및 거래원장 테이블/모바일 카드
+├── functions/                           # Cloudflare Pages Functions
+│   ├── port/_middleware.js              # /port/* 세션 쿠키(auth_token) 검증 게이트웨이 (/port/policy.html 예외)
+│   ├── _utils/
+│   │   ├── quotes.js                    # 국내/해외 시세 & USD/KRW 환율 4계층 캐시
+│   │   ├── valuation.js                 # 계좌·종합 자산 평가 및 NPC 초기 계좌/스냅샷 보장 공용 로직
+│   │   ├── dividends.js                 # 배당 이력 수집/캐시/예상 분배금 계산
+│   │   ├── password.js                  # 두벌식 한영 변환 + SHA-256 해시 유틸
+│   │   ├── mail.js                      # KST 시각 포맷 및 이메일 발송(인증번호·임시비밀번호)
+│   │   ├── ip-blocks.js                 # IP 차단 테이블 보장·만료(12시간) 정리 유틸
+│   │   └── board-filter.js              # 건의 게시판 순수 텍스트·보안 필터링
+│   └── api/                             # 서버리스 API 엔드포인트 (아래 4절 참조)
+├── sql/                                 # 스키마 및 마이그레이션 SQL (create_*, migrate_*, schema.sql, seed*.sql)
+├── scripts/
+│   ├── sync-d1.ps1                      # 원격 D1 export → 로컬 D1 초기화·반영 → 14일 초과 백업 정리
+│   └── register-d1-sync-task.ps1        # Windows 작업 스케줄러(MyWeb-D1-Daily-Sync, 매일 23:30) 등록
+└── docs/                                # 프로젝트 문서 및 past_knowledge/ 아카이브
+```
+
+---
+
+## 3. 인증 및 미들웨어 실제 동작
+
+> **참고**: 2026-12-05에 Google OAuth 단일 인증으로 전환한 적이 있으나, `9ce4dda`(2026-12-05) 및 `931d10e`(2026-12-06) 커밋으로 **Google OAuth(`functions/api/auth/google.js`)는 제거**되고 **ID/PW + 5자리 이메일 인증 방식**으로 복원되었습니다.
+
+1. **ID/PW 로그인 (`POST /api/auth`)**:
+   - `blocked_ips` 확인(12시간 자동 만료 IP 정리 포함) 후 차단된 IP는 즉시 거부.
+   - 두벌식 한영 오타 보정(`convertKorToEngKey`) + SHA-256 해시(`hashPassword`) 검증.
+   - `email_verified = 0` 또는 `status = 'PENDING'` 미인증 계정은 로그인 차단.
+   - 비밀번호 3회 실패 후 4회차 시도 시 `is_locked = 1`, `status = 'LOCKED'` 전환 및 `admin_messages`에 `UNLOCK_REQUEST` 쪽지 자동 생성.
+   - 동일 IP에서 5분 내 로그인 5회 이상 실패 시 `blocked_ips`에 12시간 자동 차단 등록(`SYSTEM_AUTO`).
+   - NPC 계정(`role = 'NPC'`)은 로그인 원천 차단.
+2. **세션 쿠키 & 미들웨어 (`functions/port/_middleware.js`, `GET /api/auth`)**:
+   - 로그인 성공 시 `{ user_id, nickname, role, must_change_password, timestamp }`를 Base64 인코딩해 `auth_token` 쿠키 발급 (`Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`).
+   - `/port/*` 요청은 `_middleware.js`에서 `auth_token` 검증 후 미인증 시 `/?login=1`로 302 리다이렉트(`/port/policy.html` 및 `/port/policy`는 공개 허용).
+   - `GET /api/auth`는 D1 `users`의 실시간 `status`, `is_locked`, `email_verified`, `role`을 재확인하며 이상 시 즉시 쿠키 만료.
+3. **회원가입·이메일 인증·비밀번호 변경**:
+   - `POST /api/register`: `site_settings.signup_enabled` 확인 후 약관 동의(`terms_agreed`), ID/닉네임/이메일/비밀번호 검증 및 등록.
+   - `POST /api/email-verify`: 5자리 난수 인증코드 발송 및 검증(`email_verifications`).
+   - `POST /api/change-password`: 로그인 사용자의 비밀번호 변경(`must_change_password` 해제 포함, NPC 차단).
+
+---
+
+## 4. API 엔드포인트 매핑 (`functions/api/*`)
+
+| 엔드포인트 | 메서드 | 주요 역할 |
+|---|---|---|
+| `/api/auth` | `POST` / `GET` / `DELETE` | ID/PW 로그인(잠금·IP차단 연동) / 세션·권한 실시간 확인 / 로그아웃 |
+| `/api/register` | `POST` | ID/PW 회원가입 (`signup_enabled` 설정 및 약관 동의 검증) |
+| `/api/email-verify` | `POST` | 5자리 이메일 인증코드 발송 및 검증 |
+| `/api/change-password` | `POST` | 본인 비밀번호 변경 (`must_change_password` 해제) |
+| `/api/portfolio` | `GET` | 사용자별 격리 계좌·보유잔고·원장·리밸런싱·스냅샷·환율 조회 (ADMIN은 NPC·대상 유저 조회 가능) |
+| `/api/accounts` | `POST` | 신규 계좌 개설 (투자 계좌는 `rebalance_settings`에 `CASH` 10% 기본값 생성) |
+| `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + `accounts.cash_balance`·`holdings`·`assets` 원자적 배치 갱신 |
+| `/api/rebalance` | `PUT` | 계좌별 목표비중 및 리밸런싱 밴드 저장 |
+| `/api/prices` | `GET` / `POST` | 국내/해외 실시간 시세·환율 배치 조회 및 장 상태·폴링 주기 반환 |
+| `/api/fx-rate` | `GET` | 실시간 `USD/KRW` 환율 단독 조회 |
+| `/api/search-stock` | `GET` | 네이버 증권 종목 자동완성 프록시 |
+| `/api/dividends` | `GET` | 종목별 배당·분배금 이력 및 예상 배당 조회 |
+| `/api/interest-rates` | `GET` / `PUT` | 계좌별 예금·CMA 적용 금리 조회 및 수동 수정 |
+| `/api/trend-history` | `GET` | `1W`/`1M`/`3M`/`ALL` 일별 자산 변동 스냅샷 조회 |
+| `/api/fgi` | `GET` | D1 최신 S&P500 공포탐욕지수 조회 |
+| `/api/sync-fgi` | `POST` | CNN 공포탐욕지수 수집 → D1 저장 (GitHub Actions / 수동) |
+| `/api/sync-prices` | `POST` | 전체 `assets` 현재가 강제 동기화 (GitHub Actions) |
+| `/api/snapshot-daily` | `POST` | 계좌별 및 `{user_id}_ALL` 일별 자산 스냅샷 저장 (GitHub Actions) |
+| `/api/sync-dividends` | `POST` | 보유 종목 배당·분배금 이력 동기화 (GitHub Actions) |
+| `/api/sync-interest-rates` | `POST` | 예금·CMA 금리 D1 동기화 (GitHub Actions) |
+| `/api/admin-users` | `GET` / `PUT` / `DELETE` | 회원 목록·감사로그 조회(ADMIN/MNG/USER 분기), 권한(`ADMIN`/`MNG`/`USER`)·상태 수정, 연쇄 삭제 |
+| `/api/admin-messages` | `GET` / `POST` / `PATCH` / `PUT` | 회원/관리자 쪽지함, 답장·소프트삭제, 잠금 해제 및 임시 비밀번호 메일 발송 |
+| `/api/ip-blocks` | `GET` / `POST` / `PATCH` / `DELETE` | 차단 IP 목록 조회, 수동 차단, 12시간↔영구차단 전환, 차단 해제 |
+| `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
+| `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판 허용 등 전역 설정 조회/수정(ADMIN) |
+| `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 |
+| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC(`bf_ant`, `cm_ant`) 상태 조회, 1턴 매매 실행, 4단계 타임테이블, 초기 리셋 |
+
+---
+
+## 5. 주요 비즈니스 로직 요약
+
+1. **국내·해외 혼합 포트폴리오 및 실시간 시세 4계층 캐시 (`quotes.js`, `valuation.js`)**:
+   - 시세·환율은 `L0(메모리 Map)` → `L1(Edge Cache)` → `L2(D1 price_cache)` → `L3(네이버 증권 API)` 순으로 조회하며, 실패 시 L2 stale 값 또는 기본 폴백(`1350`원)을 사용.
+   - `해외주식` 계좌는 수량 소수점 6자리, 예수금(USD) 소수점 2자리로 계산하며, `ALL` 종합 뷰에서는 실시간 `USD/KRW` 환율을 곱해 원화(`KRW`)로 통합 합산.
+2. **예상이자 및 배당 하이브리드 차트 (`interest-rates.js`, `dividends.js`)**:
+   - 파킹통장/CMA/예수금 계좌별 적용 금리(`account_interest_rates`)를 D1에 일일 동기화해 세후 예상 이자를 산출.
+   - 배당금은 `trade_logs` 실제 수령 내역과 `dividend_history` 기반 예상 분배금을 결합해 월간 추이 차트를 렌더링.
+3. **권한 체계 (`ADMIN` / `MNG` / `USER` / `NPC`)**:
+   - `ADMIN`: 전체 회원/로그/IP차단/쪽지/사이트관리/개미빌리지 제어 및 타 계좌 인라인 대시보드 조회.
+   - `MNG`: 매니저 권한(건의 게시판 답변·진행상태 변경 등 제한적 관리).
+   - `USER`: 본인 포트폴리오·내 정보·내 로그·내 쪽지함·건의 게시판 이용.
+   - `NPC` (`bf_ant`, `cm_ant`): 로그인 불가 가상 투자자. 개미빌리지 1턴 시뮬레이션으로 실제 `trade_logs`/`holdings`/`accounts`를 갱신하며 4단계 타임테이블(`legend_ant_timetables`)을 기록.
+
+
+---
+
+# my-web (`portfolio-db`) D1 데이터베이스 스키마 명세
+
+- **데이터베이스명**: `portfolio-db` (바인딩: `env.DB`)
+- **Database ID**: `bbb7a8ae-a9bb-4bd8-a639-f63a04696070`
+- **기준 출처**: `sql/schema.sql`, `sql/create_*.sql`, `sql/migrate_*.sql` 전체 및 최신 원격 D1 백업(`backups/d1/portfolio-db_2026-12-18_23-48.sql`)
+- **스키마 관리 주의**: `sql/schema.sql`은 초기 통합 스키마로 실제 운영 D1과 일부 차이(예: `rebalance_settings.setting_id` 미존재, `ALTER TABLE` 확장 컬럼 등)가 있습니다. 운영 기준은 아래 마이그레이션 반영 스키마입니다.
+
+---
+
+## 1. 포트폴리오 · 시세 · 자산 스냅샷 테이블
+
+### 1.1 `accounts` (사용자별 계좌)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `account_id` | TEXT | `PRIMARY KEY` | 계좌 식별자 (`MIRAE_01`, `BF_ANT_MAIN` 등) |
+| `account_name` | TEXT | `NOT NULL` | 계좌 표시명 |
+| `broker` | TEXT | `NOT NULL` | 증권사/은행명 |
+| `account_type` | TEXT | `NOT NULL` | `일반계좌`, `ISA`, `연금저축`, `IRP`, `해외주식`, `파킹통장`, `수시입출금` |
+| `strategy` | TEXT | | 계좌 투자 전략 메모 |
+| `cash_balance` | INTEGER | `DEFAULT 0` | 예수금/잔액 (해외주식은 SQLite 동적 타이핑으로 소수점 2자리 USD 저장) |
+| `user_id` | TEXT | `DEFAULT 'antmaster84'` | 소유 사용자 ID (`users.user_id`) |
+
+### 1.2 `assets` (종목 마스터 및 현재가)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `ticker` | TEXT | `PRIMARY KEY` | 국내 6자리 종목코드 또는 해외 티커(`VOO`, `SCHD` 등) |
+| `asset_name` | TEXT | `NOT NULL` | 종목명 |
+| `sector` | TEXT | | 섹터/테마 분류 |
+| `current_price` | INTEGER | `DEFAULT 0` | 최근 동기화 현재가 (해외 종목은 소수점 USD) |
+| `daily_change_rate` | REAL | `DEFAULT 0` | 전일 대비 등락률(%) |
+
+### 1.3 `holdings` (계좌별 보유 잔고)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `holding_id` | INTEGER | `PRIMARY KEY AUTOINCREMENT` | 보유 행 ID |
+| `account_id` | TEXT | `NOT NULL`, FK → `accounts` | 계좌 ID |
+| `ticker` | TEXT | `NOT NULL`, FK → `assets` | 종목 코드 |
+| `quantity` | INTEGER | `NOT NULL` | 보유 수량 (해외 소수점 거래 시 최대 6자리 REAL 저장) |
+| `avg_buy_price` | INTEGER | `NOT NULL` | 평균 매입단가 |
+| `target_weight` | REAL | `DEFAULT 0.0` | 목표 비중(%) |
+| `total_buy_amount` | INT | `DEFAULT 0` | 총 매입원가 |
+- **제약**: `UNIQUE (account_id, ticker)`
+
+### 1.4 `trade_logs` (거래 원장)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `trade_id` | INTEGER | `PRIMARY KEY AUTOINCREMENT` | 거래 ID |
+| `account_id` | TEXT | `NOT NULL`, FK → `accounts` | 계좌 ID |
+| `trade_date` | TEXT | `NOT NULL` | 거래일 (`YYYY-MM-DD`) |
+| `trade_type` | TEXT | `NOT NULL` | `매수`, `매도`, `분배금`, `배당금`, `이자`, `입금`, `출금` |
+| `ticker` | TEXT | `NOT NULL` | 종목코드, 계좌ID(이자), 또는 `CASH`(입출금) |
+| `quantity` | REAL | | 거래 수량 |
+| `unit_price` | REAL | | 거래 단가 |
+| `settle_amount` | REAL | `NOT NULL` | 정산 금액 |
+| `fee` | REAL | `DEFAULT 0` | 수수료/세금 합산 기록 |
+| `tax` | REAL | `DEFAULT 0` | 원천징수세 |
+| `memo` | TEXT | | 비고 |
+
+### 1.5 `rebalance_settings` (`sql/create_rebalance.sql`)
+- 컬럼: `account_id` (PK 1), `ticker` (PK 2, 예수금은 `'CASH'`), `target_weight` (`REAL NOT NULL DEFAULT 0.0`), `band_min` (`REAL NOT NULL DEFAULT 0.0`), `band_max` (`REAL NOT NULL DEFAULT 0.0`)
+- 시드: `MIRAE_PENSION` 계좌 8대 자산(ETF 7종 + `CASH` 10.0%) 기준값 포함.
+
+### 1.6 `daily_snapshots` & `intraday_snapshots`
+- **`daily_snapshots`**: `snapshot_id` (PK), `snapshot_date`, `account_id` (개별 계좌 또는 `{user_id}_ALL`), `invested`, `net_worth`, `updated_at`, `UNIQUE(snapshot_date, account_id)`
+- **`intraday_snapshots`**: `id` (PK), `recorded_at`, `account_id`, `net_worth`, `invested`
+
+### 1.7 `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
+- **`price_cache`**: `ticker` (PK, 환율은 `'FX_USDKRW'`), `name`, `price`, `prev_close`, `change_amount`, `change_rate`, `market_status`, `traded_at`, `fetched_at`
+- **`fgi_data`**: `date` (PK), `score`, `rating`, `updated_at`
+- **`account_interest_rates`** (`sql/migrate_interest_rates.sql`): `account_id` (PK), `product_name`, `annual_rate`, `base_rate`, `tax_rate` (`DEFAULT 15.4`), `source_type`, `rate_as_of`, `updated_at`
+  - 시드: `SAMSUNG_CMA` (`3.07%`), `WELCOME_PARK` (`3.30%`, `base_rate 0.80%`) 기본 삽입(`ON CONFLICT DO NOTHING`).
+- **`dividend_history`** (`sql/migrate_dividend_history.sql`): `id` (PK), `ticker`, `market` (`KR`\|`US`), `pay_month` (`1`~`12`), `ex_date`, `pay_date`, `event_date`, `dps`, `currency` (`KRW`\|`USD`), `source` (`naver`\|`yahoo`\|`trade_logs`), `updated_at`, `UNIQUE (ticker, event_date, source)`
+  - 인덱스: `idx_dividend_history_ticker_month ON dividend_history (ticker, pay_month)`
+
+---
+
+## 2. 사용자 · 인증 · 보안 · 커뮤니티 테이블
+
+### 2.1 `users` (`create_users.sql` + `migrate_google_oauth.sql` + `migrate_auth_restore.sql` + `migrate_terms_consent.sql`)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `user_no` | INTEGER | `PRIMARY KEY AUTOINCREMENT` | 내부 순번 |
+| `user_id` | TEXT | `UNIQUE NOT NULL` | 사용자 ID |
+| `password_hash` | TEXT | `NOT NULL` | SHA-256 해시 (NPC는 로그인 차단 마커) |
+| `nickname` | TEXT | `NOT NULL` | 표시 닉네임 |
+| `role` | TEXT | `DEFAULT 'USER'` | `ADMIN` \| `MNG` \| `USER` \| `NPC` |
+| `status` | TEXT | `DEFAULT 'ACTIVE'` | `ACTIVE` \| `BLOCKED` \| `LOCKED` \| `PENDING` |
+| `created_at` | TEXT | `DEFAULT (datetime('now', 'localtime'))` | 가입 일시 |
+| `email` | TEXT | | 인증 이메일 |
+| `failed_attempts` | INTEGER | `DEFAULT 0` | 연속 로그인 실패 횟수 |
+| `google_id` | TEXT | | (`migrate_google_oauth.sql`) Google ID (하위 호환용) |
+| `auth_provider` | TEXT | `DEFAULT 'local'` | (`migrate_google_oauth.sql`) `local` \| `google` \| `npc` |
+| `email_verified` | INTEGER | `DEFAULT 1` | (`migrate_auth_restore.sql`) 이메일 인증 여부 |
+| `is_locked` | INTEGER | `DEFAULT 0` | (`migrate_auth_restore.sql`) 계정 잠금 여부 |
+| `locked_at` | TEXT | | (`migrate_auth_restore.sql`) 잠금 시각 (KST) |
+| `must_change_password` | INTEGER | `DEFAULT 0` | (`migrate_auth_restore.sql`) 임시 비번 로그인 후 변경 강제 |
+| `terms_agreed` | INTEGER | `DEFAULT 0` | (`migrate_terms_consent.sql`) 약관 동의 여부 |
+| `terms_agreed_at` | TEXT | | (`migrate_terms_consent.sql`) 약관 동의 시각 (KST) |
+| `terms_version` | TEXT | | (`migrate_terms_consent.sql`) 동의 약관 버전 |
+- **인덱스**: `CREATE UNIQUE INDEX idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;`
+
+### 2.2 `login_logs` & `blocked_ips` (`migrate_ip_blocks_permanent.sql`)
+- **`login_logs`**: `log_id` (PK), `user_id`, `ip_address`, `user_agent`, `login_status` (`SUCCESS` \| `FAIL`), `attempt_time`
+- **`blocked_ips`**: `block_id` (PK), `ip_address` (`UNIQUE NOT NULL`), `user_id`, `attempt_time`, `reason`, `blocked_by`, `blocked_at`, `is_permanent` (`0`: 12시간 만료, `1`: 영구), `expires_at`
+
+### 2.3 `email_verifications`, `site_settings`, `admin_messages`
+- **`email_verifications`** (`migrate_auth_restore.sql`): `verify_id` (PK), `email`, `code`, `verified`, `expires_at`, `created_at`
+  - 인덱스: `idx_email_verifications_email ON email_verifications(email, verify_id)`
+- **`site_settings`**: `setting_key` (PK), `setting_value`, `updated_by`, `updated_at`
+- **`admin_messages`** (`migrate_auth_restore.sql` + 런타임 확장): `msg_id` (PK), `user_id`, `msg_type` (`DEFAULT 'UNLOCK_REQUEST'`), `title`, `content`, `is_read`, `is_resolved`, `created_at`, `sender_user_id`, `sender_nickname`, `recipient_user_id`, `recipient_nickname`, `prefix`, `parent_msg_id`, `is_deleted`, `deleted_at`, `sender_deleted_at`, `recipient_deleted_at`
+  - 인덱스: `idx_admin_messages_user_resolved`, `idx_admin_messages_recipient`, `idx_admin_messages_sender`
+
+### 2.4 `suggestion_posts` & `suggestion_comments` (`create_suggestions.sql` + 런타임 확장)
+- **`suggestion_posts`**: `post_id` (PK), `author_user_id`, `author_nickname`, `author_role`, `category`, `title`, `content`, `status` (`OPEN` \| `IN_PROGRESS` \| `ANSWERED` \| `CLOSED`), `created_at`, `updated_at`, `is_deleted`, `deleted_at`, `deleted_by_role`
+  - 인덱스: `idx_suggestion_posts_created_at ON suggestion_posts (post_id DESC)`
+- **`suggestion_comments`**: `comment_id` (PK), `post_id`, `author_user_id`, `author_nickname`, `author_role`, `content`, `created_at`, `updated_at`, `is_deleted`, `deleted_at`, `deleted_by_role`
+  - 인덱스: `idx_suggestion_comments_post_id ON suggestion_comments (post_id, comment_id ASC)`
+
+---
+
+## 3. 개미빌리지 NPC 시뮬레이션 (`migrate_npc_accounts.sql`, `migrate_village_ants.sql`)
+
+- **시드 (`migrate_npc_accounts.sql`)**: `bf_ant`(BF개미, `BF_ANT_MAIN`)와 `cm_ant`(CM개미, `CM_ANT_MAIN`) 계정을 `role='NPC'`, `auth_provider='npc'`로 멱등 생성하고, 각 초기 예수금 `50,000,000`원 및 `{user_id}_ALL` 당일 스냅샷을 초기화.
+- **`legend_ant_logs`**: `log_id` (PK), `ant_id`, `turn_id`, `action_type` (`매수`\|`매도`\|`관망`), `ticker`, `asset_name`, `quantity`, `unit_price`, `settle_amount`, `headline`, `reason`, `tier`, `net_worth`, `profit_rate`, `created_at`
+  - 인덱스: `idx_legend_ant_logs_ant_created (ant_id, created_at DESC, log_id DESC)`, `idx_legend_ant_logs_turn (turn_id, ant_id)`
+- **`legend_ant_timetables`**: `step_id` (PK), `turn_id`, `ant_id`, `step_order` (`1`~`4`), `step_key` (`MARKET_ANALYSIS`, `STOCK_SELECTION`, `ALLOCATION_SIZING`, `TRADE_EXECUTION`), `step_title`, `status`, `summary`, `detail_json`, `created_at`
+  - 제약/인덱스: `UNIQUE (turn_id, ant_id, step_order)`, `idx_legend_ant_timetables_ant_created (ant_id, created_at DESC, step_order ASC)`
+
+
+---
+
+# my-web (`sleepingant`) 최근 변경 이력
+
+- **기준 기간**: 2026-12-06 ~ 2026-12-19 (최신 커밋: `2499131` / `2026-12-19-010`)
+- 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-19 (개미빌리지 NPC · 인라인 대시보드)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-19 | `2499131` (`2026-12-19-010`) | 개미빌리지 상단 버튼 정리 및 타임테이블 모달 초기화 추가 | `port/admin-users.html`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `372b7cb` (`2026-12-19-009`) | 개미빌리지 배경 비율 보정 및 랜드마크 오버레이 제거 | `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `df29bbe`, `657ba58`, `7c4be83` (`007`~`008`) | 개미빌리지 배경·남여 5종 스프라이트 시트 리뉴얼 및 `images/village/` 정적 에셋 서빙 경로/폴백 보강 | `images/village/*`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | Pages 루트 정적 서빙 경로(`images/village/`) 기준 유지 |
+| 2026-12-19 | `5b35c43` (`2026-12-19-006`) | `trade_logs` 컬럼 오류 수정 및 카드 ID 노출 숨김 | `functions/api/village-ants.js`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `84c0eb7` (`2026-12-19-005`) | 개미빌리지 내 포트폴리오 팝업 및 NPC 초기상태 리셋 기능 추가 | `functions/api/village-ants.js`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `8f132f9` (`2026-12-19-004`) | 관리자용 포트폴리오 인라인 대시보드 메뉴 추가 | `functions/api/portfolio.js`, `port/admin-users.html` | ADMIN 전용 타 계정 조회 |
+| 2026-12-19 | `a3f3acb`, `cad017c`, `11d03bf` (`001`~`003`) | NPC(`bf_ant`, `cm_ant`) 권한 체계·계좌 초기화, 1턴 매매 엔진·4단계 타임테이블 API 및 개미빌리지 UI 신설 | `functions/_utils/valuation.js`, `functions/api/village-ants.js`, `functions/api/auth.js`, `functions/api/admin-users.js`, `sql/migrate_npc_accounts.sql`, `sql/migrate_village_ants.sql`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | 원격/로컬 D1에 `migrate_npc_accounts.sql`, `migrate_village_ants.sql` 적용 필요 |
+
+---
+
+## 2026-12-18 (사이트 관리 · IP 영구차단 · OCR 제거 및 텍스트 빠른 입력)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-18 | `0c02a4d`, `171eb6b` (`006`~`007`) | 관리자 전용 사이트 관리 메뉴(운영 계기판, 무료 한도·유료 전환 판별, 구조도 탐색기) 추가 | `functions/api/admin-site-stats.js`, `port/admin-users.html` | ADMIN 전용 |
+| 2026-12-18 | `f6ad5eb` (`2026-12-18-005`) | IP 차단 12시간 자동 만료 및 영구차단 전환 기능 추가 | `functions/_utils/ip-blocks.js`, `functions/api/auth.js`, `functions/api/ip-blocks.js`, `port/admin-users.html`, `sql/migrate_ip_blocks_permanent.sql` | `blocked_ips` 테이블 `is_permanent`, `expires_at` 컬럼 필요 |
+| 2026-12-18 | `e4f108d` (`2026-12-18-004`) | 보유종목상세·밴드리밸런싱·거래내역 세부 탭 기본 폰트 12px 통일 | `port/js/components/assetListTable.js`, `port/portfolio.html` | - |
+| 2026-12-18 | `65d0498`, `0867a51`, `d33e1dc` (`001`~`003`) | 거래내역 텍스트 빠른 입력·예수금 차액 자동 연동 추가 및 기존 이미지 업로드·OCR 코드 완전 제거 | `port/js/app.js`, `port/portfolio.html` | Tesseract OCR 의존 제거됨 |
+
+---
+
+## 2026-12-09 ~ 2026-12-13 (배당 이력 캐시 · UI 개선)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-13 | `e1c7782` (`2026-12-13-001`) | PC 종목잔고 테이블 폰트 크기 및 열 균형 개선 | `port/js/components/assetListTable.js`, `port/portfolio.html` | - |
+| 2026-12-12 | `f1961d4` (`2026-12-12-001`) | 모바일 종목잔고 클릭 토글 전체 종목 일괄 전환으로 수정 | `port/js/components/assetListTable.js` | - |
+| 2026-12-10 | `f76d47c` (`2026-12-10-001`) | 배당 이력 캐시 API 및 분배금 추이 실제·예상 하이브리드 차트 구현 | `.github/workflows/sync-prices.yml`, `functions/_utils/dividends.js`, `functions/api/dividends.js`, `functions/api/sync-dividends.js`, `port/js/components/dividendChart.js`, `sql/migrate_dividend_history.sql` | `dividend_history` 테이블 필요 |
+| 2026-12-09 | `bedbdf9` (`2026-12-09-001`) | 자산요약카드 `(Net Worth)` 영어 표기 제거 | `port/js/components/summaryCard.js` | - |
+
+---
+
+## 2026-12-06 ~ 2026-12-08 (인증 복원 · 건의/쪽지 · 예상이자 · 탭 개편)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-08 | `5d33722` (`2026-12-08-008`) | 상단 3탭 통합 및 거래내역 4개 하위 탭 세분화 | `port/js/app.js`, `port/portfolio.html` | - |
+| 2026-12-08 | `0ef8c5a` (`2026-12-08-007`) | 예상이자 탭 및 D1 금리 연동·정기 동기화 구현 | `.github/workflows/sync-interest-rates.yml`, `functions/api/interest-rates.js`, `functions/api/sync-interest-rates.js`, `port/js/components/expectedInterestView.js`, `sql/migrate_interest_rates.sql` | `account_interest_rates` 테이블 필요 |
+| 2026-12-07 ~ 12-08 | `138404e`, `d35093e`, `f4424aa`, `18448c8` | 자산비중·섹터테마·자산구성 3탭 확장 및 차트 개편 | `port/js/components/sectorThemeView.js`, `port/js/app.js`, `port/portfolio.html` | - |
+| 2026-12-07 | `761af77` (`2026-12-07-009`) | 국장·미장 마감 후 1일 2회(KST 06:17, 15:47) 스냅샷 스케줄 전환 | `.github/workflows/sync-prices.yml`, `functions/api/snapshot-daily.js` | - |
+| 2026-12-06 ~ 12-07 | `da90d6b` ~ `1616567` | 순수 텍스트 건의 게시판, 쪽지 발송/회신/소프트삭제, `MNG` 권한 및 `site_settings` 제어 추가 | `functions/api/suggestions.js`, `functions/api/admin-messages.js`, `functions/api/site-settings.js`, `sql/create_suggestions.sql`, `port/admin-users.html` | - |
+| 2026-12-06 | `1f79cc6` ~ `fc0f4f3` | 로그인 실패 시 자동 IP 차단(5분 내 5회) 및 IP 차단 관리 기능 추가 | `functions/api/ip-blocks.js`, `functions/api/auth.js`, `port/admin-users.html` | - |
+| 2026-12-06 | `931d10e` (`2026-12-06-011`) | 홈페이지 내 Google OAuth 인증 코드 및 안내 문구 완전 제거 (ID/PW + 이메일 인증 단일화) | `index.html`, `functions/api/auth/google.js`(삭제) | `9ce4dda`로 복원된 ID/PW·이메일 인증 체계 사용 |

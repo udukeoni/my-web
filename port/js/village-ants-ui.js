@@ -89,11 +89,7 @@
     genderPrefs: {},
     avatarPrefs: {},
     avatarPickerTargetId: '',
-    actorPositions: {
-      bf_ant: { left: 13, top: 49, targetLeft: 13, targetTop: 49, pathQueue: [], zoneIdx: 8, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
-      cm_ant: { left: 87, top: 49, targetLeft: 87, targetTop: 49, pathQueue: [], zoneIdx: 9, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 },
-      self_user: { left: 50, top: 85, targetLeft: 50, targetTop: 85, pathQueue: [], zoneIdx: 7, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 }
-    }
+    actorPositions: {}
   };
 
   function escapeHtml(str) {
@@ -1134,28 +1130,248 @@
     return actors;
   }
 
-  function pickNextPatrolTarget(actor, idx, current) {
-    const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
-    const goActionZone = current.zoneIdx % 2 === 0 && !actor.isUser;
-    const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_PATROL_NODES.length;
-    const zone = goActionZone
-      ? getZoneForAction(actionMeta.key, idx)
-      : VILLAGE_PATROL_NODES[nextZoneIdx];
+  function getDefaultSpawnNodeIndex(actorId, idx) {
+    if (actorId === 'bf_ant') return 8;
+    if (actorId === 'cm_ant') return 9;
+    if (actorId === 'self_user') return 7;
 
-    const jitterX = ((idx % 3) - 1) * 2.2;
-    const jitterY = ((idx % 2) === 0 ? 1.8 : -1.8);
-    const snapped = snapToNearestWalkable(zone.left + jitterX, zone.top + jitterY);
+    const occupiedKeys = new Set();
+    Object.entries(state.actorPositions).forEach(([otherId, otherPos]) => {
+      if (otherId === actorId || !otherPos) return;
+      if (otherPos.targetNode?.key) occupiedKeys.add(otherPos.targetNode.key);
+      const nearIdx = VILLAGE_PATROL_NODES.findIndex(
+        n => Math.hypot(n.left - otherPos.left, n.top - otherPos.top) < 5
+      );
+      if (nearIdx >= 0) occupiedKeys.add(VILLAGE_PATROL_NODES[nearIdx].key);
+    });
+
+    const startIdx = (hashString(actorId) + idx * 5) % VILLAGE_PATROL_NODES.length;
+    for (let step = 0; step < VILLAGE_PATROL_NODES.length; step += 1) {
+      const candidateIdx = (startIdx + step) % VILLAGE_PATROL_NODES.length;
+      if (!occupiedKeys.has(VILLAGE_PATROL_NODES[candidateIdx].key)) {
+        return candidateIdx;
+      }
+    }
+    return startIdx;
+  }
+
+  function getSlotOffsetForActor(actorId, baseNode, extraAngleStep = 0) {
+    if (!baseNode) return snapToNearestWalkable(50, 85);
+    if (baseNode.area === 'bridge') {
+      return snapToNearestWalkable(baseNode.left, baseNode.top);
+    }
+    const h = hashString(actorId);
+    const angle = ((h % 360) * Math.PI) / 180 + extraAngleStep * (Math.PI / 2);
+    const radius = 2.0 + ((h >>> 8) % 12) / 10;
+    const rawX = baseNode.left + Math.cos(angle) * radius;
+    const rawY = baseNode.top + Math.sin(angle) * radius;
+    const snapped = snapToNearestWalkable(rawX, rawY);
+    if (isWalkablePoint(snapped.left, snapped.top)) {
+      return snapped;
+    }
+    return snapToNearestWalkable(baseNode.left, baseNode.top);
+  }
+
+  function createActorState(actorId, idx, overrides = {}) {
+    const spawnNodeIdx = Number.isInteger(overrides.zoneIdx)
+      ? ((overrides.zoneIdx % VILLAGE_PATROL_NODES.length) + VILLAGE_PATROL_NODES.length) % VILLAGE_PATROL_NODES.length
+      : getDefaultSpawnNodeIndex(actorId, idx);
+    const spawnNode = VILLAGE_PATROL_NODES[spawnNodeIdx] || VILLAGE_PATROL_NODES[7];
+    const spawnPt = Number.isFinite(overrides.left) && Number.isFinite(overrides.top)
+      ? snapToNearestWalkable(overrides.left, overrides.top)
+      : getSlotOffsetForActor(actorId, spawnNode);
+
     return {
-      targetLeft: snapped.left,
-      targetTop: snapped.top,
-      zoneIdx: nextZoneIdx,
+      currentPos: { left: spawnPt.left, top: spawnPt.top },
+      left: spawnPt.left,
+      top: spawnPt.top,
+      targetLeft: spawnPt.left,
+      targetTop: spawnPt.top,
+      targetNode: {
+        key: spawnNode.key,
+        label: spawnNode.label,
+        left: spawnPt.left,
+        top: spawnPt.top,
+        zoneIdx: spawnNodeIdx
+      },
+      pathQueue: Array.isArray(overrides.pathQueue) ? overrides.pathQueue : [],
+      zoneIdx: spawnNodeIdx,
+      motion: overrides.motion || 'watch',
+      facing: overrides.facing ?? (actorId === 'cm_ant' ? -1 : idx % 2 === 1 ? -1 : 1),
+      walkPhase: 0,
+      pauseUntil: overrides.pauseUntil ?? 0,
+      stuckTimer: 0,
+      lastProgressPos: { left: spawnPt.left, top: spawnPt.top },
+      cooldownNodes: {},
+      lastFailedDir: null,
+      failedDirUntil: 0
+    };
+  }
+
+  function ensureActorPosition(actorId, idx, overrides = {}) {
+    const existing = state.actorPositions[actorId];
+    if (existing) {
+      if (!existing.currentPos || !Number.isFinite(existing.currentPos.left) || !Number.isFinite(existing.currentPos.top)) {
+        const snapped = snapToNearestWalkable(existing.left, existing.top);
+        existing.left = snapped.left;
+        existing.top = snapped.top;
+        existing.currentPos = { left: snapped.left, top: snapped.top };
+      }
+      if (!existing.lastProgressPos) {
+        existing.lastProgressPos = { left: existing.left, top: existing.top };
+      }
+      if (!Number.isFinite(existing.stuckTimer)) {
+        existing.stuckTimer = 0;
+      }
+      if (!existing.cooldownNodes || typeof existing.cooldownNodes !== 'object') {
+        existing.cooldownNodes = {};
+      }
+      return existing;
+    }
+    const created = createActorState(actorId, idx, overrides);
+    state.actorPositions[actorId] = created;
+    return created;
+  }
+
+  function pickNextPatrolTarget(actor, idx, current, now = performance.now()) {
+    const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
+    const occupiedKeys = new Set();
+    const otherPoints = [];
+
+    Object.entries(state.actorPositions).forEach(([otherId, otherPos]) => {
+      if (otherId === actor.ant_id || !otherPos) return;
+      if (otherPos.targetNode?.key) {
+        occupiedKeys.add(otherPos.targetNode.key);
+      }
+      if (Number.isFinite(otherPos.targetLeft) && Number.isFinite(otherPos.targetTop)) {
+        otherPoints.push({ left: otherPos.targetLeft, top: otherPos.targetTop });
+      }
+      if (Number.isFinite(otherPos.left) && Number.isFinite(otherPos.top)) {
+        otherPoints.push({ left: otherPos.left, top: otherPos.top });
+      }
+    });
+
+    const cooldowns = current.cooldownNodes || {};
+    const hasFailedDir = Boolean(current.lastFailedDir && now < (current.failedDirUntil || 0));
+
+    const allCandidates = VILLAGE_PATROL_NODES.map((node, nodeIdx) => ({ node, nodeIdx }))
+      .filter(({ node, nodeIdx }) => {
+        if (nodeIdx === current.zoneIdx) return false;
+        if (Math.hypot(node.left - current.left, node.top - current.top) < 4.0) return false;
+        if ((cooldowns[node.key] || 0) > now) return false;
+        if (hasFailedDir) {
+          const dx = node.left - current.left;
+          const dy = node.top - current.top;
+          const len = Math.hypot(dx, dy);
+          if (len > 0.01) {
+            const dot = (dx / len) * current.lastFailedDir.dx + (dy / len) * current.lastFailedDir.dy;
+            if (dot > 0.78) return false;
+          }
+        }
+        return true;
+      });
+
+    const preferred = allCandidates.filter(({ node }) => {
+      if (occupiedKeys.has(node.key)) return false;
+      return !otherPoints.some(p => Math.hypot(p.left - node.left, p.top - node.top) < 5.0);
+    });
+
+    const pool = preferred.length > 0
+      ? preferred
+      : allCandidates.length > 0
+        ? allCandidates
+        : VILLAGE_PATROL_NODES.map((node, nodeIdx) => ({ node, nodeIdx }))
+            .filter(({ nodeIdx }) => nodeIdx !== current.zoneIdx);
+
+    let chosen = null;
+    if (!actor.isUser && current.zoneIdx % 2 === 0) {
+      const actionZone = getZoneForAction(actionMeta.key, idx);
+      chosen = pool.find(({ node }) => node.key === actionZone.key) || null;
+    }
+
+    if (!chosen && pool.length > 0) {
+      const seed = (current.zoneIdx + 1 + (idx % 5) + (hashString(actor.ant_id) % 7)) % pool.length;
+      chosen = pool[seed];
+    }
+
+    const chosenNode = chosen ? chosen.node : VILLAGE_PATROL_NODES[(current.zoneIdx + 1) % VILLAGE_PATROL_NODES.length];
+    const chosenNodeIdx = chosen ? chosen.nodeIdx : (current.zoneIdx + 1) % VILLAGE_PATROL_NODES.length;
+
+    let targetPt = getSlotOffsetForActor(actor.ant_id, chosenNode, 0);
+    for (let angleStep = 1; angleStep <= 3; angleStep += 1) {
+      const tooClose = otherPoints.some(p => Math.hypot(p.left - targetPt.left, p.top - targetPt.top) < 3.5);
+      if (!tooClose) break;
+      const altPt = getSlotOffsetForActor(actor.ant_id, chosenNode, angleStep);
+      if (isWalkablePoint(altPt.left, altPt.top)) {
+        targetPt = altPt;
+      }
+    }
+
+    return {
+      targetLeft: targetPt.left,
+      targetTop: targetPt.top,
+      targetNode: {
+        key: chosenNode.key,
+        label: chosenNode.label,
+        left: targetPt.left,
+        top: targetPt.top,
+        zoneIdx: chosenNodeIdx
+      },
+      zoneIdx: chosenNodeIdx,
       restMotion: actionMeta.motion
     };
+  }
+
+  function retargetActorToNewNode(actor, idx, pos, now, markCurrentFailed = false) {
+    if (!pos.cooldownNodes || typeof pos.cooldownNodes !== 'object') {
+      pos.cooldownNodes = {};
+    }
+    if (markCurrentFailed) {
+      if (pos.targetNode?.key) {
+        pos.cooldownNodes[pos.targetNode.key] = now + 8000;
+      }
+      const fdx = (pos.targetLeft ?? pos.left) - pos.left;
+      const fdy = (pos.targetTop ?? pos.top) - pos.top;
+      const flen = Math.hypot(fdx, fdy);
+      if (flen > 0.1) {
+        pos.lastFailedDir = { dx: fdx / flen, dy: fdy / flen };
+        pos.failedDirUntil = now + 3000;
+      }
+    }
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const next = pickNextPatrolTarget(actor, idx, pos, now);
+      const path = findWalkablePath(pos.left, pos.top, next.targetLeft, next.targetTop);
+      const lastWp = path[path.length - 1];
+      const hasMove = path.length > 0 && lastWp && Math.hypot(lastWp.left - pos.left, lastWp.top - pos.top) > 0.45;
+      if (hasMove) {
+        pos.targetLeft = next.targetLeft;
+        pos.targetTop = next.targetTop;
+        pos.targetNode = next.targetNode;
+        pos.zoneIdx = next.zoneIdx;
+        pos.pathQueue = path;
+        pos.pauseUntil = 0;
+        pos.stuckTimer = 0;
+        pos.lastProgressPos = { left: pos.left, top: pos.top };
+        return true;
+      }
+      if (next.targetNode?.key) {
+        pos.cooldownNodes[next.targetNode.key] = now + 4000;
+      }
+    }
+
+    pos.pathQueue = [];
+    pos.pauseUntil = now + 800;
+    pos.stuckTimer = 0;
+    pos.lastProgressPos = { left: pos.left, top: pos.top };
+    return false;
   }
 
   function applyActorTransform(actorEl, pos, bobY) {
     actorEl.style.left = `${pos.left.toFixed(3)}%`;
     actorEl.style.top = `${pos.top.toFixed(3)}%`;
+    const baseZ = 10 + Math.round((pos.top || 50) / 10);
+    actorEl.style.zIndex = String(actorEl.classList.contains('village-ant-actor--self') ? baseZ + 3 : baseZ);
     actorEl.setAttribute('data-motion', pos.motion);
 
     const figure = actorEl.querySelector('.ant-sprite-figure');
@@ -1172,12 +1388,7 @@
     getMapActors().forEach((actor, idx) => {
       const actorEl = stage.querySelector(`[data-ant-actor="${actor.ant_id}"]`);
       if (!actorEl) return;
-      const pos = state.actorPositions[actor.ant_id] || {
-        left: actor.isSelf ? 50 : idx === 0 ? 13 : 87,
-        top: actor.isSelf ? 85 : 49,
-        motion: 'watch',
-        facing: idx === 1 ? -1 : 1
-      };
+      const pos = ensureActorPosition(actor.ant_id, idx);
       applyActorTransform(actorEl, pos, 0);
     });
   }
@@ -1199,40 +1410,28 @@
         const actorEl = stage.querySelector(`[data-ant-actor="${actor.ant_id}"]`);
         if (!actorEl) return;
 
-        let pos = state.actorPositions[actor.ant_id];
-        if (!pos) {
-          const spawnNode = actor.isUser && !actor.isSelf
-            ? VILLAGE_PATROL_NODES[(idx * 3 + 2) % VILLAGE_PATROL_NODES.length]
-            : { left: actor.isSelf ? 50 : idx === 0 ? 13 : 87, top: actor.isSelf ? 85 : 49 };
-          const fallbackPt = snapToNearestWalkable(spawnNode.left, spawnNode.top);
-          pos = {
-            left: fallbackPt.left,
-            top: fallbackPt.top,
-            targetLeft: fallbackPt.left,
-            targetTop: fallbackPt.top,
-            pathQueue: [],
-            zoneIdx: idx,
-            motion: 'watch',
-            facing: idx === 1 ? -1 : 1,
-            walkPhase: 0,
-            pauseUntil: now + 1200 + idx * 400
-          };
-          state.actorPositions[actor.ant_id] = pos;
-        }
+        const pos = ensureActorPosition(actor.ant_id, idx, {
+          pauseUntil: now + 900 + (idx % 5) * 350
+        });
 
         // 수면 영역 진입 시 가장 가까운 보행 가능 노드로 즉시 스냅
         if (!isWalkablePoint(pos.left, pos.top)) {
           const snapped = snapToNearestWalkable(pos.left, pos.top);
           pos.left = snapped.left;
           pos.top = snapped.top;
+          pos.currentPos = { left: snapped.left, top: snapped.top };
+          pos.lastProgressPos = { left: snapped.left, top: snapped.top };
           pos.pathQueue = [];
+          pos.stuckTimer = 0;
         }
 
         if (reducedMotion) {
           const snappedTarget = snapToNearestWalkable(pos.targetLeft ?? pos.left, pos.targetTop ?? pos.top);
           pos.left = snappedTarget.left;
           pos.top = snappedTarget.top;
+          pos.currentPos = { left: snappedTarget.left, top: snappedTarget.top };
           pos.pathQueue = [];
+          pos.stuckTimer = 0;
           pos.motion = mapActionMeta(actor.latest_bubble?.action_type).motion;
           applyActorTransform(actorEl, pos, 0);
           return;
@@ -1259,7 +1458,7 @@
             pos.left = nextLeft;
             pos.top = nextTop;
 
-            // 매 프레임 이동 후 수면/충돌 판정 시 직전 유효 좌표로 즉시 롤백
+            // 매 프레임 이동 후 수면/충돌 판정 시 직전 유효 좌표로 롤백하고 실패 노드 쿨다운 후 재탐색
             if (!isWalkablePoint(pos.left, pos.top)) {
               if (isWalkablePoint(prevLeft, prevTop)) {
                 pos.left = prevLeft;
@@ -1269,35 +1468,49 @@
                 pos.left = snapped.left;
                 pos.top = snapped.top;
               }
-              const finalTarget = pos.pathQueue[pos.pathQueue.length - 1];
-              pos.pathQueue = finalTarget
-                ? findWalkablePath(pos.left, pos.top, finalTarget.left, finalTarget.top)
-                : [];
+              pos.currentPos = { left: pos.left, top: pos.top };
+              retargetActorToNewNode(actor, idx, pos, now, true);
+            } else {
+              pos.currentPos = { left: pos.left, top: pos.top };
+              const progressDist = Math.hypot(
+                pos.left - (pos.lastProgressPos?.left ?? pos.left),
+                pos.top - (pos.lastProgressPos?.top ?? pos.top)
+              );
+              if (progressDist >= 0.6) {
+                pos.lastProgressPos = { left: pos.left, top: pos.top };
+                pos.stuckTimer = 0;
+              } else {
+                pos.stuckTimer = (pos.stuckTimer || 0) + dt;
+                if (pos.stuckTimer >= 1.8) {
+                  retargetActorToNewNode(actor, idx, pos, now, true);
+                }
+              }
             }
+
             if (Math.abs(dx) > 0.08) {
               pos.facing = dx >= 0 ? 1 : -1;
             }
-            pos.motion = 'walk';
+            pos.motion = pos.pathQueue.length > 0 ? 'walk' : mapActionMeta(actor.latest_bubble?.action_type).motion;
             pos.walkPhase = (pos.walkPhase || 0) + dt * 11.5;
-            bobY = -Math.abs(Math.sin(pos.walkPhase)) * 2.8;
+            bobY = pos.pathQueue.length > 0 ? -Math.abs(Math.sin(pos.walkPhase)) * 2.8 : 0;
             pos.pauseUntil = 0;
           } else {
             pos.left = waypoint.left;
             pos.top = waypoint.top;
+            pos.currentPos = { left: pos.left, top: pos.top };
+            pos.lastProgressPos = { left: pos.left, top: pos.top };
+            pos.stuckTimer = 0;
             pos.pathQueue.shift();
           }
         } else {
           const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
           pos.motion = actionMeta.motion;
+          pos.stuckTimer = 0;
+          pos.lastProgressPos = { left: pos.left, top: pos.top };
           if (!pos.pauseUntil) {
-            pos.pauseUntil = now + 2200 + idx * 650;
+            pos.pauseUntil = now + 1800 + (idx % 5) * 450;
           } else if (now >= pos.pauseUntil) {
-            const next = pickNextPatrolTarget(actor, idx, pos);
-            pos.targetLeft = next.targetLeft;
-            pos.targetTop = next.targetTop;
-            pos.zoneIdx = next.zoneIdx;
-            pos.pathQueue = findWalkablePath(pos.left, pos.top, next.targetLeft, next.targetTop);
-            pos.pauseUntil = 0;
+            retargetActorToNewNode(actor, idx, pos, now, false);
           }
         }
 
@@ -1641,12 +1854,7 @@
     const actorsHtml = actors.map((actor, idx) => {
       const bubble = actor.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
-      const pos = state.actorPositions[actor.ant_id] || {
-        left: actor.isSelf ? 50 : idx === 0 ? 13 : 87,
-        top: actor.isSelf ? 85 : 49,
-        motion: actionMeta.motion,
-        facing: idx === 1 ? -1 : 1
-      };
+      const pos = ensureActorPosition(actor.ant_id, idx, { motion: actionMeta.motion });
       const tier = getReturnAvatarTier(actor.profit_rate);
 
       if (actor.isUser) {
@@ -1894,9 +2102,11 @@
     state.kstNow = data.kst_now || '';
     state.fxRate = Number(data.fx_rate || 0);
 
-    // 접속 중인 사용자 캐릭터 설정 및 초기 위치 동기화
+    // 접속 중인 사용자 캐릭터 설정 및 초기 위치 동기화 (기존 로컬 rAF 보간 좌표는 절대 덮어쓰지 않음)
+    const activeOnlineKeys = new Set(['self_user']);
     state.onlineUsers.forEach((u, idx) => {
       const actorKey = String(u.actor_key || (u.is_self ? 'self_user' : `member_${idx}`));
+      activeOnlineKeys.add(actorKey);
       const storageKey = getGenderStorageKey(actorKey);
       if (u.gender === 'male' || u.gender === 'female') {
         state.genderPrefs[storageKey] = u.gender;
@@ -1908,20 +2118,15 @@
         };
       }
       if (!state.actorPositions[actorKey]) {
-        const spawnNode = VILLAGE_PATROL_NODES[(idx * 3 + 7) % VILLAGE_PATROL_NODES.length];
-        const snapped = snapToNearestWalkable(spawnNode.left, spawnNode.top);
-        state.actorPositions[actorKey] = {
-          left: snapped.left,
-          top: snapped.top,
-          targetLeft: snapped.left,
-          targetTop: snapped.top,
-          pathQueue: [],
-          zoneIdx: (idx * 3 + 7) % VILLAGE_PATROL_NODES.length,
-          motion: 'watch',
-          facing: idx % 2 === 0 ? 1 : -1,
-          walkPhase: 0,
-          pauseUntil: 0
-        };
+        ensureActorPosition(actorKey, idx);
+      }
+    });
+
+    // 퇴장한 접속자 상태 정리 (NPC 및 본인 제외)
+    Object.keys(state.actorPositions).forEach((key) => {
+      if (key === 'bf_ant' || key === 'cm_ant' || key === 'self_user') return;
+      if (!activeOnlineKeys.has(key) && !state.ants.some(a => a.ant_id === key)) {
+        delete state.actorPositions[key];
       }
     });
 
@@ -1950,24 +2155,17 @@
     saveGenderPrefsToStorage();
     saveAvatarPrefsToStorage();
 
-    // 최신 행동에 맞춰 초기 위치가 없으면 배치 (수면 회피 스냅)
+    // 최신 행동에 맞춰 초기 위치가 없으면 배치 (보행 가능 노드 + 수면 회피 스냅)
     state.ants.forEach((ant, idx) => {
       if (!state.actorPositions[ant.ant_id]) {
         const meta = mapActionMeta(ant.latest_bubble?.action_type);
         const zone = getZoneForAction(meta.key, idx);
-        const snapped = snapToNearestWalkable(zone.left + (idx === 0 ? -4 : 4), zone.top + 2);
-        state.actorPositions[ant.ant_id] = {
-          left: snapped.left,
-          top: snapped.top,
-          targetLeft: snapped.left,
-          targetTop: snapped.top,
-          pathQueue: [],
-          zoneIdx: idx,
+        const zoneNodeIdx = VILLAGE_PATROL_NODES.findIndex(n => n.key === zone.key);
+        ensureActorPosition(ant.ant_id, idx, {
+          zoneIdx: zoneNodeIdx >= 0 ? zoneNodeIdx : idx,
           motion: meta.motion,
-          facing: idx === 0 ? 1 : -1,
-          walkPhase: 0,
-          pauseUntil: 0
-        };
+          facing: idx === 0 ? 1 : -1
+        });
       }
     });
   }
@@ -2480,19 +2678,10 @@
       }
 
       (data.results || []).forEach((r, idx) => {
-        const snapped = snapToNearestWalkable(r.ant_id === 'bf_ant' ? 13 : 87, 49);
-        state.actorPositions[r.ant_id] = {
-          left: snapped.left,
-          top: snapped.top,
-          targetLeft: snapped.left,
-          targetTop: snapped.top,
-          pathQueue: [],
-          zoneIdx: idx,
+        state.actorPositions[r.ant_id] = createActorState(r.ant_id, idx, {
           motion: 'watch',
-          facing: r.ant_id === 'bf_ant' ? 1 : -1,
-          walkPhase: 0,
-          pauseUntil: 0
-        };
+          facing: r.ant_id === 'bf_ant' ? 1 : -1
+        });
       });
 
       closeResetNpcModal();
@@ -2535,24 +2724,31 @@
       (data.results || []).forEach((r, idx) => {
         const meta = mapActionMeta(r.action_type);
         const zone = getZoneForAction(meta.key, idx);
-        const prev = state.actorPositions[r.ant_id] || {
-          left: r.ant_id === 'bf_ant' ? 13 : 87,
-          top: 49,
-          facing: r.ant_id === 'bf_ant' ? 1 : -1,
-          walkPhase: 0
-        };
+        const prev = ensureActorPosition(r.ant_id, idx);
         const currentSnapped = snapToNearestWalkable(prev.left, prev.top);
-        const targetSnapped = snapToNearestWalkable(zone.left + (r.ant_id === 'bf_ant' ? -4 : 4), zone.top + 2);
+        const targetNode = VILLAGE_PATROL_NODES.find(n => n.key === zone.key) || VILLAGE_PATROL_NODES[idx % VILLAGE_PATROL_NODES.length];
+        const targetSnapped = getSlotOffsetForActor(r.ant_id, targetNode);
+        const targetNodeIdx = VILLAGE_PATROL_NODES.findIndex(n => n.key === targetNode.key);
         state.actorPositions[r.ant_id] = {
           ...prev,
+          currentPos: { left: currentSnapped.left, top: currentSnapped.top },
           left: currentSnapped.left,
           top: currentSnapped.top,
           targetLeft: targetSnapped.left,
           targetTop: targetSnapped.top,
+          targetNode: {
+            key: targetNode.key,
+            label: targetNode.label,
+            left: targetSnapped.left,
+            top: targetSnapped.top,
+            zoneIdx: targetNodeIdx >= 0 ? targetNodeIdx : idx
+          },
           pathQueue: findWalkablePath(currentSnapped.left, currentSnapped.top, targetSnapped.left, targetSnapped.top),
-          zoneIdx: idx,
+          zoneIdx: targetNodeIdx >= 0 ? targetNodeIdx : idx,
           motion: 'walk',
-          pauseUntil: 0
+          pauseUntil: 0,
+          stuckTimer: 0,
+          lastProgressPos: { left: currentSnapped.left, top: currentSnapped.top }
         };
       });
 

@@ -89,6 +89,7 @@
 
 .village-ant-actor--user {
   cursor: default;
+  pointer-events: none;
 }
 
 .village-ant-actor:focus-visible {

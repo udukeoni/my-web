@@ -290,6 +290,74 @@
   white-space: nowrap;
 }
 
+.ant-nameplate--self {
+  background: rgba(30, 64, 175, 0.9);
+  border: 1px solid rgba(147, 197, 253, 0.75);
+}
+
+.village-ant-actor--self {
+  z-index: 12;
+}
+
+.village-ant-actor--self .ant-sprite-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  border: 1.5px dashed rgba(59, 130, 246, 0.55);
+  pointer-events: none;
+}
+
+/* 캐릭터 카드/모달 성별 전환 토글 (남/여) */
+.ant-gender-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ant-gender-toggle--readonly {
+  opacity: 0.72;
+  background: #f8fafc;
+}
+
+.ant-gender-btn {
+  border: 0;
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #64748b;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ant-gender-btn:hover:not(:disabled) {
+  color: #0f172a;
+}
+
+.ant-gender-btn.is-active[data-gender="male"] {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.28);
+}
+
+.ant-gender-btn.is-active[data-gender="female"] {
+  background: #e11d48;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(225, 29, 72, 0.28);
+}
+
+.ant-gender-btn:disabled {
+  cursor: not-allowed;
+}
+
 /* 4단계 아바타 반짝임 */
 .ant-avatar-glam-sparkle {
   animation: antGlamTwinkle 1.8s ease-in-out infinite;

@@ -9,8 +9,36 @@
     { key: 'exchange', label: '시세 거래소', left: 76, top: 45 },
     { key: 'vault', label: '개미 금고', left: 26, top: 75 },
     { key: 'bench', label: '수익 벤치', left: 72, top: 75 },
-    { key: 'plaza', label: '중앙 광장', left: 49, top: 60 }
+    { key: 'plaza', label: '중앙 광장', left: 50, top: 60 }
   ];
+
+  // 맵 보행 영역, 호수 수면 충돌 마스크, 4개 다리 및 산책 노드 정의
+  const MAP_GRID_BOUNDS = { minX: 12, maxX: 88, minY: 38, maxY: 84, step: 2 };
+  const LAKE_CENTER = { x: 50, y: 60 };
+  const ISLAND_ELLIPSE = { rx: 11, ry: 10 };
+  const LAKE_OUTER_ELLIPSE = { rx: 23, ry: 18.5 };
+
+  const VILLAGE_PATROL_NODES = [
+    { key: 'observatory', label: '시황 관측소', left: 22, top: 44, area: 'outer' },
+    { key: 'exchange', label: '시세 거래소', left: 76, top: 45, area: 'outer' },
+    { key: 'vault', label: '개미 금고', left: 26, top: 75, area: 'outer' },
+    { key: 'bench', label: '수익 벤치', left: 72, top: 75, area: 'outer' },
+    { key: 'flower_nw', label: '서북 꽃밭', left: 18, top: 52, area: 'outer' },
+    { key: 'flower_ne', label: '동북 꽃밭', left: 82, top: 52, area: 'outer' },
+    { key: 'walk_n', label: '북쪽 산책로', left: 50, top: 39, area: 'outer' },
+    { key: 'walk_s', label: '남쪽 산책로', left: 50, top: 81, area: 'outer' },
+    { key: 'bridge_top', label: '북쪽 다리', left: 50, top: 46, area: 'bridge' },
+    { key: 'bridge_bottom', label: '남쪽 다리', left: 50, top: 74, area: 'bridge' },
+    { key: 'bridge_left', label: '서쪽 다리', left: 33, top: 60, area: 'bridge' },
+    { key: 'bridge_right', label: '동쪽 다리', left: 67, top: 60, area: 'bridge' },
+    { key: 'plaza', label: '중앙 분수 섬', left: 50, top: 60, area: 'island' },
+    { key: 'island_n', label: '분수 북쪽', left: 50, top: 54, area: 'island' },
+    { key: 'island_s', label: '분수 남쪽', left: 50, top: 66, area: 'island' },
+    { key: 'island_w', label: '분수 서쪽', left: 44, top: 60, area: 'island' },
+    { key: 'island_e', label: '분수 동쪽', left: 56, top: 60, area: 'island' }
+  ];
+
+  const GENDER_STORAGE_KEY = 'village_ant_gender_prefs_v1';
 
   const VILLAGE_BG_URL = '/images/village/village-bg.png';
 
@@ -52,9 +80,11 @@
     rafId: null,
     lastFrameTime: 0,
     refreshTimer: null,
+    genderPrefs: {},
     actorPositions: {
-      bf_ant: { left: 28, top: 64, targetLeft: 28, targetTop: 64, zoneIdx: 0, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
-      cm_ant: { left: 68, top: 62, targetLeft: 68, targetTop: 62, zoneIdx: 1, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 }
+      bf_ant: { left: 22, top: 58, targetLeft: 22, targetTop: 58, pathQueue: [], zoneIdx: 0, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 },
+      cm_ant: { left: 76, top: 58, targetLeft: 76, targetTop: 58, pathQueue: [], zoneIdx: 1, motion: 'watch', facing: -1, walkPhase: 0, pauseUntil: 0 },
+      self_user: { left: 50, top: 81, targetLeft: 50, targetTop: 81, pathQueue: [], zoneIdx: 7, motion: 'watch', facing: 1, walkPhase: 0, pauseUntil: 0 }
     }
   };
 
@@ -143,19 +173,288 @@
     return h >>> 0;
   }
 
+  function isInsideIsland(x, y) {
+    const dx = (x - LAKE_CENTER.x) / ISLAND_ELLIPSE.rx;
+    const dy = (y - LAKE_CENTER.y) / ISLAND_ELLIPSE.ry;
+    return (dx * dx + dy * dy) <= 1;
+  }
+
+  function isInsideOuterLake(x, y) {
+    const dx = (x - LAKE_CENTER.x) / LAKE_OUTER_ELLIPSE.rx;
+    const dy = (y - LAKE_CENTER.y) / LAKE_OUTER_ELLIPSE.ry;
+    return (dx * dx + dy * dy) <= 1;
+  }
+
+  function isOnBridge(x, y) {
+    const onTop = Math.abs(x - 50) <= 3.6 && y >= 40 && y <= 52;
+    const onBottom = Math.abs(x - 50) <= 3.6 && y >= 68 && y <= 80;
+    const onLeft = Math.abs(y - 60) <= 3.6 && x >= 26 && x <= 40;
+    const onRight = Math.abs(y - 60) <= 3.6 && x >= 60 && x <= 74;
+    return onTop || onBottom || onLeft || onRight;
+  }
+
+  function isInLakeWater(x, y) {
+    return isInsideOuterLake(x, y) && !isInsideIsland(x, y) && !isOnBridge(x, y);
+  }
+
+  function isWalkablePoint(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    if (x < MAP_GRID_BOUNDS.minX || x > MAP_GRID_BOUNDS.maxX) return false;
+    if (y < MAP_GRID_BOUNDS.minY || y > MAP_GRID_BOUNDS.maxY) return false;
+    return !isInLakeWater(x, y);
+  }
+
+  const WALK_GRID = (() => {
+    const cols = Math.floor((MAP_GRID_BOUNDS.maxX - MAP_GRID_BOUNDS.minX) / MAP_GRID_BOUNDS.step) + 1;
+    const rows = Math.floor((MAP_GRID_BOUNDS.maxY - MAP_GRID_BOUNDS.minY) / MAP_GRID_BOUNDS.step) + 1;
+    const walkable = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r += 1) {
+      const y = MAP_GRID_BOUNDS.minY + r * MAP_GRID_BOUNDS.step;
+      for (let c = 0; c < cols; c += 1) {
+        const x = MAP_GRID_BOUNDS.minX + c * MAP_GRID_BOUNDS.step;
+        walkable[r * cols + c] = isWalkablePoint(x, y) ? 1 : 0;
+      }
+    }
+    return { cols, rows, walkable };
+  })();
+
+  function gridCoordToWorld(c, r) {
+    return {
+      left: MAP_GRID_BOUNDS.minX + c * MAP_GRID_BOUNDS.step,
+      top: MAP_GRID_BOUNDS.minY + r * MAP_GRID_BOUNDS.step
+    };
+  }
+
+  function findNearestWalkableCell(x, y) {
+    const approxC = Math.max(0, Math.min(WALK_GRID.cols - 1, Math.round((x - MAP_GRID_BOUNDS.minX) / MAP_GRID_BOUNDS.step)));
+    const approxR = Math.max(0, Math.min(WALK_GRID.rows - 1, Math.round((y - MAP_GRID_BOUNDS.minY) / MAP_GRID_BOUNDS.step)));
+    if (WALK_GRID.walkable[approxR * WALK_GRID.cols + approxC]) {
+      return { c: approxC, r: approxR };
+    }
+
+    let bestC = approxC;
+    let bestR = approxR;
+    let bestDist = Infinity;
+    for (let r = 0; r < WALK_GRID.rows; r += 1) {
+      for (let c = 0; c < WALK_GRID.cols; c += 1) {
+        if (!WALK_GRID.walkable[r * WALK_GRID.cols + c]) continue;
+        const pt = gridCoordToWorld(c, r);
+        const d = (pt.left - x) ** 2 + (pt.top - y) ** 2;
+        if (d < bestDist) {
+          bestDist = d;
+          bestC = c;
+          bestR = r;
+        }
+      }
+    }
+    return { c: bestC, r: bestR };
+  }
+
+  function snapToNearestWalkable(x, y) {
+    const clampedX = Math.max(MAP_GRID_BOUNDS.minX, Math.min(MAP_GRID_BOUNDS.maxX, Number(x || 50)));
+    const clampedY = Math.max(MAP_GRID_BOUNDS.minY, Math.min(MAP_GRID_BOUNDS.maxY, Number(y || 60)));
+    if (isWalkablePoint(clampedX, clampedY)) {
+      return { left: clampedX, top: clampedY };
+    }
+    const cell = findNearestWalkableCell(clampedX, clampedY);
+    return gridCoordToWorld(cell.c, cell.r);
+  }
+
+  function hasWalkableLineOfSight(ax, ay, bx, by) {
+    const dist = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(2, Math.ceil(dist / 0.9));
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const sx = ax + (bx - ax) * t;
+      const sy = ay + (by - ay) * t;
+      if (!isWalkablePoint(sx, sy)) return false;
+    }
+    return true;
+  }
+
+  function findWalkablePath(startX, startY, goalX, goalY) {
+    const startSnapped = snapToNearestWalkable(startX, startY);
+    const goalSnapped = snapToNearestWalkable(goalX, goalY);
+    const sc = findNearestWalkableCell(startSnapped.left, startSnapped.top);
+    const gc = findNearestWalkableCell(goalSnapped.left, goalSnapped.top);
+
+    const startIdx = sc.r * WALK_GRID.cols + sc.c;
+    const goalIdx = gc.r * WALK_GRID.cols + gc.c;
+    if (startIdx === goalIdx) {
+      return [{ left: goalSnapped.left, top: goalSnapped.top }];
+    }
+
+    const total = WALK_GRID.cols * WALK_GRID.rows;
+    const gScore = new Float32Array(total);
+    const fScore = new Float32Array(total);
+    const cameFrom = new Int32Array(total);
+    const closed = new Uint8Array(total);
+    const inOpen = new Uint8Array(total);
+    gScore.fill(Infinity);
+    fScore.fill(Infinity);
+    cameFrom.fill(-1);
+
+    gScore[startIdx] = 0;
+    fScore[startIdx] = Math.hypot(gc.c - sc.c, gc.r - sc.r);
+    const open = [startIdx];
+    inOpen[startIdx] = 1;
+
+    const dirs = [
+      [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+      [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]
+    ];
+
+    let found = false;
+    while (open.length > 0) {
+      let bestPos = 0;
+      for (let i = 1; i < open.length; i += 1) {
+        if (fScore[open[i]] < fScore[open[bestPos]]) bestPos = i;
+      }
+      const current = open.splice(bestPos, 1)[0];
+      inOpen[current] = 0;
+      if (current === goalIdx) {
+        found = true;
+        break;
+      }
+      closed[current] = 1;
+
+      const cr = Math.floor(current / WALK_GRID.cols);
+      const cc = current % WALK_GRID.cols;
+
+      for (let d = 0; d < dirs.length; d += 1) {
+        const dc = dirs[d][0];
+        const dr = dirs[d][1];
+        const cost = dirs[d][2];
+        const nc = cc + dc;
+        const nr = cr + dr;
+        if (nc < 0 || nc >= WALK_GRID.cols || nr < 0 || nr >= WALK_GRID.rows) continue;
+        const nIdx = nr * WALK_GRID.cols + nc;
+        if (closed[nIdx] || !WALK_GRID.walkable[nIdx]) continue;
+
+        // 대각선 이동 시 인접 직교 셀이 모두 보행 가능해야 수면 모서리 관통 방지
+        if (dc !== 0 && dr !== 0) {
+          if (!WALK_GRID.walkable[cr * WALK_GRID.cols + nc] || !WALK_GRID.walkable[nr * WALK_GRID.cols + cc]) {
+            continue;
+          }
+        }
+
+        const tentativeG = gScore[current] + cost;
+        if (tentativeG < gScore[nIdx]) {
+          cameFrom[nIdx] = current;
+          gScore[nIdx] = tentativeG;
+          fScore[nIdx] = tentativeG + Math.hypot(gc.c - nc, gc.r - nr);
+          if (!inOpen[nIdx]) {
+            open.push(nIdx);
+            inOpen[nIdx] = 1;
+          }
+        }
+      }
+    }
+
+    if (!found) {
+      return [{ left: startSnapped.left, top: startSnapped.top }];
+    }
+
+    const rawPoints = [];
+    let curr = goalIdx;
+    while (curr !== -1 && curr !== startIdx) {
+      const r = Math.floor(curr / WALK_GRID.cols);
+      const c = curr % WALK_GRID.cols;
+      rawPoints.push(gridCoordToWorld(c, r));
+      curr = cameFrom[curr];
+    }
+    rawPoints.reverse();
+    if (rawPoints.length > 0) {
+      rawPoints[rawPoints.length - 1] = { left: goalSnapped.left, top: goalSnapped.top };
+    } else {
+      rawPoints.push({ left: goalSnapped.left, top: goalSnapped.top });
+    }
+
+    // 직선 시야(수면 미접촉) 구간만 단순화
+    const smoothed = [];
+    let anchor = startSnapped;
+    let i = 0;
+    while (i < rawPoints.length) {
+      let furthest = i;
+      for (let j = rawPoints.length - 1; j > i; j -= 1) {
+        if (hasWalkableLineOfSight(anchor.left, anchor.top, rawPoints[j].left, rawPoints[j].top)) {
+          furthest = j;
+          break;
+        }
+      }
+      smoothed.push(rawPoints[furthest]);
+      anchor = rawPoints[furthest];
+      i = furthest + 1;
+    }
+
+    return smoothed;
+  }
+
+  function loadGenderPrefsFromStorage() {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(GENDER_STORAGE_KEY) : '';
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state.genderPrefs = parsed;
+        }
+      }
+    } catch (_) {
+      // localStorage 접근 불가 시 메모리 상태만 사용
+    }
+  }
+
+  function saveGenderPrefsToStorage() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(GENDER_STORAGE_KEY, JSON.stringify(state.genderPrefs));
+      }
+    } catch (_) {
+      // 무시
+    }
+  }
+
+  function getGenderStorageKey(antId) {
+    if (antId === 'self_user') {
+      return `self:${state.userId || 'default'}`;
+    }
+    return String(antId || '');
+  }
+
+  function getCharacterGender(antId) {
+    const key = getGenderStorageKey(antId);
+    const saved = state.genderPrefs[key];
+    if (saved === 'male' || saved === 'female') return saved;
+
+    if (antId === 'bf_ant') return 'male';
+    if (antId === 'cm_ant') return 'female';
+
+    const seed = hashString(state.userId || state.nickname || antId || 'self_user');
+    return seed % 2 === 0 ? 'male' : 'female';
+  }
+
+  function canEditGender(antId) {
+    return antId === 'self_user' || state.isAdmin;
+  }
+
   function resolveSpriteVariant(antId, opts = {}) {
-    if (opts.sheet && Number.isInteger(opts.row)) {
+    const gender = opts.sheet === 'male' || opts.sheet === 'female'
+      ? opts.sheet
+      : getCharacterGender(antId);
+
+    if (Number.isInteger(opts.row)) {
       return {
-        sheet: opts.sheet === 'female' ? 'female' : 'male',
+        sheet: gender,
         row: Math.max(0, Math.min(SPRITE_ROWS - 1, opts.row))
       };
     }
-    if (antId === 'bf_ant') return { sheet: 'male', row: 0 };
-    if (antId === 'cm_ant') return { sheet: 'female', row: 0 };
+    if (antId === 'bf_ant' || antId === 'cm_ant') {
+      return { sheet: gender, row: 0 };
+    }
 
     const seed = hashString(state.userId || state.nickname || antId || 'self_user');
     return {
-      sheet: seed % 2 === 0 ? 'male' : 'female',
+      sheet: gender,
       row: Math.floor(seed / 2) % SPRITE_ROWS
     };
   }
@@ -207,13 +506,21 @@
         </g>
         <path d="M0 280 Q320 210 640 265 T1280 250 L1280 720 L0 720 Z" fill="#a7f3d0" opacity="0.65"/>
         <path d="M0 320 Q360 275 720 315 T1280 300 L1280 720 L0 720 Z" fill="url(#vbgLawn)"/>
-        <!-- 중앙 광장 & 산책로 -->
-        <ellipse cx="640" cy="470" rx="340" ry="125" fill="#fef3c7" stroke="#fde68a" stroke-width="4" opacity="0.88"/>
-        <ellipse cx="640" cy="470" rx="220" ry="76" fill="#fde68a" opacity="0.45"/>
+        <!-- 외곽 산책로 & 호수 수면 & 4개 다리 & 중앙 분수 섬 -->
+        <ellipse cx="640" cy="432" rx="345" ry="158" fill="#fef3c7" stroke="#fde68a" stroke-width="4" opacity="0.88"/>
+        <ellipse cx="640" cy="432" rx="294" ry="133" fill="#60a5fa" stroke="#93c5fd" stroke-width="5" opacity="0.86"/>
+        <!-- 상/하/좌/우 4개 다리 -->
+        <rect x="614" y="294" width="52" height="72" rx="10" fill="#d97706" stroke="#fde68a" stroke-width="3"/>
+        <rect x="614" y="498" width="52" height="72" rx="10" fill="#d97706" stroke="#fde68a" stroke-width="3"/>
+        <rect x="342" y="408" width="160" height="48" rx="10" fill="#d97706" stroke="#fde68a" stroke-width="3"/>
+        <rect x="778" y="408" width="160" height="48" rx="10" fill="#d97706" stroke="#fde68a" stroke-width="3"/>
+        <!-- 중앙 분수 섬 -->
+        <ellipse cx="640" cy="432" rx="142" ry="72" fill="#bbf7d0" stroke="#fde68a" stroke-width="5"/>
+        <ellipse cx="640" cy="432" rx="105" ry="52" fill="#fef3c7" opacity="0.65"/>
         <!-- 중앙 분수대 -->
-        <ellipse cx="640" cy="462" rx="68" ry="26" fill="#93c5fd" stroke="#cbd5e1" stroke-width="5"/>
-        <rect x="630" y="418" width="20" height="36" rx="6" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
-        <ellipse cx="640" cy="418" rx="30" ry="10" fill="#bae6fd" stroke="#94a3b8" stroke-width="2"/>
+        <ellipse cx="640" cy="434" rx="54" ry="22" fill="#93c5fd" stroke="#cbd5e1" stroke-width="4"/>
+        <rect x="631" y="394" width="18" height="32" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+        <ellipse cx="640" cy="394" rx="26" ry="9" fill="#bae6fd" stroke="#94a3b8" stroke-width="2"/>
         <!-- 좌우 나무 실루엣 -->
         <g fill="#22c55e" opacity="0.85">
           <circle cx="130" cy="330" r="46"/><circle cx="170" cy="348" r="36"/>
@@ -678,19 +985,53 @@
     return VILLAGE_ZONES[fallbackIdx % VILLAGE_ZONES.length];
   }
 
-  function pickNextPatrolTarget(ant, idx, current) {
-    const actionMeta = mapActionMeta(ant.latest_bubble?.action_type);
-    const goActionZone = current.zoneIdx % 2 === 0;
-    const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_ZONES.length;
+  function getSelfDisplayName() {
+    const nick = String(state.nickname || '').trim();
+    if (!nick || nick === '익명개미') return '일개미 (나)';
+    return `${nick} (나)`;
+  }
+
+  function getMapActors() {
+    const actors = state.ants.map(ant => ({
+      ...ant,
+      isSelf: false
+    }));
+
+    const mySummary = state.myPortfolio?.summary || null;
+    const myProfitRate = Number(mySummary?.netProfitRate ?? mySummary?.stockProfitRate ?? 0);
+    const myActionType = myProfitRate > 0 ? '수익' : myProfitRate < 0 ? '주의' : '관망';
+    const myHeadline = mySummary
+      ? `내 포트폴리오 ${formatRate(myProfitRate)} · 클릭해 요약 보기`
+      : '마을 산책 중 · 클릭해 내 포트폴리오 보기';
+
+    actors.push({
+      ant_id: 'self_user',
+      isSelf: true,
+      nickname: getSelfDisplayName(),
+      profit_rate: myProfitRate,
+      latest_bubble: {
+        action_type: myActionType,
+        headline: myHeadline
+      }
+    });
+
+    return actors;
+  }
+
+  function pickNextPatrolTarget(actor, idx, current) {
+    const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
+    const goActionZone = current.zoneIdx % 2 === 0 && !actor.isSelf;
+    const nextZoneIdx = (current.zoneIdx + 1 + idx) % VILLAGE_PATROL_NODES.length;
     const zone = goActionZone
       ? getZoneForAction(actionMeta.key, idx)
-      : VILLAGE_ZONES[nextZoneIdx];
+      : VILLAGE_PATROL_NODES[nextZoneIdx];
 
-    const offsetX = idx === 0 ? -5 : 5;
-    const offsetY = idx === 0 ? 4 : -4;
+    const jitterX = ((idx % 3) - 1) * 2.2;
+    const jitterY = ((idx % 2) === 0 ? 1.8 : -1.8);
+    const snapped = snapToNearestWalkable(zone.left + jitterX, zone.top + jitterY);
     return {
-      targetLeft: Math.max(14, Math.min(86, zone.left + offsetX)),
-      targetTop: Math.max(40, Math.min(82, zone.top + offsetY)),
+      targetLeft: snapped.left,
+      targetTop: snapped.top,
       zoneIdx: nextZoneIdx,
       restMotion: actionMeta.motion
     };
@@ -712,14 +1053,14 @@
     const stage = document.getElementById('villageMapStage');
     if (!stage) return;
 
-    state.ants.forEach((ant, idx) => {
-      const actorEl = stage.querySelector(`[data-ant-actor="${ant.ant_id}"]`);
+    getMapActors().forEach((actor, idx) => {
+      const actorEl = stage.querySelector(`[data-ant-actor="${actor.ant_id}"]`);
       if (!actorEl) return;
-      const pos = state.actorPositions[ant.ant_id] || {
-        left: idx === 0 ? 28 : 68,
-        top: 62,
+      const pos = state.actorPositions[actor.ant_id] || {
+        left: actor.isSelf ? 50 : idx === 0 ? 22 : 76,
+        top: actor.isSelf ? 81 : 58,
         motion: 'watch',
-        facing: idx === 0 ? 1 : -1
+        facing: idx === 1 ? -1 : 1
       };
       applyActorTransform(actorEl, pos, 0);
     });
@@ -736,66 +1077,102 @@
     const dt = state.lastFrameTime ? Math.min(0.05, (now - state.lastFrameTime) / 1000) : 0.016;
     state.lastFrameTime = now;
 
-    if (stage && !document.hidden && state.ants.length > 0) {
-      state.ants.forEach((ant, idx) => {
-        const actorEl = stage.querySelector(`[data-ant-actor="${ant.ant_id}"]`);
+    const actors = getMapActors();
+    if (stage && !document.hidden && actors.length > 0) {
+      actors.forEach((actor, idx) => {
+        const actorEl = stage.querySelector(`[data-ant-actor="${actor.ant_id}"]`);
         if (!actorEl) return;
 
-        let pos = state.actorPositions[ant.ant_id];
+        let pos = state.actorPositions[actor.ant_id];
         if (!pos) {
+          const fallbackPt = snapToNearestWalkable(
+            actor.isSelf ? 50 : idx === 0 ? 22 : 76,
+            actor.isSelf ? 81 : 58
+          );
           pos = {
-            left: idx === 0 ? 28 : 68,
-            top: 62,
-            targetLeft: idx === 0 ? 28 : 68,
-            targetTop: 62,
+            left: fallbackPt.left,
+            top: fallbackPt.top,
+            targetLeft: fallbackPt.left,
+            targetTop: fallbackPt.top,
+            pathQueue: [],
             zoneIdx: idx,
             motion: 'watch',
-            facing: idx === 0 ? 1 : -1,
+            facing: idx === 1 ? -1 : 1,
             walkPhase: 0,
-            pauseUntil: now + 1500
+            pauseUntil: now + 1200 + idx * 400
           };
-          state.actorPositions[ant.ant_id] = pos;
+          state.actorPositions[actor.ant_id] = pos;
+        }
+
+        // 수면 영역 진입 시 가장 가까운 보행 가능 노드로 즉시 스냅
+        if (!isWalkablePoint(pos.left, pos.top)) {
+          const snapped = snapToNearestWalkable(pos.left, pos.top);
+          pos.left = snapped.left;
+          pos.top = snapped.top;
+          pos.pathQueue = [];
         }
 
         if (reducedMotion) {
-          pos.left = pos.targetLeft ?? pos.left;
-          pos.top = pos.targetTop ?? pos.top;
-          pos.motion = mapActionMeta(ant.latest_bubble?.action_type).motion;
+          const snappedTarget = snapToNearestWalkable(pos.targetLeft ?? pos.left, pos.targetTop ?? pos.top);
+          pos.left = snappedTarget.left;
+          pos.top = snappedTarget.top;
+          pos.pathQueue = [];
+          pos.motion = mapActionMeta(actor.latest_bubble?.action_type).motion;
           applyActorTransform(actorEl, pos, 0);
           return;
         }
 
-        const targetLeft = pos.targetLeft ?? pos.left;
-        const targetTop = pos.targetTop ?? pos.top;
-        const dx = targetLeft - pos.left;
-        const dy = targetTop - pos.top;
-        const dist = Math.hypot(dx, dy);
+        if (!Array.isArray(pos.pathQueue)) {
+          pos.pathQueue = [];
+        }
 
         let bobY = 0;
-        if (dist > 0.25) {
-          const speed = 9.5; // % per second
-          const step = Math.min(dist, speed * dt);
-          pos.left += (dx / dist) * step;
-          pos.top += (dy / dist) * step;
-          if (Math.abs(dx) > 0.08) {
-            pos.facing = dx >= 0 ? 1 : -1;
+        if (pos.pathQueue.length > 0) {
+          const waypoint = pos.pathQueue[0];
+          const dx = waypoint.left - pos.left;
+          const dy = waypoint.top - pos.top;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist > 0.35) {
+            const speed = actor.isSelf ? 10.2 : 9.5; // % per second
+            const step = Math.min(dist, speed * dt);
+            const nextLeft = pos.left + (dx / dist) * step;
+            const nextTop = pos.top + (dy / dist) * step;
+            if (isWalkablePoint(nextLeft, nextTop)) {
+              pos.left = nextLeft;
+              pos.top = nextTop;
+            } else {
+              const snapped = snapToNearestWalkable(nextLeft, nextTop);
+              pos.left = snapped.left;
+              pos.top = snapped.top;
+              const finalTarget = pos.pathQueue[pos.pathQueue.length - 1];
+              pos.pathQueue = finalTarget
+                ? findWalkablePath(pos.left, pos.top, finalTarget.left, finalTarget.top)
+                : [];
+            }
+            if (Math.abs(dx) > 0.08) {
+              pos.facing = dx >= 0 ? 1 : -1;
+            }
+            pos.motion = 'walk';
+            pos.walkPhase = (pos.walkPhase || 0) + dt * 11.5;
+            bobY = -Math.abs(Math.sin(pos.walkPhase)) * 2.8;
+            pos.pauseUntil = 0;
+          } else {
+            pos.left = waypoint.left;
+            pos.top = waypoint.top;
+            pos.pathQueue.shift();
           }
-          pos.motion = 'walk';
-          pos.walkPhase = (pos.walkPhase || 0) + dt * 11.5;
-          bobY = -Math.abs(Math.sin(pos.walkPhase)) * 2.8;
-          pos.pauseUntil = 0;
         } else {
-          pos.left = targetLeft;
-          pos.top = targetTop;
-          const actionMeta = mapActionMeta(ant.latest_bubble?.action_type);
+          const actionMeta = mapActionMeta(actor.latest_bubble?.action_type);
           pos.motion = actionMeta.motion;
           if (!pos.pauseUntil) {
-            pos.pauseUntil = now + 2400 + idx * 650;
+            pos.pauseUntil = now + 2200 + idx * 650;
           } else if (now >= pos.pauseUntil) {
-            const next = pickNextPatrolTarget(ant, idx, pos);
+            const next = pickNextPatrolTarget(actor, idx, pos);
             pos.targetLeft = next.targetLeft;
             pos.targetTop = next.targetTop;
             pos.zoneIdx = next.zoneIdx;
+            pos.pathQueue = findWalkablePath(pos.left, pos.top, next.targetLeft, next.targetTop);
             pos.pauseUntil = 0;
           }
         }
@@ -869,43 +1246,123 @@
     box.textContent = message;
   }
 
+  function renderGenderToggleHtml(antId) {
+    const gender = getCharacterGender(antId);
+    const editable = canEditGender(antId);
+    const titleAttr = editable ? '성별 전환 (남/여)' : '관리자만 NPC 성별을 변경할 수 있습니다';
+    const wrapCls = editable ? 'ant-gender-toggle' : 'ant-gender-toggle ant-gender-toggle--readonly';
+    const disabledAttr = editable ? '' : 'disabled aria-disabled="true"';
+
+    const makeBtn = (val, label) => {
+      const isActive = gender === val;
+      const onclickAttr = editable
+        ? `onclick="window.VillageAntsUI.setCharacterGender('${escapeHtml(antId)}','${val}')"`
+        : '';
+      return `<button type="button"
+                      class="ant-gender-btn${isActive ? ' is-active' : ''}"
+                      data-gender="${val}"
+                      aria-pressed="${isActive ? 'true' : 'false'}"
+                      title="${escapeHtml(titleAttr)}"
+                      ${disabledAttr}
+                      ${onclickAttr}>${label}</button>`;
+    };
+
+    return `
+      <div class="${wrapCls}" role="group" aria-label="성별 전환" title="${escapeHtml(titleAttr)}">
+        ${makeBtn('male', '남')}
+        ${makeBtn('female', '여')}
+      </div>
+    `;
+  }
+
+  async function setCharacterGender(antId, gender) {
+    const normalized = gender === 'female' ? 'female' : 'male';
+    if (!canEditGender(antId)) {
+      setVillageStatusMessage('관리자만 NPC 캐릭터의 성별을 변경할 수 있습니다.', 'error');
+      return;
+    }
+
+    const storageKey = getGenderStorageKey(antId);
+    state.genderPrefs[storageKey] = normalized;
+    saveGenderPrefsToStorage();
+
+    renderVillageMap();
+    renderParticipantCards();
+
+    const dialog = document.getElementById('villageTimetableDialog');
+    if (dialog && dialog.open && state.selectedAntId) {
+      renderTimetableModalContent(state.selectedAntId, state.selectedTurnId);
+    }
+    const myDialog = document.getElementById('villageMyPortfolioDialog');
+    if (myDialog && myDialog.open) {
+      renderMyPortfolioModalContent();
+    }
+
+    try {
+      const res = await fetch('/api/village-ants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'set_gender',
+          target_id: antId,
+          gender: normalized
+        })
+      });
+      if (res.status === 404 || res.status === 405) return;
+      const data = await res.json().catch(() => null);
+      if (res.status === 403 || res.status === 400) {
+        setVillageStatusMessage(data?.error || '성별 저장 권한이 없습니다.', 'error');
+      }
+    } catch (_) {
+      // 오프라인/서버 미지원 시 localStorage 폴백 유지
+    }
+  }
+
   function renderVillageMap() {
     const stage = document.getElementById('villageMapStage');
     if (!stage) return;
 
-    const actorsHtml = state.ants.map((ant, idx) => {
-      const bubble = ant.latest_bubble || {};
+    const actors = getMapActors();
+    const actorsHtml = actors.map((actor, idx) => {
+      const bubble = actor.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
-      const pos = state.actorPositions[ant.ant_id] || {
-        left: idx === 0 ? 28 : 68,
-        top: 62,
-        motion: actionMeta.motion
+      const pos = state.actorPositions[actor.ant_id] || {
+        left: actor.isSelf ? 50 : idx === 0 ? 22 : 76,
+        top: actor.isSelf ? 81 : 58,
+        motion: actionMeta.motion,
+        facing: idx === 1 ? -1 : 1
       };
-      const tier = getReturnAvatarTier(ant.profit_rate);
+      const tier = getReturnAvatarTier(actor.profit_rate);
+      const clickHandler = actor.isSelf
+        ? 'window.VillageAntsUI.openMyPortfolioModal()'
+        : `window.VillageAntsUI.openTimetable('${escapeHtml(actor.ant_id)}')`;
+      const ariaLabel = actor.isSelf
+        ? `${escapeHtml(actor.nickname)} 내 포트폴리오 요약 보기`
+        : `${escapeHtml(actor.nickname)} 4단계 타임테이블 보기`;
 
       return `
         <button type="button"
-                class="village-ant-actor"
-                data-ant-actor="${escapeHtml(ant.ant_id)}"
+                class="village-ant-actor${actor.isSelf ? ' village-ant-actor--self' : ''}"
+                data-ant-actor="${escapeHtml(actor.ant_id)}"
                 data-motion="${escapeHtml(pos.motion)}"
                 style="left:${pos.left}%;top:${pos.top}%;"
-                onclick="window.VillageAntsUI.openTimetable('${escapeHtml(ant.ant_id)}')"
-                aria-label="${escapeHtml(ant.nickname)} 4단계 타임테이블 보기">
+                onclick="${clickHandler}"
+                aria-label="${ariaLabel}">
           <div class="ant-speech-bubble" data-action="${escapeHtml(actionMeta.key)}">
             <div class="flex items-center justify-between gap-1.5">
               <span class="ant-bubble-badge ${actionMeta.badgeClass}">${escapeHtml(actionMeta.label)}</span>
-              <span class="text-[10px] font-semibold text-slate-400 tabular-nums">${escapeHtml(formatRate(ant.profit_rate))}</span>
+              <span class="text-[10px] font-semibold text-slate-400 tabular-nums">${escapeHtml(formatRate(actor.profit_rate))}</span>
             </div>
             <p class="ant-bubble-headline">${escapeHtml(bubble.headline || '시장 상황을 살피고 있습니다.')}</p>
           </div>
           <div class="ant-sprite-wrap">
             <div class="ant-sprite-shadow"></div>
             <div class="ant-sprite-figure" style="transform:scaleX(${pos.facing < 0 ? -1 : 1});">
-              ${renderAntAvatarSvg(ant.profit_rate, { size: 68, antId: ant.ant_id })}
+              ${renderAntAvatarSvg(actor.profit_rate, { size: 68, antId: actor.ant_id })}
             </div>
           </div>
-          <div class="ant-nameplate">
-            <span>${escapeHtml(ant.nickname)}</span>
+          <div class="ant-nameplate${actor.isSelf ? ' ant-nameplate--self' : ''}">
+            <span>${escapeHtml(actor.nickname)}</span>
             <span class="text-[10px] text-amber-300">${escapeHtml(tier.name)}</span>
           </div>
         </button>
@@ -953,10 +1410,13 @@
               ${renderAntAvatarSvg(ant.profit_rate, { size: 58, antId: ant.ant_id })}
             </div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center flex-wrap gap-1.5">
-                <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(ant.nickname)}</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)} 아바타</span>
-                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(ant.tier || '개미')}</span>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center flex-wrap gap-1.5 min-w-0">
+                  <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(ant.nickname)}</h3>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)} 아바타</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(ant.tier || '개미')}</span>
+                </div>
+                ${renderGenderToggleHtml(ant.ant_id)}
               </div>
               <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(ant.strategy_name || '')}</p>
               <div class="mt-2 flex items-baseline gap-2 flex-wrap">
@@ -1007,10 +1467,13 @@
             ${renderAntAvatarSvg(myProfitRate, { size: 58, antId: 'self_user' })}
           </div>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center flex-wrap gap-1.5">
-              <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(state.nickname)} (나)</h3>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${myTier.badgeClass}">${escapeHtml(myTier.name)} 아바타</span>
-              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">내 포트폴리오</span>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center flex-wrap gap-1.5 min-w-0">
+                <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(getSelfDisplayName())}</h3>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${myTier.badgeClass}">${escapeHtml(myTier.name)} 아바타</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">내 포트폴리오</span>
+              </div>
+              ${renderGenderToggleHtml('self_user')}
             </div>
             <p class="text-[11px] text-slate-500 mt-0.5">통합 포트폴리오 · 초기자본 0원 기준</p>
             ${
@@ -1071,18 +1534,29 @@
     state.kstNow = data.kst_now || '';
     state.fxRate = Number(data.fx_rate || 0);
 
-    // 최신 행동에 맞춰 초기 위치가 없으면 배치
+    // 서버 성별 설정 동기화 (서버 값이 있으면 우선 반영, 없으면 로컬 폴백 유지)
+    state.ants.forEach((ant) => {
+      if (ant.gender === 'male' || ant.gender === 'female') {
+        state.genderPrefs[getGenderStorageKey(ant.ant_id)] = ant.gender;
+      }
+    });
+    if (data.my_gender === 'male' || data.my_gender === 'female') {
+      state.genderPrefs[getGenderStorageKey('self_user')] = data.my_gender;
+    }
+    saveGenderPrefsToStorage();
+
+    // 최신 행동에 맞춰 초기 위치가 없으면 배치 (수면 회피 스냅)
     state.ants.forEach((ant, idx) => {
       if (!state.actorPositions[ant.ant_id]) {
         const meta = mapActionMeta(ant.latest_bubble?.action_type);
         const zone = getZoneForAction(meta.key, idx);
-        const left = Math.max(16, Math.min(84, zone.left + (idx === 0 ? -5 : 5)));
-        const top = Math.max(40, Math.min(80, zone.top + 4));
+        const snapped = snapToNearestWalkable(zone.left + (idx === 0 ? -4 : 4), zone.top + 2);
         state.actorPositions[ant.ant_id] = {
-          left,
-          top,
-          targetLeft: left,
-          targetTop: top,
+          left: snapped.left,
+          top: snapped.top,
+          targetLeft: snapped.left,
+          targetTop: snapped.top,
+          pathQueue: [],
           zoneIdx: idx,
           motion: meta.motion,
           facing: idx === 0 ? 1 : -1,
@@ -1199,20 +1673,23 @@
 
     if (headerEl) {
       headerEl.innerHTML = `
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
-            ${renderAntAvatarSvg(ant.profit_rate, { size: 44, antId: ant.ant_id })}
-          </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <h3 id="villageTimetableTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(ant.nickname)} 타임테이블</h3>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
+        <div class="flex items-center justify-between gap-3 min-w-0">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+              ${renderAntAvatarSvg(ant.profit_rate, { size: 44, antId: ant.ant_id })}
             </div>
-            <p class="text-[11px] text-slate-500 truncate">
-              ${escapeHtml(ant.strategy_name)} · 순자산 ${escapeHtml(formatKrw(ant.net_worth))}
-              <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(ant.profit_rate))})</span>
-            </p>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h3 id="villageTimetableTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(ant.nickname)} 타임테이블</h3>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 truncate">
+                ${escapeHtml(ant.strategy_name)} · 순자산 ${escapeHtml(formatKrw(ant.net_worth))}
+                <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(ant.profit_rate))})</span>
+              </p>
+            </div>
           </div>
+          ${renderGenderToggleHtml(ant.ant_id)}
         </div>
       `;
     }
@@ -1373,20 +1850,23 @@
 
     if (headerEl) {
       headerEl.innerHTML = `
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
-            ${renderAntAvatarSvg(profitRate, { size: 44, antId: 'self_user' })}
-          </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(state.nickname)} 미니 자산현황</h3>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
+        <div class="flex items-center justify-between gap-3 min-w-0">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="shrink-0 w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
+              ${renderAntAvatarSvg(profitRate, { size: 44, antId: 'self_user' })}
             </div>
-            <p class="text-[11px] text-slate-500 truncate">
-              통합 포트폴리오 · 순자산 ${escapeHtml(formatKrw(netWorth))}
-              <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(profitRate))})</span>
-            </p>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(getSelfDisplayName())} 미니 자산현황</h3>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 truncate">
+                통합 포트폴리오 · 순자산 ${escapeHtml(formatKrw(netWorth))}
+                <span class="font-bold ${rateCls}">(${escapeHtml(formatRate(profitRate))})</span>
+              </p>
+            </div>
           </div>
+          ${renderGenderToggleHtml('self_user')}
         </div>
       `;
     }
@@ -1591,13 +2071,13 @@
       }
 
       (data.results || []).forEach((r, idx) => {
-        const left = r.ant_id === 'bf_ant' ? 28 : 68;
-        const top = idx === 0 ? 62 : 60;
+        const snapped = snapToNearestWalkable(r.ant_id === 'bf_ant' ? 22 : 76, 58);
         state.actorPositions[r.ant_id] = {
-          left,
-          top,
-          targetLeft: left,
-          targetTop: top,
+          left: snapped.left,
+          top: snapped.top,
+          targetLeft: snapped.left,
+          targetTop: snapped.top,
+          pathQueue: [],
           zoneIdx: idx,
           motion: 'watch',
           facing: r.ant_id === 'bf_ant' ? 1 : -1,
@@ -1642,20 +2122,25 @@
         throw new Error(data.error || '턴 실행에 실패했습니다.');
       }
 
-      // 실행 결과에 맞춰 즉시 모션 위치 이동
+      // 실행 결과에 맞춰 즉시 모션 위치 이동 (다리/산책로 A* 경로)
       (data.results || []).forEach((r, idx) => {
         const meta = mapActionMeta(r.action_type);
         const zone = getZoneForAction(meta.key, idx);
         const prev = state.actorPositions[r.ant_id] || {
-          left: r.ant_id === 'bf_ant' ? 28 : 68,
-          top: 62,
+          left: r.ant_id === 'bf_ant' ? 22 : 76,
+          top: 58,
           facing: r.ant_id === 'bf_ant' ? 1 : -1,
           walkPhase: 0
         };
+        const currentSnapped = snapToNearestWalkable(prev.left, prev.top);
+        const targetSnapped = snapToNearestWalkable(zone.left + (r.ant_id === 'bf_ant' ? -4 : 4), zone.top + 2);
         state.actorPositions[r.ant_id] = {
           ...prev,
-          targetLeft: Math.max(16, Math.min(84, zone.left + (r.ant_id === 'bf_ant' ? -6 : 6))),
-          targetTop: Math.max(40, Math.min(80, zone.top + 6)),
+          left: currentSnapped.left,
+          top: currentSnapped.top,
+          targetLeft: targetSnapped.left,
+          targetTop: targetSnapped.top,
+          pathQueue: findWalkablePath(currentSnapped.left, currentSnapped.top, targetSnapped.left, targetSnapped.top),
           zoneIdx: idx,
           motion: 'walk',
           pauseUntil: 0
@@ -1725,6 +2210,7 @@
       if (context.nickname) state.nickname = String(context.nickname);
       if (context.role) state.role = String(context.role);
 
+      loadGenderPrefsFromStorage();
       bindEventsOnce();
       renderAdminToolbar();
       refreshAll();
@@ -1744,6 +2230,7 @@
     executeResetNpc,
     runTurn,
     refreshAll,
+    setCharacterGender,
     renderAntAvatarSvg,
     getReturnAvatarTier
   };

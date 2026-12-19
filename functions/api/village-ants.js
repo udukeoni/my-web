@@ -78,7 +78,7 @@ function verifySession(request) {
     }
 }
 
-async function resolveAdminActor(db, request) {
+async function resolveSessionActor(db, request) {
     const auth = verifySession(request);
     if (!auth.valid) {
         return { ok: false, status: auth.status, error: auth.error };
@@ -99,11 +99,16 @@ async function resolveAdminActor(db, request) {
     }
 
     const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
-    if (!isAdmin) {
+    return { ok: true, user: dbUser, isAdmin };
+}
+
+async function resolveAdminActor(db, request) {
+    const actor = await resolveSessionActor(db, request);
+    if (!actor.ok) return actor;
+    if (!actor.isAdmin) {
         return { ok: false, status: 403, error: '관리자(ADMIN) 권한이 필요합니다.' };
     }
-
-    return { ok: true, user: dbUser };
+    return { ok: true, user: actor.user };
 }
 
 export async function ensureVillageAntTables(db) {
@@ -153,6 +158,14 @@ export async function ensureVillageAntTables(db) {
         db.prepare(`
             CREATE INDEX IF NOT EXISTS idx_legend_ant_timetables_ant_created
             ON legend_ant_timetables (ant_id, created_at DESC, step_order ASC)
+        `),
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS legend_ant_preferences (
+                target_id TEXT PRIMARY KEY,
+                gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
+                updated_by TEXT,
+                updated_at TEXT NOT NULL
+            )
         `)
     ]);
 }
@@ -803,6 +816,21 @@ export async function onRequestGet(context) {
         });
 
         const { dateStr, dateTimeStr } = getKstDateParts();
+        const auth = verifySession(context.request);
+        const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
+
+        const prefIds = sessionUserId ? [...NPC_USER_IDS, sessionUserId] : [...NPC_USER_IDS];
+        const prefPlaceholders = prefIds.map(() => '?').join(',');
+        const prefRes = await db.prepare(
+            `SELECT target_id, gender FROM legend_ant_preferences WHERE target_id IN (${prefPlaceholders})`
+        ).bind(...prefIds).all();
+        const genderPrefs = {};
+        (prefRes.results || []).forEach(r => {
+            if (r.gender === 'male' || r.gender === 'female') {
+                genderPrefs[r.target_id] = r.gender;
+            }
+        });
+
         const ants = [];
 
         for (const antId of NPC_USER_IDS) {
@@ -843,6 +871,7 @@ export async function onRequestGet(context) {
 
             ants.push({
                 ...state,
+                gender: genderPrefs[antId] || (antId === 'cm_ant' ? 'female' : 'male'),
                 latest_bubble: latestLog ? {
                     headline: latestLog.headline,
                     action_type: latestLog.action_type,
@@ -875,6 +904,7 @@ export async function onRequestGet(context) {
             kst_now: dateTimeStr,
             fx_rate: fxInfo.rate,
             fx_info: fxInfo,
+            my_gender: sessionUserId ? (genderPrefs[sessionUserId] || null) : null,
             ants
         });
     } catch (e) {
@@ -951,11 +981,6 @@ export async function onRequestPost(context) {
         const { request, env } = context;
         const db = env.DB;
 
-        const actor = await resolveAdminActor(db, request);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
-
         let body = {};
         try {
             const text = await request.text();
@@ -966,6 +991,55 @@ export async function onRequestPost(context) {
 
         const url = new URL(request.url);
         const action = String(body.action || 'run_turn').trim();
+
+        if (action === 'set_gender') {
+            const actor = await resolveSessionActor(db, request);
+            if (!actor.ok) {
+                return jsonResponse({ success: false, error: actor.error }, actor.status);
+            }
+
+            const rawTarget = String(body.target_id || 'self_user').trim();
+            const isSelfTarget = !rawTarget || rawTarget === 'self_user' || rawTarget === actor.user.user_id;
+            const resolvedTargetId = isSelfTarget ? actor.user.user_id : rawTarget;
+
+            if (!isSelfTarget && !NPC_USER_IDS.includes(resolvedTargetId)) {
+                return jsonResponse({ success: false, error: `유효하지 않은 대상입니다: ${resolvedTargetId}` }, 400);
+            }
+            if (!isSelfTarget && !actor.isAdmin) {
+                return jsonResponse({ success: false, error: '일반 사용자는 본인 아바타 성별만 변경할 수 있습니다.' }, 403);
+            }
+
+            const gender = String(body.gender || '').trim().toLowerCase();
+            if (gender !== 'male' && gender !== 'female') {
+                return jsonResponse({ success: false, error: '성별 값은 male 또는 female이어야 합니다.' }, 400);
+            }
+
+            await ensureVillageAntTables(db);
+            const { dateTimeStr } = getKstDateParts();
+
+            await db.prepare(`
+                INSERT INTO legend_ant_preferences (target_id, gender, updated_by, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(target_id) DO UPDATE SET
+                    gender = excluded.gender,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+            `).bind(resolvedTargetId, gender, actor.user.user_id, dateTimeStr).run();
+
+            return jsonResponse({
+                success: true,
+                action: 'set_gender',
+                target_id: isSelfTarget ? 'self_user' : resolvedTargetId,
+                gender,
+                updated_at: dateTimeStr
+            });
+        }
+
+        const actor = await resolveAdminActor(db, request);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+
         if (action !== 'run_turn' && action !== 'reset_npc') {
             return jsonResponse({ success: false, error: `지원하지 않는 action입니다: ${action}` }, 400);
         }

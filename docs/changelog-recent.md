@@ -1,14 +1,21 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-19 (최신 커밋: `2499131` / `2026-12-19-010`)
+- **기준 기간**: 2026-12-06 ~ 2026-12-19 (최신 커밋: `5f9ad7f` / `2026-12-19-020`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
 
 ---
 
-## 2026-12-19 (개미빌리지 NPC · 인라인 대시보드)
+## 2026-12-19 (개미빌리지 NPC · 수면 A* 길찾기 · 접속자 아바타 · 권한 제어)
 
 | 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
 |---|---|---|---|---|
+| 2026-12-19 | `5f9ad7f` (`2026-12-19-020`) | 개미빌리지 로그아웃·이탈 시 `leave_presence` 및 `DELETE /api/auth` 즉시 퇴장, 접속자 90초 TTL 적용 | `functions/api/auth.js`, `functions/api/village-ants.js`, `port/js/village-ants-ui.js`, `port/admin-users.html`, `port/portfolio.html` | `legend_ant_presence` 테이블 런타임 자동 보장 |
+| 2026-12-19 | `ad48f86` (`2026-12-19-019`) | 폴링 시 접속자 rAF 좌표 덮어쓰기 방지, 정체(`stuckTimer`) 재탐색 및 동일 좌표 겹침 회피 | `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `293f797` (`2026-12-19-018`) | KST 최근 접속자 아바타 맵 합류·`접속중 N명` 배지, 로그인 사용자 말풍선 간소화 및 비관리자 모달 성별 토글 숨김 | `functions/api/village-ants.js`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | 내부 식별자 미노출 |
+| 2026-12-19 | `65a25a9` (`2026-12-19-017`) | 아바타 커스텀 업로드 제거(프리셋 5종·복원 전용화), 썸네일 클릭 선택기 및 비관리자 NPC 요약카드 숨김 | `functions/api/village-ants.js`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
+| 2026-12-19 | `2f691eb` (`2026-12-19-016`) | 수면 충돌·분수대 마스크 및 18개 순찰 노드 보정, `set_avatar` API·ADMIN/USER 성별·이미지 변경 권한 제어 | `functions/api/village-ants.js`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `legend_ant_preferences` `sprite_row` 등 런타임 확장 |
+| 2026-12-19 | `e0e2597` (`2026-12-19-015`) | 호수 수면 충돌·4개 다리 경유 2D 그리드 A* 길찾기, 로그인 사용자 아바타 합류 및 `set_gender` API 연동 | `functions/api/village-ants.js`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `legend_ant_preferences` 테이블 런타임 자동 보장 |
+| 2026-12-19 | `a960596` (`2026-12-19-014`) | 개미빌리지 배경 PNG 단일화·기존 이미지 `images/village/OLD/` 이관, 워터마크 블러 제거 및 모바일 축소 | `images/village/*`, `images/village/OLD/*`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
 | 2026-12-19 | `2499131` (`2026-12-19-010`) | 개미빌리지 상단 버튼 정리 및 타임테이블 모달 초기화 추가 | `port/admin-users.html`, `port/js/village-ants-ui.js` | - |
 | 2026-12-19 | `372b7cb` (`2026-12-19-009`) | 개미빌리지 배경 비율 보정 및 랜드마크 오버레이 제거 | `port/css/village-ants.css`, `port/js/village-ants-ui.js` | - |
 | 2026-12-19 | `df29bbe`, `657ba58`, `7c4be83` (`007`~`008`) | 개미빌리지 배경·남여 5종 스프라이트 시트 리뉴얼 및 `images/village/` 정적 에셋 서빙 경로/폴백 보강 | `images/village/*`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | Pages 루트 정적 서빙 경로(`images/village/`) 기준 유지 |

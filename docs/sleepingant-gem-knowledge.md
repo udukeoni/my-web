@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-19 (최신 커밋 `2499131` / `2026-12-19-010` 기준)
+- **문서 기준 시점**: 2026-12-19 (최신 커밋 `5f9ad7f` / `2026-12-19-020` 기준)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
@@ -29,10 +29,12 @@
    - `MNG`(매니저) 권한 신설, 회원·관리자 양방향 쪽지함(답장·소프트삭제), 순수 텍스트 전용 건의 게시판(`suggestion_posts`, `suggestion_comments`, `suggestions.js`) 추가.
    - `site_settings`로 회원가입 허용(`signup_enabled`) 및 건의 게시판 노출/권한 제어.
    - `ADMIN` 전용 **사이트 관리** 메뉴(`/api/admin-site-stats`)에서 D1 테이블별 용량, 무료 한도 대비 사용률, 구조도 탐색기 제공.
-4. **개미빌리지 NPC 시뮬레이션 & 관리자 인라인 대시보드 (2026-12-19)**:
+4. **개미빌리지 NPC·접속자 시뮬레이션 & 관리자 인라인 대시보드 (2026-12-19)**:
    - `NPC` 권한 계정(`bf_ant` BF개미, `cm_ant` CM개미) 및 초기 5천만 원 계좌(`sql/migrate_npc_accounts.sql`), 로그·4단계 사고 타임테이블(`sql/migrate_village_ants.sql`) 도입.
-   - `/api/village-ants`로 1턴 매매 시뮬레이션, 4단계 타임테이블 조회, 내 포트폴리오 팝업, NPC 초기 리셋 제공.
-   - `images/village/` 배경(`.png`/`.gif`) 및 남·여 5티어 스프라이트 시트 서빙, `admin-users.html` 내 관리자용 포트폴리오 인라인 대시보드 추가.
+   - `/api/village-ants`로 1턴 매매 시뮬레이션(`run_turn`), 4단계 타임테이블 조회, NPC 초기 리셋(`reset_npc`), 성별(`set_gender`) 및 프리셋 5종(`sprite_row` 0~4/복원, `set_avatar`), 접속자 이탈(`leave_presence`) 처리 제공.
+   - `images/village/` 배경(`village-bg.png` 단일화, 기존 에셋 `OLD/` 이관) 및 남·여 5티어 스프라이트 시트 서빙, 호수 수면 충돌 마스크·4개 다리 경유 2D 그리드 A* 길찾기·18개 순찰 노드·정체(`stuckTimer`) 재탐색·겹침 회피 적용.
+   - 로그인 사용자 및 KST 최근 접속자(`legend_ant_presence`, 90초 TTL, `DELETE /api/auth` 및 이탈 시 즉시 퇴장) 아바타가 맵에 합류하며, `ADMIN`은 NPC·본인 성별/프리셋 변경 및 NPC 카드 조회 가능, `USER`는 본인 성별/프리셋만 변경 가능하고 NPC 카드·모달 성별 토글은 숨김.
+   - `admin-users.html` 내 관리자용 포트폴리오 인라인 대시보드 추가.
 
 ---
 
@@ -54,7 +56,7 @@
 
 - **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
 - **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
-- **개미빌리지 NPC**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`)
+- **개미빌리지 NPC·아바타·접속자**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence` (런타임 자동 보장)
 
 > 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
 

@@ -125,3 +125,5 @@
   - 인덱스: `idx_legend_ant_logs_ant_created (ant_id, created_at DESC, log_id DESC)`, `idx_legend_ant_logs_turn (turn_id, ant_id)`
 - **`legend_ant_timetables`**: `step_id` (PK), `turn_id`, `ant_id`, `step_order` (`1`~`4`), `step_key` (`MARKET_ANALYSIS`, `STOCK_SELECTION`, `ALLOCATION_SIZING`, `TRADE_EXECUTION`), `step_title`, `status`, `summary`, `detail_json`, `created_at`
   - 제약/인덱스: `UNIQUE (turn_id, ant_id, step_order)`, `idx_legend_ant_timetables_ant_created (ant_id, created_at DESC, step_order ASC)`
+- **`legend_ant_preferences`** (`functions/api/village-ants.js` 런타임 보장): `target_id` (PK, NPC ID 또는 `user_id`), `gender` (`'male'`\|`'female'`), `sprite_row` (INTEGER, 프리셋 `0`~`4` 또는 `NULL`), `custom_image` (TEXT, 현재 미사용 `NULL` 유지), `updated_by`, `updated_at`
+- **`legend_ant_presence`** (`functions/api/village-ants.js` 런타임 보장): `user_id` (PK), `nickname`, `last_seen_at` (KST 문자열; `GET /api/village-ants` 조회 시 90초 TTL 초과 행 자동 정리, 로그아웃·이탈 시 즉시 삭제)

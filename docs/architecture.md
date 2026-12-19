@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-19 (기준 커밋: `2499131` / `2026-12-19-010`)
+- **최종 갱신일**: 2026-12-19 (기준 커밋: `5f9ad7f` / `2026-12-19-020`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -29,7 +29,7 @@ D:\my-web
 │   ├── daily_fgi.yml                    # 6시간 주기 CNN FGI 동기화 (/api/sync-fgi)
 │   ├── sync-prices.yml                  # KST 06:17, 15:47 종가 동기화 → 일별 스냅샷 → 배당 동기화
 │   └── sync-interest-rates.yml          # KST 09:00 예금·CMA 적용 금리 동기화 (/api/sync-interest-rates)
-├── images/village/                      # 개미빌리지 배경(village-bg.png/.gif) 및 남/여 5티어 스프라이트 시트
+├── images/village/                      # 개미빌리지 배경(village-bg.png), 남/여 5티어 스프라이트 시트, OLD/ 백업
 ├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
 │   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
 │   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·인라인 대시보드)
@@ -41,7 +41,7 @@ D:\my-web
 │   └── js/
 │       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
 │       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
-│       ├── village-ants-ui.js           # 개미빌리지 UI·1턴 실행·타임테이블 모달·내 포트폴리오 팝업
+│       ├── village-ants-ui.js           # 개미빌리지 UI·수면 A* 4다리 길찾기·접속자 아바타·성별/프리셋 선택·leave_presence
 │       └── components/
 │           ├── summaryCard.js           # 총 순자산·평가손익·자산 추이 ApexCharts, 통화/수량 포맷터
 │           ├── treemapChart.js          # 자산 비중 트리맵
@@ -95,7 +95,7 @@ D:\my-web
 
 | 엔드포인트 | 메서드 | 주요 역할 |
 |---|---|---|
-| `/api/auth` | `POST` / `GET` / `DELETE` | ID/PW 로그인(잠금·IP차단 연동) / 세션·권한 실시간 확인 / 로그아웃 |
+| `/api/auth` | `POST` / `GET` / `DELETE` | ID/PW 로그인(잠금·IP차단 연동) / 세션·권한 실시간 확인 / 로그아웃(`legend_ant_presence` 즉시 제거 포함) |
 | `/api/register` | `POST` | ID/PW 회원가입 (`signup_enabled` 설정 및 약관 동의 검증) |
 | `/api/email-verify` | `POST` | 5자리 이메일 인증코드 발송 및 검증 |
 | `/api/change-password` | `POST` | 본인 비밀번호 변경 (`must_change_password` 해제) |
@@ -121,7 +121,7 @@ D:\my-web
 | `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
 | `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판 허용 등 전역 설정 조회/수정(ADMIN) |
 | `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 |
-| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC(`bf_ant`, `cm_ant`) 상태 조회, 1턴 매매 실행, 4단계 타임테이블, 초기 리셋 |
+| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL) 상태 조회, 1턴 매매(`run_turn`), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
 
 ---
 
@@ -134,7 +134,7 @@ D:\my-web
    - 파킹통장/CMA/예수금 계좌별 적용 금리(`account_interest_rates`)를 D1에 일일 동기화해 세후 예상 이자를 산출.
    - 배당금은 `trade_logs` 실제 수령 내역과 `dividend_history` 기반 예상 분배금을 결합해 월간 추이 차트를 렌더링.
 3. **권한 체계 (`ADMIN` / `MNG` / `USER` / `NPC`)**:
-   - `ADMIN`: 전체 회원/로그/IP차단/쪽지/사이트관리/개미빌리지 제어 및 타 계좌 인라인 대시보드 조회.
+   - `ADMIN`: 전체 회원/로그/IP차단/쪽지/사이트관리/개미빌리지 제어(NPC·본인 성별/프리셋 변경 포함) 및 타 계좌 인라인 대시보드 조회.
    - `MNG`: 매니저 권한(건의 게시판 답변·진행상태 변경 등 제한적 관리).
-   - `USER`: 본인 포트폴리오·내 정보·내 로그·내 쪽지함·건의 게시판 이용.
+   - `USER`: 본인 포트폴리오·내 정보·내 로그·내 쪽지함·건의 게시판 이용, 개미빌리지 본인 아바타 성별/프리셋 변경(NPC 카드·모달 성별 토글 숨김).
    - `NPC` (`bf_ant`, `cm_ant`): 로그인 불가 가상 투자자. 개미빌리지 1턴 시뮬레이션으로 실제 `trade_logs`/`holdings`/`accounts`를 갱신하며 4단계 타임테이블(`legend_ant_timetables`)을 기록.

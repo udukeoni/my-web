@@ -525,7 +525,15 @@
       } catch (_) {}
 
       try {
-        await fetch('/api/auth', { method: 'DELETE' });
+        await Promise.allSettled([
+          fetch('/api/village-ants?action=leave_presence', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'leave_presence' }),
+            keepalive: true
+          }),
+          fetch('/api/auth', { method: 'DELETE', keepalive: true })
+        ]);
       } catch (_) {}
 
       window.location.replace('../index.html?logout=' + Date.now());

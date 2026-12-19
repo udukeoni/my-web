@@ -89,7 +89,8 @@
     genderPrefs: {},
     avatarPrefs: {},
     avatarPickerTargetId: '',
-    actorPositions: {}
+    actorPositions: {},
+    lastLeaveSentAt: 0
   };
 
   function escapeHtml(str) {
@@ -1846,11 +1847,30 @@
     }
   }
 
+  function reconcileActorPositions(actors) {
+    const validIds = new Set(
+      (Array.isArray(actors) ? actors : [])
+        .map(a => a && a.ant_id)
+        .filter(Boolean)
+    );
+    state.ants.forEach((ant) => {
+      if (ant && ant.ant_id) validIds.add(ant.ant_id);
+    });
+
+    Object.keys(state.actorPositions).forEach((key) => {
+      if (key === 'bf_ant' || key === 'cm_ant' || key === 'self_user') return;
+      if (!validIds.has(key)) {
+        delete state.actorPositions[key];
+      }
+    });
+  }
+
   function renderVillageMap() {
     const stage = document.getElementById('villageMapStage');
     if (!stage) return;
 
     const actors = getMapActors();
+    reconcileActorPositions(actors);
     const actorsHtml = actors.map((actor, idx) => {
       const bubble = actor.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
@@ -2084,8 +2104,9 @@
 
     const onlineEl = document.getElementById('villageOnlineBadge');
     if (onlineEl) {
-      const count = Math.max(1, Number(state.onlineCount || getOnlineUserList().length || 1));
-      onlineEl.textContent = `접속중 ${count}명`;
+      const hasServerCount = Number.isFinite(Number(state.onlineCount)) && state.onlineUsers.length > 0;
+      const count = hasServerCount ? Number(state.onlineCount) : getOnlineUserList().length;
+      onlineEl.textContent = `접속중 ${Math.max(0, count)}명`;
     }
   }
 
@@ -2768,9 +2789,58 @@
     }
   }
 
+  function sendPresenceLeaveSignal(force = false) {
+    if (!state.initialized && !state.userId) return false;
+    const now = Date.now();
+    if (!force && now - state.lastLeaveSentAt < 1500) {
+      return false;
+    }
+    state.lastLeaveSentAt = now;
+
+    const url = '/api/village-ants?action=leave_presence';
+    const payload = JSON.stringify({ action: 'leave_presence' });
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob([payload], { type: 'application/json' });
+        if (navigator.sendBeacon(url, blob)) {
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true,
+        credentials: 'same-origin'
+      }).catch(() => {});
+    } catch (_) {}
+    return true;
+  }
+
   function bindEventsOnce() {
     if (state.initialized) return;
     state.initialized = true;
+
+    window.addEventListener('pagehide', () => {
+      sendPresenceLeaveSignal(false);
+    });
+    window.addEventListener('beforeunload', () => {
+      sendPresenceLeaveSignal(false);
+    });
+    window.addEventListener('pageshow', (e) => {
+      state.lastLeaveSentAt = 0;
+      if (e.persisted && state.isActive) {
+        refreshAll({ silent: true });
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.isActive) {
+        refreshAll({ silent: true });
+      }
+    });
 
     const btnAll = document.getElementById('btnVillageRunAllTurn');
     if (btnAll) {
@@ -2836,6 +2906,7 @@
     executeResetNpc,
     runTurn,
     refreshAll,
+    leavePresence: () => sendPresenceLeaveSignal(true),
     setCharacterGender,
     openAvatarPicker,
     closeAvatarPicker,

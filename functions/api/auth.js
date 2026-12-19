@@ -377,8 +377,33 @@ export async function onRequestGet(context) {
     }
 }
 
-// 3. 로그아웃 처리 (DELETE /api/auth) - 쿠키를 즉시 만료시켜 삭제
-export async function onRequestDelete() {
+// 3. 로그아웃 처리 (DELETE /api/auth) - 접속자 존재(presence) 제거 후 쿠키를 즉시 만료시켜 삭제
+export async function onRequestDelete(context) {
+    try {
+        const request = context?.request;
+        const db = context?.env?.DB;
+        if (request && db) {
+            const cookieHeader = request.headers.get('Cookie') || '';
+            const cookies = Object.fromEntries(
+                cookieHeader.split(';').map(c => {
+                    const [k, ...v] = c.trim().split('=');
+                    return [k, v.join('=')];
+                })
+            );
+            const token = cookies['auth_token'];
+            if (token) {
+                const decoded = decodeURIComponent(escape(atob(token)));
+                const session = JSON.parse(decoded);
+                const userId = String(session?.user_id || '').trim();
+                if (userId) {
+                    await db.prepare('DELETE FROM legend_ant_presence WHERE user_id = ?')
+                        .bind(userId)
+                        .run();
+                }
+            }
+        }
+    } catch (_) {}
+
     const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
     return jsonResponse({ success: true, message: '로그아웃 되었습니다.' }, 200, { 'Set-Cookie': expireCookie });
 }

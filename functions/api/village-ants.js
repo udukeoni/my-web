@@ -861,10 +861,15 @@ export async function onRequestGet(context) {
             }
         }
 
-        const kstCutoff = new Date(Date.now() + 9 * 3600 * 1000 - 5 * 60 * 1000)
+        const PRESENCE_TTL_MS = 90 * 1000;
+        const kstCutoff = new Date(Date.now() + 9 * 3600 * 1000 - PRESENCE_TTL_MS)
             .toISOString()
             .replace('T', ' ')
             .slice(0, 19);
+
+        try {
+            await db.prepare('DELETE FROM legend_ant_presence WHERE last_seen_at < ?').bind(kstCutoff).run();
+        } catch (_) {}
 
         const onlineRes = await db.prepare(`
             SELECT p.user_id, u.user_no,
@@ -1098,7 +1103,24 @@ export async function onRequestPost(context) {
         }
 
         const url = new URL(request.url);
-        const action = String(body.action || 'run_turn').trim();
+        const action = String(body.action || url.searchParams.get('action') || 'run_turn').trim();
+
+        if (action === 'leave_presence') {
+            const auth = verifySession(request);
+            const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
+            if (sessionUserId) {
+                try {
+                    await db.prepare('DELETE FROM legend_ant_presence WHERE user_id = ?')
+                        .bind(sessionUserId)
+                        .run();
+                } catch (_) {}
+            }
+            return jsonResponse({
+                success: true,
+                action: 'leave_presence',
+                removed: Boolean(sessionUserId)
+            });
+        }
 
         if (action === 'set_gender') {
             const actor = await resolveSessionActor(db, request);

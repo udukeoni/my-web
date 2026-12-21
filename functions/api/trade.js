@@ -26,6 +26,88 @@ function calculateDeltaCash(tradeType, settleAmount, tax, isUsd = false) {
     return 0;
 }
 
+function computeNextHoldingState(current, ticker, tradeType, qty, settleAmount, isRollback = false, isUsd = false) {
+    // 현금성 자산이나 이자는 holdings 테이블 관리 대상이 아님
+    if (['CASH', 'INTEREST'].includes(ticker)) return null;
+    if (!['매수', '매도'].includes(tradeType)) return null;
+
+    const q = Number(Number(qty || 0).toFixed(6));
+    const settle = Number(settleAmount) || 0;
+    const roundQty = (v) => Number(Number(v || 0).toFixed(6));
+    const roundAmt = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
+    const roundAvg = (v) => isUsd ? Number(Number(v || 0).toFixed(4)) : Math.round(Number(v || 0));
+
+    // 💡 [핵심 계산식 수정]
+    // settleAmount(정산금액)는 순수 체결금액(수량 × 단가)이므로
+    // holdings의 매입원가(total_buy_amount)에는 세금을 더하지 않고 순수 settle만 누적합니다.
+    const cost = settle;
+
+    // 매수 거래 (Rollback이 아니면 추가, Rollback이면 차감)
+    if (tradeType === '매수') {
+        const factor = isRollback ? -1 : 1;
+        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
+        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (cost * factor));
+
+        if (finalQty <= 0) {
+            return { exists: false };
+        }
+
+        const finalAvgPrice = roundAvg(finalTotalBuy / finalQty);
+        return {
+            exists: true,
+            quantity: finalQty,
+            total_buy_amount: finalTotalBuy,
+            avg_buy_price: finalAvgPrice
+        };
+    }
+
+    // 매도 거래 (Rollback이 아니면 차감, Rollback이면 추가)
+    if (tradeType === '매도') {
+        if (!current && !isRollback) return null; // 잔고 없는데 매도는 이론상 불가
+
+        const factor = isRollback ? 1 : -1;
+
+        // 매도 시에는 '평균단가'는 유지하고, 수량과 그에 비례하는 '매입원금'만 차감함
+        // Rollback 시에는 반대로 수량과 원금을 다시 더해줌
+        const currentAvgPrice = current && current.quantity > 0 ? (current.total_buy_amount / current.quantity) : 0;
+        const costBasisOfSold = roundAmt(currentAvgPrice * q);
+
+        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
+        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (costBasisOfSold * factor));
+
+        if (finalQty <= 0 && !isRollback) {
+            return { exists: false };
+        }
+
+        const finalAvgPrice = finalQty > 0 ? roundAvg(finalTotalBuy / finalQty) : (current ? current.avg_buy_price : 0);
+        return {
+            exists: true,
+            quantity: finalQty,
+            total_buy_amount: finalTotalBuy,
+            avg_buy_price: finalAvgPrice
+        };
+    }
+
+    return null;
+}
+
+function buildHoldingStatement(db, accountId, ticker, initialCurrent, nextState) {
+    if (!nextState) return null;
+
+    if (!nextState.exists) {
+        if (!initialCurrent) return null;
+        return db.prepare("DELETE FROM holdings WHERE account_id = ? AND ticker = ?").bind(accountId, ticker);
+    }
+
+    if (!initialCurrent) {
+        return db.prepare("INSERT INTO holdings (account_id, ticker, quantity, total_buy_amount, avg_buy_price) VALUES (?, ?, ?, ?, ?)")
+            .bind(accountId, ticker, nextState.quantity, nextState.total_buy_amount, nextState.avg_buy_price);
+    }
+
+    return db.prepare("UPDATE holdings SET quantity = ?, total_buy_amount = ?, avg_buy_price = ? WHERE account_id = ? AND ticker = ?")
+        .bind(nextState.quantity, nextState.total_buy_amount, nextState.avg_buy_price, accountId, ticker);
+}
+
 /**
  * 종목 잔고(holdings) 업데이트 로직
  * @param {object} db D1
@@ -38,77 +120,16 @@ function calculateDeltaCash(tradeType, settleAmount, tax, isUsd = false) {
  * @param {boolean} isRollback 역산 여부 (삭제나 수정 시 이전 데이터 효과 제거용)
  */
 async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settleAmount, fee, isRollback = false, isUsd = false) {
-    // 현금성 자산이나 이자는 holdings 테이블 관리 대상이 아님
     if (['CASH', 'INTEREST'].includes(ticker)) return null;
     if (!['매수', '매도'].includes(tradeType)) return null;
-
-    const q = Number(Number(qty || 0).toFixed(6));
-    const settle = Number(settleAmount) || 0;
-    const roundQty = (v) => Number(Number(v || 0).toFixed(6));
-    const roundAmt = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
-    const roundAvg = (v) => isUsd ? Number(Number(v || 0).toFixed(4)) : Math.round(Number(v || 0));
-    
-    // 💡 [핵심 계산식 수정]
-    // settleAmount(정산금액)는 순수 체결금액(수량 × 단가)이므로
-    // holdings의 매입원가(total_buy_amount)에는 세금을 더하지 않고 순수 settle만 누적합니다.
-    const cost = settle;
 
     // 1. 현재 잔고 확인
     const current = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
         .bind(accountId, ticker)
         .first();
 
-    // 매수 거래 (Rollback이 아니면 추가, Rollback이면 차감)
-    if (tradeType === '매수') {
-        const factor = isRollback ? -1 : 1;
-        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
-        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (cost * factor));
-        
-        if (finalQty <= 0) {
-            return db.prepare("DELETE FROM holdings WHERE account_id = ? AND ticker = ?").bind(accountId, ticker);
-        }
-
-        const finalAvgPrice = roundAvg(finalTotalBuy / finalQty);
-
-        if (!current) {
-            return db.prepare("INSERT INTO holdings (account_id, ticker, quantity, total_buy_amount, avg_buy_price) VALUES (?, ?, ?, ?, ?)")
-                .bind(accountId, ticker, finalQty, finalTotalBuy, finalAvgPrice);
-        } else {
-            return db.prepare("UPDATE holdings SET quantity = ?, total_buy_amount = ?, avg_buy_price = ? WHERE account_id = ? AND ticker = ?")
-                .bind(finalQty, finalTotalBuy, finalAvgPrice, accountId, ticker);
-        }
-    }
-
-    // 매도 거래 (Rollback이 아니면 차감, Rollback이면 추가)
-    if (tradeType === '매도') {
-        if (!current && !isRollback) return null; // 잔고 없는데 매도는 이론상 불가
-
-        const factor = isRollback ? 1 : -1;
-        
-        // 매도 시에는 '평균단가'는 유지하고, 수량과 그에 비례하는 '매입원금'만 차감함
-        // Rollback 시에는 반대로 수량과 원금을 다시 더해줌
-        const currentAvgPrice = current ? (current.total_buy_amount / current.quantity) : 0;
-        const costBasisOfSold = roundAmt(currentAvgPrice * q);
-
-        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
-        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (costBasisOfSold * factor));
-
-        if (finalQty <= 0 && !isRollback) {
-            return db.prepare("DELETE FROM holdings WHERE account_id = ? AND ticker = ?").bind(accountId, ticker);
-        }
-
-        const finalAvgPrice = finalQty > 0 ? roundAvg(finalTotalBuy / finalQty) : (current ? current.avg_buy_price : 0);
-
-        if (!current && isRollback) {
-            return db.prepare("INSERT INTO holdings (account_id, ticker, quantity, total_buy_amount, avg_buy_price) VALUES (?, ?, ?, ?, ?)")
-                .bind(accountId, ticker, finalQty, finalTotalBuy, finalAvgPrice);
-        }
-
-        return db.prepare("UPDATE holdings SET quantity = ?, total_buy_amount = ?, avg_buy_price = ? WHERE account_id = ? AND ticker = ?")
-            .bind(finalQty, finalTotalBuy, finalAvgPrice, accountId, ticker);
-    }
-
-    return null;
+    const nextState = computeNextHoldingState(current, ticker, tradeType, qty, settleAmount, isRollback, isUsd);
+    return buildHoldingStatement(db, accountId, ticker, current, nextState);
 }
 
 // -------------------------------------------------------------
@@ -233,9 +254,6 @@ export async function onRequestPut(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?"
         ).bind(oldDelta, oldLog.account_id));
 
-        const rollbackHolding = await updateHoldingBalance(db, oldLog.account_id, oldLog.ticker, oldLog.trade_type, oldLog.quantity, oldLog.settle_amount, oldLog.fee, true, oldUsd);
-        if (rollbackHolding) statements.push(rollbackHolding);
-
         // --- [STEP 2] 새로운 데이터 효과 반영 ---
         const newDelta = calculateDeltaCash(trade_type, settle_amount, tax, newUsd);
         statements.push(db.prepare(
@@ -244,8 +262,24 @@ export async function onRequestPut(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?"
         ).bind(newDelta, account_id));
 
-        const applyHolding = await updateHoldingBalance(db, account_id, ticker, trade_type, quantity, settle_amount, tax, false, newUsd);
-        if (applyHolding) statements.push(applyHolding);
+        // 동일 계좌/종목 수정 시 batch 실행 전 동일 holdings 행을 중복 조회해 덮어쓰는(이중 차감/가산) 문제 방지
+        if (oldLog.account_id === account_id && oldLog.ticker === ticker) {
+            const initialCurrent = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                .bind(account_id, ticker)
+                .first();
+            const rollbackState = computeNextHoldingState(initialCurrent, oldLog.ticker, oldLog.trade_type, oldLog.quantity, oldLog.settle_amount, true, oldUsd);
+            const intermediateState = rollbackState ? (rollbackState.exists ? rollbackState : null) : initialCurrent;
+            const applyState = computeNextHoldingState(intermediateState, ticker, trade_type, quantity, settle_amount, false, newUsd);
+            const finalState = applyState || rollbackState;
+            const holdingStmt = buildHoldingStatement(db, account_id, ticker, initialCurrent, finalState);
+            if (holdingStmt) statements.push(holdingStmt);
+        } else {
+            const rollbackHolding = await updateHoldingBalance(db, oldLog.account_id, oldLog.ticker, oldLog.trade_type, oldLog.quantity, oldLog.settle_amount, oldLog.fee, true, oldUsd);
+            if (rollbackHolding) statements.push(rollbackHolding);
+
+            const applyHolding = await updateHoldingBalance(db, account_id, ticker, trade_type, quantity, settle_amount, tax, false, newUsd);
+            if (applyHolding) statements.push(applyHolding);
+        }
 
         // --- [STEP 3] 로그 수정 ---
         statements.push(db.prepare(`

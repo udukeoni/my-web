@@ -23,22 +23,27 @@ const ANT_PROFILES = {
     bf_ant: {
         ant_id: 'bf_ant',
         nickname: 'BF개미',
-        strategy_name: '가치·저점 분할매수 전략',
-        persona: '변동성 구간에서 눌림목 우량주를 차분히 모으는 가치투자 개미',
+        strategy_name: '안전마진·저회전 가치분할 전략',
+        persona: '20% 현금 버퍼를 지키며 안전마진이 확보된 우량주를 분할 매수하고 저회전 리밸런싱하는 가치투자 개미',
         minCashRatio: 0.20,
-        targetOrderRatio: 0.14,
-        takeProfitPct: 8.0,
-        stopLossPct: -10.0
+        targetOrderRatio: 0.11,
+        maxSingleWeight: 0.30,
+        rebalanceWeightPct: 32.0,
+        takeProfitPct: 18.0,
+        stopLossPct: -18.0
     },
     cm_ant: {
         ant_id: 'cm_ant',
         nickname: 'CM개미',
-        strategy_name: '모멘텀·추세 돌파 전략',
-        persona: '수급이 몰리는 상승 추세 종목에 기민하게 올라타는 스윙 개미',
+        strategy_name: '다원적 역발상·소수 집중 전략',
+        persona: '시장 공포(FGI)·낙폭 구간에서 역발상 기회를 포착하고 리스크 역검증(Inversion)으로 소수 핵심 종목에 집중하는 개미',
         minCashRatio: 0.15,
-        targetOrderRatio: 0.16,
-        takeProfitPct: 5.0,
-        stopLossPct: -5.0
+        overheatCashRatio: 0.25,
+        targetOrderRatio: 0.22,
+        maxConcentrationCount: 3,
+        maxSingleWeight: 0.40,
+        takeProfitPct: 15.0,
+        stopLossPct: -12.0
     }
 };
 
@@ -397,81 +402,91 @@ async function loadMarketUniverse(db) {
         .filter(item => item.price > 0 && item.is_krx);
 }
 
-function decideAntStrategy({ antState, universe, fxInfo }) {
-    const profile = ANT_PROFILES[antState.ant_id] || ANT_PROFILES.bf_ant;
-    const primaryAccount = antState.accounts[0] || null;
-    const fxRate = Number(fxInfo.rate || DEFAULT_FALLBACK_USD_KRW);
-
+function computeMarketSentiment({ universe, fxRate }) {
     const avgChangeRate = universe.length > 0
         ? Number((universe.reduce((s, u) => s + Number(u.change_rate || 0), 0) / universe.length).toFixed(2))
         : 0;
     const advancers = universe.filter(u => u.change_rate > 0).length;
     const decliners = universe.filter(u => u.change_rate < 0).length;
     const fxRegime = fxRate >= 1420 ? '고환율 방어 국면' : (fxRate <= 1320 ? '원화 강세 우호 국면' : '환율 중립 국면');
+    const breadthRatio = universe.length > 0 ? advancers / universe.length : 0.5;
+    const fxPenalty = fxRate >= 1420 ? 8 : (fxRate <= 1320 ? -5 : 0);
+    const fgiScore = Math.max(
+        0,
+        Math.min(100, Math.round(50 + (breadthRatio - 0.5) * 55 + avgChangeRate * 6 - fxPenalty))
+    );
 
-    const step1 = {
-        step_order: 1,
-        step_key: 'MARKET_ANALYSIS',
-        step_title: '시황 분석',
-        status: 'DONE',
-        summary: `USD/KRW ${Math.round(fxRate).toLocaleString()}원(${fxRegime}), 국내 감시 ${universe.length}종목 평균 ${avgChangeRate >= 0 ? '+' : ''}${avgChangeRate}% (상승 ${advancers} / 하락 ${decliners})`,
-        detail: {
-            fx_rate: fxRate,
-            fx_regime: fxRegime,
-            universe_count: universe.length,
-            avg_change_rate: avgChangeRate,
-            advancers,
-            decliners
-        }
+    let fgiRegime = '중립';
+    if (fgiScore <= 25) fgiRegime = '극단적 공포';
+    else if (fgiScore <= 45) fgiRegime = '공포';
+    else if (fgiScore >= 80) fgiRegime = '극단적 탐욕';
+    else if (fgiScore >= 65) fgiRegime = '탐욕';
+
+    return {
+        fxRate,
+        fxRegime,
+        avgChangeRate,
+        advancers,
+        decliners,
+        fgiScore,
+        fgiRegime,
+        overheatFiltered: fgiScore >= 78
     };
+}
 
-    if (!primaryAccount || universe.length === 0) {
-        const reason = !primaryAccount
-            ? '거래 가능한 기본 계좌가 없어 관망합니다.'
-            : '유효한 시세 데이터가 있는 국내 종목이 없어 관망합니다.';
-        return {
-            action_type: '관망',
-            account: primaryAccount,
-            selected: null,
-            quantity: 0,
-            unit_price: 0,
-            settle_amount: 0,
-            headline: `${antState.nickname}: 시장을 지켜보며 현금을 보존 중입니다.`,
-            reason,
-            steps: [
-                step1,
-                { step_order: 2, step_key: 'STOCK_SELECTION', step_title: '종목 선택', status: 'SKIPPED', summary: reason, detail: {} },
-                { step_order: 3, step_key: 'ALLOCATION_SIZING', step_title: '금액·비중 조절', status: 'SKIPPED', summary: '체결 대상 없음 (현금 비중 유지)', detail: {} },
-                { step_order: 4, step_key: 'TRADE_EXECUTION', step_title: '매매 실행', status: 'DONE', summary: '관망 완료 (주문 미실행)', detail: { action_type: '관망' } }
-            ]
-        };
-    }
-
+function decideBfAntStrategy({ antState, profile, universe, primaryAccount, market, step1 }) {
     const holdingsMap = new Map(antState.holdings.map(h => [h.ticker, h]));
+    const activeHoldings = antState.holdings.filter(h => Number(h.quantity || 0) > 0);
     const cashBalance = Number(primaryAccount.cash_balance || 0);
     const netWorth = Math.max(1, Number(antState.net_worth || cashBalance));
     const minCashBuffer = Math.round(netWorth * profile.minCashRatio);
+    const cashWeightPct = Number(((cashBalance / netWorth) * 100).toFixed(1));
 
-    // 1순위: 보유 종목 익절/손절 조건 점검
+    // 1순위: 저회전 리밸런싱 및 가치 훼손 방어 매도 점검
     let sellCandidate = null;
-    for (const h of antState.holdings) {
-        if (h.quantity <= 0) continue;
-        if (h.profit_rate >= profile.takeProfitPct || h.profit_rate <= profile.stopLossPct) {
-            const marketItem = universe.find(u => u.ticker === h.ticker);
-            const execPrice = marketItem ? marketItem.price : Number(h.current_price || 0);
-            if (execPrice > 0) {
-                sellCandidate = { holding: h, price: execPrice, marketItem };
-                break;
-            }
+    for (const h of activeHoldings) {
+        const profitRate = Number(h.profit_rate || 0);
+        const weight = Number(h.weight || 0);
+        const isStopLoss = profitRate <= profile.stopLossPct;
+        const isTakeProfit = profitRate >= profile.takeProfitPct;
+        const isOverweight = weight >= profile.rebalanceWeightPct && profitRate >= 5.0;
+        const isCashRecovery = cashBalance < minCashBuffer * 0.75 && profitRate >= 3.0;
+
+        if (!isStopLoss && !isTakeProfit && !isOverweight && !isCashRecovery) continue;
+
+        const marketItem = universe.find(u => u.ticker === h.ticker);
+        const execPrice = marketItem ? marketItem.price : Number(h.current_price || 0);
+        if (execPrice <= 0) continue;
+
+        const priority = isStopLoss ? 4 : (isTakeProfit ? 3 : (isOverweight ? 2 : 1));
+        if (!sellCandidate || priority > sellCandidate.priority) {
+            sellCandidate = {
+                holding: h,
+                price: execPrice,
+                priority,
+                isStopLoss,
+                isTakeProfit,
+                isOverweight,
+                isCashRecovery
+            };
         }
     }
 
     if (sellCandidate) {
-        const { holding, price } = sellCandidate;
-        const sellQty = Math.max(1, Math.floor(holding.quantity * 0.5));
+        const { holding, price, isStopLoss, isTakeProfit, isOverweight } = sellCandidate;
+        const trimRatio = (isOverweight && !isStopLoss && !isTakeProfit) ? 0.30 : 0.40;
+        const sellQty = Math.max(1, Math.floor(holding.quantity * trimRatio));
         const settleAmount = Math.round(sellQty * price);
-        const isTakeProfit = holding.profit_rate >= profile.takeProfitPct;
-        const triggerLabel = isTakeProfit ? `목표 수익(+${holding.profit_rate}%) 도달 익절` : `손절 기준(${holding.profit_rate}%) 도달 리스크 관리`;
+        const triggerType = isStopLoss
+            ? 'STOP_LOSS_DEFENSE'
+            : (isTakeProfit ? 'TARGET_REBALANCE' : (isOverweight ? 'WEIGHT_REBALANCE' : 'CASH_BUFFER_RECOVERY'));
+        const triggerLabel = isStopLoss
+            ? `가치 훼손 방어선(${holding.profit_rate}%) 도달 일부 축소`
+            : (isTakeProfit
+                ? `장기 목표 수익(${holding.profit_rate}%) 도달 저회전 익절 리밸런싱`
+                : (isOverweight
+                    ? `단일 비중(${holding.weight}%) 과다에 따른 저회전 리밸런싱`
+                    : `현금 버퍼(20%) 복구를 위한 소량 이익 실현`));
 
         return {
             action_type: '매도',
@@ -480,9 +495,9 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
             quantity: sellQty,
             unit_price: Math.round(price),
             settle_amount: settleAmount,
-            headline: isTakeProfit
-                ? `${holding.asset_name} ${sellQty}주 익절! 수익을 현금화했어요.`
-                : `${holding.asset_name} ${sellQty}주 비중 축소로 리스크를 줄였어요.`,
+            headline: isStopLoss
+                ? `${holding.asset_name} ${sellQty}주 방어 축소로 안전마진을 재정비했어요.`
+                : `${holding.asset_name} ${sellQty}주 저회전 리밸런싱으로 현금 버퍼를 보강했어요.`,
             reason: triggerLabel,
             steps: [
                 step1,
@@ -492,73 +507,108 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
                     step_title: '종목 선택',
                     status: 'DONE',
                     summary: `${holding.asset_name}(${holding.ticker}) 선택 — ${triggerLabel}`,
-                    detail: { ticker: holding.ticker, profit_rate: holding.profit_rate, trigger: isTakeProfit ? 'TAKE_PROFIT' : 'STOP_LOSS' }
+                    detail: {
+                        ticker: holding.ticker,
+                        asset_name: holding.asset_name,
+                        profit_rate: holding.profit_rate,
+                        holding_weight_pct: holding.weight,
+                        trigger: triggerType
+                    }
                 },
                 {
                     step_order: 3,
                     step_key: 'ALLOCATION_SIZING',
                     step_title: '금액·비중 조절',
                     status: 'DONE',
-                    summary: `보유 ${holding.quantity}주 중 50%인 ${sellQty}주 매도 (${settleAmount.toLocaleString()}원 회수)`,
-                    detail: { sell_qty: sellQty, unit_price: Math.round(price), settle_amount: settleAmount }
+                    summary: `저회전 원칙(${Math.round(trimRatio * 100)}% 부분 매도) 적용: ${holding.quantity}주 중 ${sellQty}주 매도, 현금 비중 ${cashWeightPct}% → 목표 20% 이상 확보`,
+                    detail: {
+                        sell_qty: sellQty,
+                        trim_ratio: trimRatio,
+                        unit_price: Math.round(price),
+                        settle_amount: settleAmount,
+                        cash_buffer_target_pct: 20
+                    }
                 },
                 {
                     step_order: 4,
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: `${holding.asset_name} ${sellQty}주 @ ${Math.round(price).toLocaleString()}원 매도 체결`,
-                    detail: { action_type: '매도', ticker: holding.ticker, quantity: sellQty, unit_price: Math.round(price), settle_amount: settleAmount }
+                    summary: `${holding.asset_name} ${sellQty}주 @ ${Math.round(price).toLocaleString()}원 저회전 리밸런싱 매도 체결`,
+                    detail: {
+                        action_type: '매도',
+                        ticker: holding.ticker,
+                        asset_name: holding.asset_name,
+                        quantity: sellQty,
+                        unit_price: Math.round(price),
+                        settle_amount: settleAmount
+                    }
                 }
             ]
         };
     }
 
-    // 2순위: 매수 후보 선별
+    // 2순위: 안전마진 점수 기반 분할매수 (현금 버퍼 20% 엄수)
     const availableToSpend = Math.max(0, cashBalance - minCashBuffer);
-    const maxBudget = Math.min(availableToSpend, Math.round(netWorth * profile.targetOrderRatio));
+    const trancheBudget = Math.round(netWorth * profile.targetOrderRatio);
 
-    let rankedCandidates = [];
-    if (antState.ant_id === 'bf_ant') {
-        // 가치/눌림목: 하락폭이 크지 않은 조정(-8% ~ +0.5%) 또는 저평가 우선, 환율 고점 시 방어적
-        rankedCandidates = [...universe]
-            .filter(u => u.change_rate >= -8 && u.change_rate <= 1.5 && u.price <= availableToSpend)
-            .sort((a, b) => {
-                const aHeld = holdingsMap.has(a.ticker) ? 1 : 0;
-                const bHeld = holdingsMap.has(b.ticker) ? 1 : 0;
-                if (aHeld !== bHeld) return aHeld - bHeld; // 신규 분산 우선
-                return a.change_rate - b.change_rate; // 눌림목 우선
-            });
-    } else {
-        // 모멘텀: 상승 탄력(+0.2% ~ +12%) 종목 우선
-        rankedCandidates = [...universe]
-            .filter(u => u.change_rate >= 0.2 && u.change_rate <= 12 && u.price <= availableToSpend)
-            .sort((a, b) => b.change_rate - a.change_rate);
-    }
+    const scoredCandidates = universe
+        .map(u => {
+            const existing = holdingsMap.get(u.ticker);
+            const currentWeight = existing ? Number(existing.weight || 0) : 0;
+            const currentEval = existing ? Number(existing.eval_amount || (existing.quantity * u.price)) : 0;
+            const maxTickerCap = Math.round(netWorth * profile.maxSingleWeight);
+            const remainingTickerRoom = Math.max(0, maxTickerCap - currentEval);
 
-    // 조건에 딱 맞는 후보가 없으면 매수 가능한 종목 중 가장 전략에 근접한 1종목 선택
-    if (rankedCandidates.length === 0) {
-        rankedCandidates = [...universe]
-            .filter(u => u.price <= availableToSpend)
-            .sort((a, b) => antState.ant_id === 'bf_ant'
-                ? a.change_rate - b.change_rate
-                : b.change_rate - a.change_rate);
-    }
+            // 안전마진 점수 계산
+            let safetyScore = 0;
+            if (u.change_rate >= -8.0 && u.change_rate <= 0.5) {
+                safetyScore += 35 + Math.min(25, Math.max(0, -u.change_rate) * 4);
+            } else if (u.change_rate > 0.5 && u.change_rate <= 2.0) {
+                safetyScore += 18 - (u.change_rate - 0.5) * 6;
+            } else {
+                safetyScore -= 50; // 급락(-8% 미만) 또는 단기 과열(+2% 초과) 배제
+            }
 
-    const picked = rankedCandidates[0] || null;
-    if (!picked || maxBudget < (picked ? picked.price : Infinity)) {
-        const holdReason = !picked
-            ? `현금 안전버퍼(${minCashBuffer.toLocaleString()}원) 확보 후 매수 가능 종목이 없어 관망합니다.`
-            : `선호 종목 ${picked.asset_name}(${Math.round(picked.price).toLocaleString()}원)이 목표 주문 예산(${maxBudget.toLocaleString()}원)을 초과해 관망합니다.`;
+            if (!existing) {
+                safetyScore += 15; // 신규 분산 보너스
+            } else if (currentWeight >= profile.maxSingleWeight * 100) {
+                safetyScore -= 100; // 단일 종목 비중 상한(30%) 도달
+            } else if (Number(existing.avg_buy_price || 0) > u.price) {
+                safetyScore += 18; // 평단가 하회 분할매수 안전마진
+            } else {
+                safetyScore -= 6; // 평단가 상회 추격 매수 억제(저회전)
+            }
+
+            if (market.fxRate >= 1420) {
+                safetyScore += u.change_rate < -4.0 ? -5 : 5;
+            }
+
+            const maxBudgetForTicker = Math.min(availableToSpend, trancheBudget, remainingTickerRoom);
+            return {
+                ...u,
+                safetyScore: Number(safetyScore.toFixed(1)),
+                currentWeight,
+                maxBudgetForTicker
+            };
+        })
+        .filter(c => c.safetyScore >= 25 && c.price <= availableToSpend && c.maxBudgetForTicker >= c.price)
+        .sort((a, b) => b.safetyScore - a.safetyScore || a.change_rate - b.change_rate);
+
+    const picked = scoredCandidates[0] || null;
+    if (!picked) {
+        const holdReason = availableToSpend <= 0
+            ? `목표 현금 버퍼 20%(${minCashBuffer.toLocaleString()}원) 유지를 위해 추가 매수를 보류합니다.`
+            : '안전마진 점수(25점 이상)와 분할매수 한도를 충족하는 종목이 없어 저회전 관망합니다.';
 
         return {
             action_type: '관망',
             account: primaryAccount,
-            selected: picked,
+            selected: null,
             quantity: 0,
-            unit_price: picked ? Math.round(picked.price) : 0,
+            unit_price: 0,
             settle_amount: 0,
-            headline: `${antState.nickname}: 현금 비중 ${antState.cash_weight}%를 지키며 다음 기회를 노려요.`,
+            headline: `${antState.nickname}: 현금 비중 ${cashWeightPct}%를 지키며 안전마진 기회를 기다려요.`,
             reason: holdReason,
             steps: [
                 step1,
@@ -566,9 +616,13 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
                     step_order: 2,
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
-                    status: picked ? 'DONE' : 'SKIPPED',
-                    summary: picked ? `관심 후보 ${picked.asset_name}(${picked.ticker}, 등락 ${picked.change_rate}%) 포착` : '적합한 매수 후보 없음',
-                    detail: picked ? { ticker: picked.ticker, price: picked.price, change_rate: picked.change_rate } : {}
+                    status: 'SKIPPED',
+                    summary: '안전마진 기준(눌림목·분산·비중 30% 이하)을 통과한 매수 후보 없음',
+                    detail: {
+                        strategy: 'margin_of_safety',
+                        min_safety_score: 25,
+                        candidate_count: scoredCandidates.length
+                    }
                 },
                 {
                     step_order: 3,
@@ -576,21 +630,28 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
                     step_title: '금액·비중 조절',
                     status: 'DONE',
                     summary: holdReason,
-                    detail: { cash_balance: cashBalance, min_cash_buffer: minCashBuffer, max_budget: maxBudget }
+                    detail: {
+                        cash_balance: cashBalance,
+                        cash_weight_pct: cashWeightPct,
+                        cash_buffer_target_pct: 20,
+                        min_cash_buffer: minCashBuffer,
+                        available_to_spend: availableToSpend,
+                        tranche_budget: trancheBudget
+                    }
                 },
                 {
                     step_order: 4,
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '관망 확정 (체결 없음)',
+                    summary: '저회전 원칙에 따라 관망 확정 (주문 미실행)',
                     detail: { action_type: '관망' }
                 }
             ]
         };
     }
 
-    const buyQty = Math.max(1, Math.floor(maxBudget / picked.price));
+    const buyQty = Math.max(1, Math.floor(picked.maxBudgetForTicker / picked.price));
     const unitPrice = Math.round(picked.price);
     const settleAmount = buyQty * unitPrice;
 
@@ -601,10 +662,8 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
         quantity: buyQty,
         unit_price: unitPrice,
         settle_amount: settleAmount,
-        headline: antState.ant_id === 'bf_ant'
-            ? `${picked.asset_name} ${buyQty}주 눌림목 분할 매수 완료!`
-            : `${picked.asset_name} ${buyQty}주 모멘텀 추세 진입!`,
-        reason: `${profile.strategy_name} 기준 ${picked.asset_name}(등락 ${picked.change_rate >= 0 ? '+' : ''}${picked.change_rate}%) 매수 조건 충족`,
+        headline: `${picked.asset_name} ${buyQty}주 안전마진 분할 매수 완료!`,
+        reason: `${profile.strategy_name} 기준 ${picked.asset_name}(안전마진 ${picked.safetyScore}점, 등락 ${picked.change_rate >= 0 ? '+' : ''}${picked.change_rate}%) 분할 매수`,
         steps: [
             step1,
             {
@@ -612,27 +671,416 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
                 step_key: 'STOCK_SELECTION',
                 step_title: '종목 선택',
                 status: 'DONE',
-                summary: `${picked.asset_name}(${picked.ticker}, 현재가 ${unitPrice.toLocaleString()}원, ${picked.change_rate >= 0 ? '+' : ''}${picked.change_rate}%) 선정`,
-                detail: { ticker: picked.ticker, asset_name: picked.asset_name, price: unitPrice, change_rate: picked.change_rate }
+                summary: `${picked.asset_name}(${picked.ticker}) 선정 — 안전마진 점수 ${picked.safetyScore}점, 등락 ${picked.change_rate >= 0 ? '+' : ''}${picked.change_rate}%`,
+                detail: {
+                    ticker: picked.ticker,
+                    asset_name: picked.asset_name,
+                    price: unitPrice,
+                    change_rate: picked.change_rate,
+                    safety_score: picked.safetyScore
+                }
             },
             {
                 step_order: 3,
                 step_key: 'ALLOCATION_SIZING',
                 step_title: '금액·비중 조절',
                 status: 'DONE',
-                summary: `현금 버퍼(${Math.round(profile.minCashRatio * 100)}%) 유지 후 ${settleAmount.toLocaleString()}원(${buyQty}주) 배분`,
-                detail: { cash_balance: cashBalance, min_cash_buffer: minCashBuffer, order_budget: maxBudget, quantity: buyQty, settle_amount: settleAmount }
+                summary: `현금 버퍼 20%(${minCashBuffer.toLocaleString()}원) 보존 후 1회 분할 한도(${Math.round(profile.targetOrderRatio * 100)}%) 내 ${settleAmount.toLocaleString()}원(${buyQty}주) 배분`,
+                detail: {
+                    cash_balance: cashBalance,
+                    cash_buffer_target_pct: 20,
+                    min_cash_buffer: minCashBuffer,
+                    tranche_budget: trancheBudget,
+                    order_budget: picked.maxBudgetForTicker,
+                    quantity: buyQty,
+                    settle_amount: settleAmount
+                }
             },
             {
                 step_order: 4,
                 step_key: 'TRADE_EXECUTION',
                 step_title: '매매 실행',
                 status: 'DONE',
-                summary: `${picked.asset_name} ${buyQty}주 @ ${unitPrice.toLocaleString()}원 매수 체결`,
-                detail: { action_type: '매수', ticker: picked.ticker, quantity: buyQty, unit_price: unitPrice, settle_amount: settleAmount }
+                summary: `${picked.asset_name} ${buyQty}주 @ ${unitPrice.toLocaleString()}원 분할 매수 체결`,
+                detail: {
+                    action_type: '매수',
+                    ticker: picked.ticker,
+                    asset_name: picked.asset_name,
+                    quantity: buyQty,
+                    unit_price: unitPrice,
+                    settle_amount: settleAmount
+                }
             }
         ]
     };
+}
+
+function decideCmAntStrategy({ antState, profile, universe, primaryAccount, market, step1 }) {
+    const holdingsMap = new Map(antState.holdings.map(h => [h.ticker, h]));
+    const activeHoldings = antState.holdings.filter(h => Number(h.quantity || 0) > 0);
+    const cashBalance = Number(primaryAccount.cash_balance || 0);
+    const netWorth = Math.max(1, Number(antState.net_worth || cashBalance));
+    const effectiveCashRatio = market.overheatFiltered ? profile.overheatCashRatio : profile.minCashRatio;
+    const minCashBuffer = Math.round(netWorth * effectiveCashRatio);
+    const cashWeightPct = Number(((cashBalance / netWorth) * 100).toFixed(1));
+
+    const cmStep1 = {
+        ...step1,
+        summary: `${step1.summary} | 내재 FGI ${market.fgiScore}점(${market.fgiRegime}, 과열필터 ${market.overheatFiltered ? '발동' : '정상'})`,
+        detail: {
+            ...step1.detail,
+            fgi_score: market.fgiScore,
+            fgi_regime: market.fgiRegime,
+            overheat_filter: market.overheatFiltered,
+            concentration_limit: profile.maxConcentrationCount,
+            current_holding_count: activeHoldings.length
+        }
+    };
+
+    // 1순위: 리스크 역검증(Inversion) 기반 과열 축소 / 손익 관리 매도
+    let sellCandidate = null;
+    for (const h of activeHoldings) {
+        const profitRate = Number(h.profit_rate || 0);
+        const isStopLoss = profitRate <= profile.stopLossPct;
+        const isTakeProfit = profitRate >= profile.takeProfitPct;
+        const isOverheatTrim = market.overheatFiltered && profitRate >= 8.0;
+
+        if (!isStopLoss && !isTakeProfit && !isOverheatTrim) continue;
+
+        const marketItem = universe.find(u => u.ticker === h.ticker);
+        const execPrice = marketItem ? marketItem.price : Number(h.current_price || 0);
+        if (execPrice <= 0) continue;
+
+        const priority = isStopLoss ? 3 : (isTakeProfit ? 2 : 1);
+        if (!sellCandidate || priority > sellCandidate.priority) {
+            sellCandidate = { holding: h, price: execPrice, priority, isStopLoss, isTakeProfit, isOverheatTrim };
+        }
+    }
+
+    if (sellCandidate) {
+        const { holding, price, isStopLoss, isTakeProfit } = sellCandidate;
+        const sellQty = Math.max(1, Math.floor(holding.quantity * 0.5));
+        const settleAmount = Math.round(sellQty * price);
+        const inversionTrigger = isStopLoss
+            ? 'FAILSAFE_STOP_LOSS'
+            : (isTakeProfit ? 'CONTRARIAN_TAKE_PROFIT' : 'FGI_OVERHEAT_TRIM');
+        const triggerLabel = isStopLoss
+            ? `역검증 손실 한도(${holding.profit_rate}%) 도달 리스크 차단`
+            : (isTakeProfit
+                ? `역발상 목표 수익(+${holding.profit_rate}%) 달성 이익 실현`
+                : `FGI ${market.fgiScore}점(${market.fgiRegime}) 과열 구간 비중 축소`);
+
+        return {
+            action_type: '매도',
+            account: primaryAccount,
+            selected: { ticker: holding.ticker, asset_name: holding.asset_name, price, change_rate: holding.change_rate },
+            quantity: sellQty,
+            unit_price: Math.round(price),
+            settle_amount: settleAmount,
+            headline: isStopLoss
+                ? `${holding.asset_name} ${sellQty}주 역검증 손절로 하방 리스크를 차단했어요.`
+                : `${holding.asset_name} ${sellQty}주 과열·목표 구간 분할 익절로 현금을 확보했어요.`,
+            reason: triggerLabel,
+            steps: [
+                cmStep1,
+                {
+                    step_order: 2,
+                    step_key: 'STOCK_SELECTION',
+                    step_title: '종목 선택',
+                    status: 'DONE',
+                    summary: `${holding.asset_name}(${holding.ticker}) 선택 — ${triggerLabel}`,
+                    detail: {
+                        ticker: holding.ticker,
+                        asset_name: holding.asset_name,
+                        profit_rate: holding.profit_rate,
+                        fgi_score: market.fgiScore,
+                        inversion_trigger: inversionTrigger
+                    }
+                },
+                {
+                    step_order: 3,
+                    step_key: 'ALLOCATION_SIZING',
+                    step_title: '금액·비중 조절',
+                    status: 'DONE',
+                    summary: `보유 ${holding.quantity}주 중 50%(${sellQty}주) 매도로 ${settleAmount.toLocaleString()}원 회수 (목표 현금 버퍼 ${Math.round(effectiveCashRatio * 100)}%)`,
+                    detail: {
+                        sell_qty: sellQty,
+                        unit_price: Math.round(price),
+                        settle_amount: settleAmount,
+                        effective_cash_ratio_pct: Math.round(effectiveCashRatio * 100),
+                        inversion_check: 'RISK_OFF_EXECUTED'
+                    }
+                },
+                {
+                    step_order: 4,
+                    step_key: 'TRADE_EXECUTION',
+                    step_title: '매매 실행',
+                    status: 'DONE',
+                    summary: `${holding.asset_name} ${sellQty}주 @ ${Math.round(price).toLocaleString()}원 리스크 역검증 매도 체결`,
+                    detail: {
+                        action_type: '매도',
+                        ticker: holding.ticker,
+                        asset_name: holding.asset_name,
+                        quantity: sellQty,
+                        unit_price: Math.round(price),
+                        settle_amount: settleAmount,
+                        inversion_trigger: inversionTrigger
+                    }
+                }
+            ]
+        };
+    }
+
+    // 2순위: 다원적 역발상(FGI / 낙폭·과열 필터) + 소수 집중 한도 + 리스크 역검증(Inversion)
+    const availableToSpend = Math.max(0, cashBalance - minCashBuffer);
+    const concentrationBudget = Math.round(netWorth * profile.targetOrderRatio);
+
+    const evaluated = universe.map(u => {
+        const existing = holdingsMap.get(u.ticker);
+        const currentWeight = existing ? Number(existing.weight || 0) : 0;
+        const currentEval = existing ? Number(existing.eval_amount || (existing.quantity * u.price)) : 0;
+        const maxTickerCap = Math.round(netWorth * profile.maxSingleWeight);
+        const remainingTickerRoom = Math.max(0, maxTickerCap - currentEval);
+        const maxBudgetForTicker = Math.min(availableToSpend, concentrationBudget, remainingTickerRoom);
+
+        // 다원적 역발상 점수
+        let contrarianScore = 0;
+        if (u.change_rate <= -0.5 && u.change_rate >= -8.5) {
+            contrarianScore += 35 + Math.abs(u.change_rate) * 5;
+        } else if (u.change_rate > -0.5 && u.change_rate <= 2.0) {
+            contrarianScore += 15;
+        } else {
+            contrarianScore -= 40;
+        }
+
+        if (market.fgiScore <= 25) contrarianScore += 30;
+        else if (market.fgiScore <= 45) contrarianScore += 20;
+        else if (market.fgiScore >= 75) contrarianScore -= 35;
+
+        if (existing && currentWeight < profile.maxSingleWeight * 100) {
+            contrarianScore += 12; // 소수 핵심 종목 추가 집중
+        }
+
+        // 리스크 역검증(Inversion): 실패 시나리오 3종 점검
+        const overheatOrFomoPass = !market.overheatFiltered && u.change_rate < 5.0;
+        const concentrationAndKnifePass = u.change_rate >= -10.0
+            && (Boolean(existing) || activeHoldings.length < profile.maxConcentrationCount)
+            && currentWeight < profile.maxSingleWeight * 100;
+        const liquidityAndFxPass = availableToSpend >= u.price && maxBudgetForTicker >= u.price && market.fxRate < 1500;
+
+        const inversionFailures = [];
+        if (!overheatOrFomoPass) inversionFailures.push('FGI·단기급등 과열 추격 위험');
+        if (!concentrationAndKnifePass) inversionFailures.push(`소수집중 한도(${profile.maxConcentrationCount}종목/40%) 또는 폭락 리스크`);
+        if (!liquidityAndFxPass) inversionFailures.push('현금버퍼·주문예산 부족 또는 환율 쇼크');
+
+        return {
+            ...u,
+            contrarianScore: Number(contrarianScore.toFixed(1)),
+            currentWeight,
+            maxBudgetForTicker,
+            inversionPassed: inversionFailures.length === 0,
+            inversionFailures
+        };
+    });
+
+    const passedCandidates = evaluated
+        .filter(c => c.inversionPassed && c.contrarianScore >= 25)
+        .sort((a, b) => b.contrarianScore - a.contrarianScore || a.change_rate - b.change_rate);
+
+    const picked = passedCandidates[0] || null;
+    if (!picked) {
+        const bestBlocked = [...evaluated].sort((a, b) => b.contrarianScore - a.contrarianScore)[0] || null;
+        const blockReasons = market.overheatFiltered
+            ? [`시장 FGI ${market.fgiScore}점(${market.fgiRegime}) 과열 필터 발동`]
+            : (bestBlocked && bestBlocked.inversionFailures.length > 0
+                ? bestBlocked.inversionFailures
+                : ['역발상 낙폭·공포 기준(25점 이상) 충족 종목 없음']);
+        const holdReason = `역검증(Inversion) 차단: ${blockReasons.join(', ')}`;
+
+        return {
+            action_type: '관망',
+            account: primaryAccount,
+            selected: null,
+            quantity: 0,
+            unit_price: 0,
+            settle_amount: 0,
+            headline: `${antState.nickname}: 역검증 통과 기회가 없어 현금 ${cashWeightPct}%를 보존합니다.`,
+            reason: holdReason,
+            steps: [
+                cmStep1,
+                {
+                    step_order: 2,
+                    step_key: 'STOCK_SELECTION',
+                    step_title: '종목 선택',
+                    status: 'SKIPPED',
+                    summary: `다원적 역발상·소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 필터 통과 후보 없음`,
+                    detail: {
+                        fgi_score: market.fgiScore,
+                        fgi_regime: market.fgiRegime,
+                        overheat_filter: market.overheatFiltered,
+                        concentration_limit: profile.maxConcentrationCount,
+                        current_holding_count: activeHoldings.length,
+                        inversion_result: 'BLOCKED',
+                        inversion_failures: blockReasons
+                    }
+                },
+                {
+                    step_order: 3,
+                    step_key: 'ALLOCATION_SIZING',
+                    step_title: '금액·비중 조절',
+                    status: 'DONE',
+                    summary: `${holdReason} (현금 버퍼 ${Math.round(effectiveCashRatio * 100)}% 유지)`,
+                    detail: {
+                        cash_balance: cashBalance,
+                        cash_weight_pct: cashWeightPct,
+                        effective_cash_ratio_pct: Math.round(effectiveCashRatio * 100),
+                        min_cash_buffer: minCashBuffer,
+                        available_to_spend: availableToSpend,
+                        concentration_budget: concentrationBudget
+                    }
+                },
+                {
+                    step_order: 4,
+                    step_key: 'TRADE_EXECUTION',
+                    step_title: '매매 실행',
+                    status: 'DONE',
+                    summary: '리스크 역검증 결과 관망 확정 (주문 미실행)',
+                    detail: {
+                        action_type: '관망',
+                        inversion_result: 'BLOCKED',
+                        block_reasons: blockReasons
+                    }
+                }
+            ]
+        };
+    }
+
+    const buyQty = Math.max(1, Math.floor(picked.maxBudgetForTicker / picked.price));
+    const unitPrice = Math.round(picked.price);
+    const settleAmount = buyQty * unitPrice;
+
+    return {
+        action_type: '매수',
+        account: primaryAccount,
+        selected: picked,
+        quantity: buyQty,
+        unit_price: unitPrice,
+        settle_amount: settleAmount,
+        headline: `${picked.asset_name} ${buyQty}주 역발상·소수집중 매수 실행!`,
+        reason: `${profile.strategy_name} 기준 FGI ${market.fgiScore}점(${market.fgiRegime})·역발상 ${picked.contrarianScore}점·역검증 통과`,
+        steps: [
+            cmStep1,
+            {
+                step_order: 2,
+                step_key: 'STOCK_SELECTION',
+                step_title: '종목 선택',
+                status: 'DONE',
+                summary: `${picked.asset_name}(${picked.ticker}) 선정 — 역발상 ${picked.contrarianScore}점(등락 ${picked.change_rate}%), 소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 및 역검증 통과`,
+                detail: {
+                    ticker: picked.ticker,
+                    asset_name: picked.asset_name,
+                    price: unitPrice,
+                    change_rate: picked.change_rate,
+                    contrarian_score: picked.contrarianScore,
+                    fgi_score: market.fgiScore,
+                    inversion_result: 'PASS'
+                }
+            },
+            {
+                step_order: 3,
+                step_key: 'ALLOCATION_SIZING',
+                step_title: '금액·비중 조절',
+                status: 'DONE',
+                summary: `현금 버퍼 ${Math.round(effectiveCashRatio * 100)}%(${minCashBuffer.toLocaleString()}원) 및 단일종목 40% 한도 내 ${settleAmount.toLocaleString()}원(${buyQty}주) 집중 배분`,
+                detail: {
+                    cash_balance: cashBalance,
+                    effective_cash_ratio_pct: Math.round(effectiveCashRatio * 100),
+                    min_cash_buffer: minCashBuffer,
+                    concentration_limit: profile.maxConcentrationCount,
+                    max_single_weight_pct: Math.round(profile.maxSingleWeight * 100),
+                    order_budget: picked.maxBudgetForTicker,
+                    quantity: buyQty,
+                    settle_amount: settleAmount
+                }
+            },
+            {
+                step_order: 4,
+                step_key: 'TRADE_EXECUTION',
+                step_title: '매매 실행',
+                status: 'DONE',
+                summary: `${picked.asset_name} ${buyQty}주 @ ${unitPrice.toLocaleString()}원 역발상 집중 매수 체결 (역검증 PASS)`,
+                detail: {
+                    action_type: '매수',
+                    ticker: picked.ticker,
+                    asset_name: picked.asset_name,
+                    quantity: buyQty,
+                    unit_price: unitPrice,
+                    settle_amount: settleAmount,
+                    inversion_result: 'PASS'
+                }
+            }
+        ]
+    };
+}
+
+function decideAntStrategy({ antState, universe, fxInfo }) {
+    const profile = ANT_PROFILES[antState.ant_id] || ANT_PROFILES.bf_ant;
+    const primaryAccount = antState.accounts[0] || null;
+    const fxRate = Number(fxInfo.rate || DEFAULT_FALLBACK_USD_KRW);
+    const market = computeMarketSentiment({ universe, fxRate });
+
+    const step1 = {
+        step_order: 1,
+        step_key: 'MARKET_ANALYSIS',
+        step_title: '시황 분석',
+        status: 'DONE',
+        summary: `USD/KRW ${Math.round(fxRate).toLocaleString()}원(${market.fxRegime}), 국내 감시 ${universe.length}종목 평균 ${market.avgChangeRate >= 0 ? '+' : ''}${market.avgChangeRate}% (상승 ${market.advancers} / 하락 ${market.decliners})`,
+        detail: {
+            fx_rate: fxRate,
+            fx_regime: market.fxRegime,
+            universe_count: universe.length,
+            avg_change_rate: market.avgChangeRate,
+            advancers: market.advancers,
+            decliners: market.decliners,
+            fgi_score: market.fgiScore,
+            fgi_regime: market.fgiRegime
+        }
+    };
+
+    if (!primaryAccount || universe.length === 0) {
+        const reason = !primaryAccount
+            ? '거래 가능한 기본 계좌가 없어 관망합니다.'
+            : '유효한 시세 데이터가 있는 국내 종목이 없어 관망합니다.';
+        const emptyStep1 = antState.ant_id === 'cm_ant'
+            ? {
+                ...step1,
+                summary: `${step1.summary} | 내재 FGI ${market.fgiScore}점(${market.fgiRegime})`,
+                detail: { ...step1.detail, overheat_filter: market.overheatFiltered }
+            }
+            : step1;
+
+        return {
+            action_type: '관망',
+            account: primaryAccount,
+            selected: null,
+            quantity: 0,
+            unit_price: 0,
+            settle_amount: 0,
+            headline: `${antState.nickname}: 시장을 지켜보며 현금을 보존 중입니다.`,
+            reason,
+            steps: [
+                emptyStep1,
+                { step_order: 2, step_key: 'STOCK_SELECTION', step_title: '종목 선택', status: 'SKIPPED', summary: reason, detail: {} },
+                { step_order: 3, step_key: 'ALLOCATION_SIZING', step_title: '금액·비중 조절', status: 'SKIPPED', summary: '체결 대상 없음 (현금 비중 유지)', detail: {} },
+                { step_order: 4, step_key: 'TRADE_EXECUTION', step_title: '매매 실행', status: 'DONE', summary: '관망 완료 (주문 미실행)', detail: { action_type: '관망' } }
+            ]
+        };
+    }
+
+    if (antState.ant_id === 'bf_ant') {
+        return decideBfAntStrategy({ antState, profile, universe, primaryAccount, market, step1 });
+    }
+    return decideCmAntStrategy({ antState, profile, universe, primaryAccount, market, step1 });
 }
 
 async function getTradeLogsSchema(db) {

@@ -1,7 +1,20 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-19 (최신 커밋: `5f9ad7f` / `2026-12-19-020`)
+- **기준 기간**: 2026-12-06 ~ 2026-12-22 (최신 커밋: `f67e0db` / `2026-12-22-006`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-22 (개미빌리지 KRX 전용화 · 전략/조언 팝업 · 노출 차단 · `trade` 배치 수정)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-22 | `f67e0db` (`2026-12-22-006`) | 로그인 사용자 요약카드 하단 BF/CM 판정 배지·한 줄 조언 프리뷰, `#villageAdviceDialog` 타임테이블 팝업(필터·`refresh_advice`), `legend_ant_advice_logs` 테이블·인덱스 추가 | `functions/api/village-ants.js`, `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=5`, `legend_ant_advice_logs` 런타임 자동 보장 |
+| 2026-12-22 | `4523640` (`2026-12-22-005`) | `isKrxSixDigitTicker` 기반 KRX 6자리 전용 거래 전환·환율 쇼크 제거, 평일 14:07 KST 자동 턴(`action=auto_turn` 멱등 가드), 모달 개별 1턴 버튼 제거 및 관망 사유 기록 강화 | `.github/workflows/village-ants-intraday.yml`, `functions/api/village-ants.js`, `port/admin-users.html`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=4` |
+| 2026-12-22 | `3af824a` (`2026-12-22-004`) | 네임택·요약카드·모달 티어/아바타 텍스트 제거 및 인라인 대시보드·차트·테이블·초기화 모달 내 `user_id`·`account_id`·`*_ALL` 내부 키 화면 노출 차단 | `port/admin-users.html`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=3` |
+| 2026-12-22 | `0e5dc88` (`2026-12-22-003`) | BF개미 현금버퍼 20% 미달 차단·매수 기준 40점·보합 관망 및 CM개미 과열(`FGI>=78`)·역검증 `BLOCKED` 즉시 관망 처리, `hold_reason`·`inversion_result` 기록 | `functions/api/village-ants.js` | 관망 시 `trade_logs` 미기록 유지 |
+| 2026-12-22 | `72dcb85` (`2026-12-22-002`) | BF개미 안전마진·분할매수·저회전 리밸런싱 및 CM개미 내재 FGI·소수 3종목 집중·4단계 역검증 전략 재설계 | `functions/api/village-ants.js` | - |
+| 2026-12-22 | `ba293b7` (`2026-12-22-001`) | `PUT /api/trade` 배치 내 동일 `(account_id, ticker)` `holdings` 1회 조회·순차 계산(`computeNextHoldingState`, `buildHoldingStatement`)으로 이중 차감 수정 및 원격 D1 `SPYG`(`holding_id=51`, 17주, `1211.93`) 복구 | `functions/api/trade.js` | - |
 
 ---
 

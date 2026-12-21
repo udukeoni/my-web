@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-19 (최신 커밋 `5f9ad7f` / `2026-12-19-020` 기준)
+- **문서 기준 시점**: 2026-12-22 (최신 커밋 `f67e0db` / `2026-12-22-006` 기준)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
@@ -13,7 +13,7 @@
 
 ---
 
-## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-19)
+## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-22)
 
 1. **인증 및 보안 체계 전환 (ID/PW + 이메일 인증 + IP 자동 차단)**:
    - 2026-12-05 Google OAuth 단일 인증에서 `9ce4dda` / `931d10e`(2026-12-06) 커밋을 거쳐 **ID/PW + 5자리 이메일 인증(`POST /api/register`, `POST /api/email-verify`, `POST /api/auth`)** 체계로 복원 및 단일화(`functions/api/auth/google.js` 제거).
@@ -35,6 +35,12 @@
    - `images/village/` 배경(`village-bg.png` 단일화, 기존 에셋 `OLD/` 이관) 및 남·여 5티어 스프라이트 시트 서빙, 호수 수면 충돌 마스크·4개 다리 경유 2D 그리드 A* 길찾기·18개 순찰 노드·정체(`stuckTimer`) 재탐색·겹침 회피 적용.
    - 로그인 사용자 및 KST 최근 접속자(`legend_ant_presence`, 90초 TTL, `DELETE /api/auth` 및 이탈 시 즉시 퇴장) 아바타가 맵에 합류하며, `ADMIN`은 NPC·본인 성별/프리셋 변경 및 NPC 카드 조회 가능, `USER`는 본인 성별/프리셋만 변경 가능하고 NPC 카드·모달 성별 토글은 숨김.
    - `admin-users.html` 내 관리자용 포트폴리오 인라인 대시보드 추가.
+5. **개미빌리지 KRX 전용화·전략 재설계·조언 팝업·노출 차단 & `PUT /api/trade` 수정 (2026-12-22)**:
+   - **`PUT /api/trade` 배치 `holdings` 이중 차감 수정 (`ba293b7`)**: 롤백·반영 시 동일 `(account_id, ticker)` 잔고를 1회 조회 후 순차 계산(`computeNextHoldingState`, `buildHoldingStatement`)하도록 수정하고, 원격 D1 `SPYG`(`holding_id=51`, 잔량 17주, 매입금액 `1211.93`)를 복구.
+   - **BF개미·CM개미 전략 재설계 및 관망 우선 강화 (`72dcb85`, `0e5dc88`)**: BF개미는 현금 버퍼 20% 미달 차단·분할매수(기준 40점)·보합 구간 관망·저회전 리밸런싱을, CM개미는 내재 FGI·과열(`FGI >= 78`) 필터·소수 3종목 집중·역검증(`BLOCKED`) 시 즉시 관망을 적용하며 4단계 타임테이블에 `hold_reason`·`hold_reason_label`·`inversion_result`를 기록.
+   - **티어/아바타 텍스트 제거 및 내부 DB 키 화면 노출 차단 (`3af824a`)**: 네임택·요약카드·모달에서 티어/아바타 텍스트와 기준 안내 블록을 제거하고, 인라인 대시보드·차트·테이블·초기화 모달에서 `user_id`·`account_id`·`*_ALL` 노출을 차단(`village-ants-ui.js?v=3~5`).
+   - **KRX 전용 전환 및 평일 14:07 KST 자동 턴 (`4523640`)**: `isKrxSixDigitTicker` 기반 국내 6자리 종목/ETF 전용 거래로 전환하고 환율 쇼크 로직을 제거했으며, `.github/workflows/village-ants-intraday.yml`(평일 14:07 KST → `action=auto_turn` 당일 멱등 가드)을 추가하고 타임테이블 모달 내 개별 1턴 실행 버튼을 제거.
+   - **로그인 사용자 카드 한 줄 조언 & `#villageAdviceDialog` 팝업 (`f67e0db`)**: 내 포트폴리오 요약카드 하단에 BF개미·CM개미 판정 배지 및 한 줄 조언 프리뷰를 배치하고, 클릭 시 필터 탭(전체/BF개미/CM개미)·`refresh_advice` 갱신을 지원하는 `#villageAdviceDialog` 팝업과 `legend_ant_advice_logs` 테이블·인덱스를 추가.
 
 ---
 
@@ -45,6 +51,7 @@
   - `daily_fgi.yml`: UTC `0 3,9,15,21 * * *` (KST 00:00, 06:00, 12:00, 18:00) → `POST /api/sync-fgi`
   - `sync-prices.yml`: UTC `17 21 * * *` (KST 06:17, 미장 마감 후) & `47 6 * * *` (KST 15:47, 국장 마감 후) → `POST /api/sync-prices` → `POST /api/snapshot-daily` → `POST /api/sync-dividends`
   - `sync-interest-rates.yml`: UTC `0 0 * * *` (매일 KST 09:00) → `POST /api/sync-interest-rates`
+  - `village-ants-intraday.yml`: UTC `7 5 * * 1-5` (평일 KST 14:07) → `POST /api/village-ants?action=auto_turn` (당일 멱등 가드)
 - **로컬 D1 동기화 (`scripts/sync-d1.ps1`)**: 원격 D1 덤프(`backups/d1/`) → 로컬 D1 초기화·반영 → 14일 초과 백업 자동 정리 (`register-d1-sync-task.ps1`로 매일 23:30 작업 스케줄러 등록 가능).
 - **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간)를 검증하며 미인증 시 `/?login=1`로 리다이렉트(`/port/policy.html`, `/port/policy`는 공개 허용).
 
@@ -56,7 +63,7 @@
 
 - **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
 - **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
-- **개미빌리지 NPC·아바타·접속자**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence` (런타임 자동 보장)
+- **개미빌리지 NPC·아바타·접속자·조언**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs` (런타임 자동 보장)
 
 > 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
 

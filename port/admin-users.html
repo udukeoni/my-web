@@ -1114,7 +1114,6 @@
 
         <p class="text-[11px] text-slate-500 flex items-center justify-between flex-wrap gap-2">
           <span>마을의 개미(BF개미·CM개미)를 클릭하면 4단계 의사결정 타임테이블을 시간순으로 확인할 수 있습니다.</span>
-          <span class="text-slate-400">수익률 아바타: 누추(≤-20%) · 헝클어짐(-20~0%) · 깔끔(0~+15%) · 화려(+15% 이상)</span>
         </p>
       </div>
 
@@ -1141,7 +1140,7 @@
               <option value="NPC">NPC 개미</option>
             </select>
             <div class="relative flex-grow md:w-60">
-              <input type="text" id="adminPortfolioUserSearch" oninput="renderAdminPortfolioUserList()" placeholder="ID, 닉네임, 이메일 검색..."
+              <input type="text" id="adminPortfolioUserSearch" oninput="renderAdminPortfolioUserList()" placeholder="닉네임, 이메일 검색..."
                      class="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
               <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </div>
@@ -1158,7 +1157,6 @@
             <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
               <tr>
                 <th class="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">번호</th>
-                <th class="py-2.5 px-3 whitespace-nowrap">사용자 ID</th>
                 <th class="py-2.5 px-3 whitespace-nowrap">닉네임</th>
                 <th class="py-2.5 px-3 whitespace-nowrap">이메일</th>
                 <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
@@ -1169,7 +1167,7 @@
             </thead>
             <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
               <tr>
-                <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+                <td colspan="7" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
               </tr>
             </tbody>
           </table>
@@ -1187,7 +1185,7 @@
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
         </div>
         <p class="text-sm font-bold text-slate-700">조회할 사용자를 선택해 주세요</p>
-        <p class="text-xs text-slate-400">위 목록에서 일반 계정 또는 NPC 계정(bf_ant, cm_ant)을 클릭하면 별도 페이지 이동 없이 <code class="px-1 py-0.5 bg-slate-100 rounded text-slate-600">{user_id}_ALL</code> 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
+        <p class="text-xs text-slate-400">위 목록에서 일반 계정 또는 NPC 계정을 클릭하면 별도 페이지 이동 없이 전체 계좌 종합 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
       </div>
 
       <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
@@ -1197,14 +1195,14 @@
             <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-800 text-white">읽기 전용</span>
             <h3 id="adminPortfolioTargetTitle" class="font-bold text-slate-900 text-sm sm:text-base">-</h3>
             <span id="adminPortfolioTargetRoleBadge"></span>
-            <span id="adminPortfolioScopeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">ALL</span>
+            <span id="adminPortfolioScopeBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">전체 계좌 종합</span>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
             <span id="adminPortfolioSyncTime" class="text-[11px] text-slate-400 font-medium tabular-nums"></span>
             <select id="adminPortfolioAccountSelect" onchange="handleAdminPortfolioAccountChange()"
                     aria-label="조회 계좌 선택"
                     class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="ALL">전체 계좌 종합 (ALL)</option>
+              <option value="ALL">전체 계좌 종합</option>
             </select>
             <button type="button" onclick="refreshSelectedAdminPortfolio()"
                     class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition active:scale-95 cursor-pointer">
@@ -1664,8 +1662,8 @@
         <select id="villageResetTargetSelect"
                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-rose-500">
           <option value="">전체 NPC (BF개미 + CM개미)</option>
-          <option value="bf_ant">BF개미 (bf_ant)</option>
-          <option value="cm_ant">CM개미 (cm_ant)</option>
+          <option value="bf_ant">BF개미</option>
+          <option value="cm_ant">CM개미</option>
         </select>
       </div>
 
@@ -1674,7 +1672,7 @@
         <ul class="list-disc pl-4 space-y-1 text-slate-600">
           <li>보유 종목(holdings) 및 거래 내역(trade_logs) 삭제</li>
           <li>계좌 현금 잔고(cash_balance) <strong>50,000,000원</strong>으로 복구</li>
-          <li>일별 스냅샷(daily_snapshots: {user_id}_ALL 및 기본 계좌) 초기 시드로 재초기화</li>
+          <li>일별 스냅샷(전체 계좌 종합 및 기본 계좌) 초기 시드로 재초기화</li>
           <li>말풍선 로그(legend_ant_logs) 및 4단계 타임테이블(legend_ant_timetables) 삭제</li>
         </ul>
       </div>
@@ -1701,7 +1699,7 @@
     </div>
   </dialog>
 
-  <script src="js/village-ants-ui.js?v=2"></script>
+  <script src="js/village-ants-ui.js?v=3"></script>
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -5828,7 +5826,7 @@
       if (badge) badge.textContent = `${list.length}명`;
 
       if (list.length === 0) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
         if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">일치하는 사용자가 없습니다.</div>';
         return;
       }
@@ -5843,8 +5841,7 @@
           return `
             <tr class="${rowCls}" onclick="selectAdminPortfolioUser('${safeId}')">
               <td class="py-2.5 px-2.5 text-center font-mono text-slate-400 whitespace-nowrap">${u.user_no ?? '-'}</td>
-              <td class="py-2.5 px-3 font-bold text-blue-600 whitespace-nowrap">${safeId}</td>
-              <td class="py-2.5 px-3 text-slate-700 whitespace-nowrap">${escapeHtml(u.nickname || '-')}</td>
+              <td class="py-2.5 px-3 font-bold text-blue-600 whitespace-nowrap">${escapeHtml(u.nickname || '-')}</td>
               <td class="py-2.5 px-3 text-slate-500 text-[11px] whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(u.email || '-')}">${escapeHtml(u.email || '-')}</td>
               <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioRoleBadge(u.role)}</td>
               <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioStatusBadge(u)}</td>
@@ -5869,8 +5866,7 @@
             <div class="${cardCls}" onclick="selectAdminPortfolioUser('${safeId}')">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="font-bold text-xs text-blue-600 truncate">${safeId}</span>
-                  <span class="text-xs text-slate-700 truncate">${escapeHtml(u.nickname || '-')}</span>
+                  <span class="font-bold text-xs text-blue-600 truncate">${escapeHtml(u.nickname || '-')}</span>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${getAdminPortfolioRoleBadge(u.role)}
@@ -5977,24 +5973,25 @@
       const syncEl = document.getElementById('adminPortfolioSyncTime');
       const selectEl = document.getElementById('adminPortfolioAccountSelect');
 
-      const displayNick = userObj.nickname ? `${userObj.nickname} (${adminPortfolioSelectedUserId})` : adminPortfolioSelectedUserId;
+      const accounts = data.accounts || [];
+      const selectedAcc = accounts.find(a => a.account_id === adminPortfolioAccountFilter);
+      const displayNick = userObj.nickname || '사용자';
       if (titleEl) titleEl.textContent = displayNick;
       if (roleEl) roleEl.innerHTML = getAdminPortfolioRoleBadge(userObj.role || 'USER');
       if (scopeEl) {
         scopeEl.textContent = adminPortfolioAccountFilter === 'ALL'
-          ? `${adminPortfolioSelectedUserId}_ALL`
-          : adminPortfolioAccountFilter;
+          ? '전체 계좌 종합'
+          : (selectedAcc?.account_name || '선택 계좌');
       }
       if (syncEl) {
         syncEl.textContent = data.lastSyncTime ? `시세 기준: ${data.lastSyncTime}` : '';
       }
 
       if (selectEl) {
-        const accounts = data.accounts || [];
-        const options = ['<option value="ALL">전체 계좌 종합 (ALL)</option>'];
+        const options = ['<option value="ALL">전체 계좌 종합</option>'];
         accounts.forEach(acc => {
           const safeAccId = escapeHtml(acc.account_id);
-          const safeName = escapeHtml(acc.account_name || acc.account_id);
+          const safeName = escapeHtml(acc.account_name || '계좌');
           const curLabel = acc.currency ? ` [${escapeHtml(acc.currency)}]` : '';
           options.push(`<option value="${safeAccId}">${safeName}${curLabel}</option>`);
         });
@@ -6048,8 +6045,13 @@
 
       const daily = (data.chartData && Array.isArray(data.chartData.daily)) ? data.chartData.daily : [];
       const cur = (data.summary && data.summary.currency) || 'KRW';
-      const scopeKey = adminPortfolioAccountFilter === 'ALL' ? `${adminPortfolioSelectedUserId}_ALL` : adminPortfolioAccountFilter;
-      if (subtitleEl) subtitleEl.textContent = `${scopeKey} 일별 순자산 및 투자원금 추이`;
+      const userObj = (cachedUsersList || []).find(u => u.user_id === adminPortfolioSelectedUserId) || data.targetUser || {};
+      const nickLabel = userObj.nickname || '사용자';
+      const selectedAcc = (data.accounts || []).find(a => a.account_id === adminPortfolioAccountFilter);
+      const scopeLabel = adminPortfolioAccountFilter === 'ALL'
+        ? '전체 계좌 종합'
+        : (selectedAcc?.account_name || '선택 계좌');
+      if (subtitleEl) subtitleEl.textContent = `${nickLabel} · ${scopeLabel} 일별 순자산 및 투자원금 추이`;
 
       if (adminPortfolioTrendChart) {
         try { adminPortfolioTrendChart.destroy(); } catch (_) {}
@@ -6142,7 +6144,7 @@
               <div class="font-bold text-slate-800">${escapeHtml(h.asset_name || h.ticker)}</div>
               <div class="text-[10px] font-mono text-slate-400">${escapeHtml(h.ticker || '')}</div>
             </td>
-            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(h.account_name || h.account_id || '-')}</td>
+            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(h.account_name || '-')}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">${Number(h.quantity || 0).toLocaleString('ko-KR', { maximumFractionDigits: 4 })}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-600 whitespace-nowrap">${formatPortfolioMoney(h.avg_buy_price, cur)}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-800 whitespace-nowrap">${formatPortfolioMoney(h.current_price, cur)}</td>
@@ -6190,7 +6192,7 @@
         return `
           <tr class="hover:bg-slate-50/80 transition">
             <td class="py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">${escapeHtml(item.trade_date || item.created_at || '-')}</td>
-            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(item.account_name || item.account_id || '-')}</td>
+            <td class="py-2.5 px-3 text-slate-600 whitespace-nowrap">${escapeHtml(item.account_name || '-')}</td>
             <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${typeBadge(item.trade_type)}</td>
             <td class="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(item.display_asset_name || item.ticker || '-')}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-700 whitespace-nowrap">${qty > 0 ? qty.toLocaleString('ko-KR', { maximumFractionDigits: 4 }) : '-'}</td>

@@ -1679,7 +1679,7 @@
     const ant = state.ants.find(a => a.ant_id === antId);
     return {
       antId,
-      nickname: ant?.nickname || antId,
+      nickname: ant?.nickname || '개미',
       profitRate: Number(ant?.profit_rate || 0)
     };
   }
@@ -1691,11 +1691,10 @@
 
     const meta = getTargetActorMeta(antId);
     const gender = getCharacterGender(antId);
-    const tier = getReturnAvatarTier(meta.profitRate);
     const activeVariant = resolveSpriteVariant(antId);
 
     if (subtitle) {
-      subtitle.textContent = `${meta.nickname} · ${gender === 'female' ? '여성' : '남성'} · ${tier.name} 티어`;
+      subtitle.textContent = `${meta.nickname} · ${gender === 'female' ? '여성' : '남성'}`;
     }
 
     const presetCardsHtml = Array.from({ length: SPRITE_ROWS }, (_, rowIdx) => {
@@ -1875,7 +1874,6 @@
       const bubble = actor.latest_bubble || {};
       const actionMeta = mapActionMeta(bubble.action_type);
       const pos = ensureActorPosition(actor.ant_id, idx, { motion: actionMeta.motion });
-      const tier = getReturnAvatarTier(actor.profit_rate);
 
       if (actor.isUser) {
         const userRate = Number(actor.profit_rate || 0);
@@ -1901,7 +1899,6 @@
             </div>
             <div class="ant-nameplate${actor.isSelf ? ' ant-nameplate--self' : ''}">
               <span>${escapeHtml(actor.nickname)}</span>
-              <span class="text-[10px] text-amber-300">${escapeHtml(tier.name)}</span>
             </div>
           </div>
         `;
@@ -1933,7 +1930,6 @@
           </div>
           <div class="ant-nameplate">
             <span>${escapeHtml(actor.nickname)}</span>
-            <span class="text-[10px] text-amber-300">${escapeHtml(tier.name)}</span>
           </div>
         </button>
       `;
@@ -1989,8 +1985,6 @@
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center flex-wrap gap-1.5 min-w-0">
                   <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(ant.nickname)}</h3>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)} 아바타</span>
-                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(ant.tier || '개미')}</span>
                 </div>
                 ${state.isAdmin ? renderGenderToggleHtml(ant.ant_id) : ''}
               </div>
@@ -2049,7 +2043,6 @@
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center flex-wrap gap-1.5 min-w-0">
                 <h3 class="font-bold text-slate-900 text-sm">${escapeHtml(getSelfDisplayName())}</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${myTier.badgeClass}">${escapeHtml(myTier.name)} 아바타</span>
                 <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">내 포트폴리오</span>
               </div>
               ${renderGenderToggleHtml('self_user')}
@@ -2069,14 +2062,6 @@
                 `
             }
           </div>
-        </div>
-
-        <div class="rounded-lg bg-white/90 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-slate-700">수익률 아바타 기준</span>
-            <span class="font-bold text-slate-800">${escapeHtml(myTier.name)} (${escapeHtml(myTier.rangeLabel)})</span>
-          </div>
-          <p class="text-slate-500">누추 ≤ -20% · 헝클어짐 -20~0% · 깔끔 0~+15% · 화려 +15% 이상</p>
         </div>
 
         <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
@@ -2292,7 +2277,6 @@
     const adminRunBtn = document.getElementById('btnModalRunSingleAntTurn');
     const adminResetBtn = document.getElementById('btnModalResetSingleAnt');
 
-    const tier = getReturnAvatarTier(ant.profit_rate);
     const rateCls = Number(ant.profit_rate) > 0 ? 'text-emerald-600' : Number(ant.profit_rate) < 0 ? 'text-rose-600' : 'text-slate-600';
 
     if (headerEl) {
@@ -2307,7 +2291,6 @@
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <h3 id="villageTimetableTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(ant.nickname)} 타임테이블</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
               </div>
               <p class="text-[11px] text-slate-500 truncate">
                 ${escapeHtml(ant.strategy_name)} · 순자산 ${escapeHtml(formatKrw(ant.net_worth))}
@@ -2471,7 +2454,6 @@
     const invested = Number(summary?.invested || 0);
     const profitAmt = Number(summary?.profitAmount || 0);
     const profitRate = Number(summary?.netProfitRate ?? summary?.stockProfitRate ?? 0);
-    const tier = getReturnAvatarTier(profitRate);
     const rateCls = profitRate > 0 ? 'text-emerald-600' : profitRate < 0 ? 'text-rose-600' : 'text-slate-600';
 
     if (headerEl) {
@@ -2486,7 +2468,6 @@
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <h3 id="villageMyPortfolioTitle" class="font-bold text-slate-900 text-sm sm:text-base">${escapeHtml(getSelfDisplayName())} 미니 자산현황</h3>
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}">${escapeHtml(tier.name)}</span>
               </div>
               <p class="text-[11px] text-slate-500 truncate">
                 통합 포트폴리오 · 순자산 ${escapeHtml(formatKrw(netWorth))}
@@ -2653,7 +2634,7 @@
     const targetSelect = document.getElementById('villageResetTargetSelect');
     const antId = state.resetTargetAntId || (targetSelect ? targetSelect.value : '');
     const targetLabel = antId
-      ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId)
+      ? (state.ants.find(a => a.ant_id === antId)?.nickname || '선택 NPC')
       : '전체 NPC (BF개미 + CM개미)';
 
     const step2Box = document.getElementById('villageResetStep2Box');
@@ -2682,7 +2663,7 @@
     if (btnExec) btnExec.disabled = true;
 
     const targetLabel = antId
-      ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId)
+      ? (state.ants.find(a => a.ant_id === antId)?.nickname || '선택 NPC')
       : '전체 NPC';
     setVillageStatusMessage(`${targetLabel} 초기상태 리셋을 진행 중입니다...`, 'info');
 
@@ -2726,7 +2707,7 @@
 
     state.isRunningTurn = true;
     renderAdminToolbar();
-    const targetLabel = antId ? (state.ants.find(a => a.ant_id === antId)?.nickname || antId) : '전체 개미';
+    const targetLabel = antId ? (state.ants.find(a => a.ant_id === antId)?.nickname || '개미') : '전체 개미';
     setVillageStatusMessage(`${targetLabel} 1턴 시뮬레이션을 실행 중입니다...`, 'info');
 
     try {

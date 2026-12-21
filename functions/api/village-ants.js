@@ -548,9 +548,63 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
         };
     }
 
-    // 2순위: 안전마진 점수 기반 분할매수 (현금 버퍼 20% 엄수)
+    // 2순위: 안전마진 점수 기반 분할매수 (현금 버퍼 20% 미만 시 매수 전면 차단 → 관망)
     const availableToSpend = Math.max(0, cashBalance - minCashBuffer);
     const trancheBudget = Math.round(netWorth * profile.targetOrderRatio);
+    const MIN_SAFETY_SCORE = 40;
+
+    if (cashBalance < minCashBuffer || availableToSpend <= 0) {
+        const cashHoldReason = `현금 버퍼 20%(${minCashBuffer.toLocaleString()}원) 미만(현재 ${cashWeightPct}%, ${cashBalance.toLocaleString()}원)으로 신규·분할 매수를 전면 차단하고 관망합니다.`;
+        return {
+            action_type: '관망',
+            account: primaryAccount,
+            selected: null,
+            quantity: 0,
+            unit_price: 0,
+            settle_amount: 0,
+            headline: `${antState.nickname}: 현금 버퍼 20% 보호를 위해 매수를 멈추고 관망해요.`,
+            reason: cashHoldReason,
+            steps: [
+                step1,
+                {
+                    step_order: 2,
+                    step_key: 'STOCK_SELECTION',
+                    step_title: '종목 선택',
+                    status: 'SKIPPED',
+                    summary: '현금 버퍼(20%) 미달로 매수 후보 탐색 생략 (현금 보호 우선)',
+                    detail: {
+                        strategy: 'margin_of_safety',
+                        hold_reason: 'CASH_BUFFER_BELOW_TARGET',
+                        min_safety_score: MIN_SAFETY_SCORE
+                    }
+                },
+                {
+                    step_order: 3,
+                    step_key: 'ALLOCATION_SIZING',
+                    step_title: '금액·비중 조절',
+                    status: 'DONE',
+                    summary: cashHoldReason,
+                    detail: {
+                        hold_reason: 'CASH_BUFFER_BELOW_TARGET',
+                        cash_balance: cashBalance,
+                        cash_weight_pct: cashWeightPct,
+                        cash_buffer_target_pct: 20,
+                        min_cash_buffer: minCashBuffer,
+                        available_to_spend: 0,
+                        tranche_budget: trancheBudget
+                    }
+                },
+                {
+                    step_order: 4,
+                    step_key: 'TRADE_EXECUTION',
+                    step_title: '매매 실행',
+                    status: 'DONE',
+                    summary: '현금 보호 원칙에 따라 관망 확정 (주문 미실행)',
+                    detail: { action_type: '관망', hold_reason: 'CASH_BUFFER_BELOW_TARGET' }
+                }
+            ]
+        };
+    }
 
     const scoredCandidates = universe
         .map(u => {
@@ -560,14 +614,14 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
             const maxTickerCap = Math.round(netWorth * profile.maxSingleWeight);
             const remainingTickerRoom = Math.max(0, maxTickerCap - currentEval);
 
-            // 안전마진 점수 계산
+            // 안전마진 점수 계산 (보합·중립 구간은 관망 유도를 위해 낮은 점수 부여)
             let safetyScore = 0;
-            if (u.change_rate >= -8.0 && u.change_rate <= 0.5) {
-                safetyScore += 35 + Math.min(25, Math.max(0, -u.change_rate) * 4);
-            } else if (u.change_rate > 0.5 && u.change_rate <= 2.0) {
-                safetyScore += 18 - (u.change_rate - 0.5) * 6;
+            if (u.change_rate >= -8.0 && u.change_rate <= -1.0) {
+                safetyScore += 32 + Math.min(28, Math.abs(u.change_rate) * 4);
+            } else if (u.change_rate > -1.0 && u.change_rate <= 0.5) {
+                safetyScore += 12; // 애매한 보합·중립 구간은 기준점수(40점) 미달 유도
             } else {
-                safetyScore -= 50; // 급락(-8% 미만) 또는 단기 과열(+2% 초과) 배제
+                safetyScore -= 50; // 급락(-8% 미만) 또는 상승(+0.5% 초과) 배제
             }
 
             if (!existing) {
@@ -577,7 +631,7 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
             } else if (Number(existing.avg_buy_price || 0) > u.price) {
                 safetyScore += 18; // 평단가 하회 분할매수 안전마진
             } else {
-                safetyScore -= 6; // 평단가 상회 추격 매수 억제(저회전)
+                safetyScore -= 10; // 평단가 상회 추격 매수 억제(저회전)
             }
 
             if (market.fxRate >= 1420) {
@@ -592,14 +646,12 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                 maxBudgetForTicker
             };
         })
-        .filter(c => c.safetyScore >= 25 && c.price <= availableToSpend && c.maxBudgetForTicker >= c.price)
+        .filter(c => c.safetyScore >= MIN_SAFETY_SCORE && c.price <= availableToSpend && c.maxBudgetForTicker >= c.price)
         .sort((a, b) => b.safetyScore - a.safetyScore || a.change_rate - b.change_rate);
 
     const picked = scoredCandidates[0] || null;
     if (!picked) {
-        const holdReason = availableToSpend <= 0
-            ? `목표 현금 버퍼 20%(${minCashBuffer.toLocaleString()}원) 유지를 위해 추가 매수를 보류합니다.`
-            : '안전마진 점수(25점 이상)와 분할매수 한도를 충족하는 종목이 없어 저회전 관망합니다.';
+        const holdReason = `안전마진 기준점수(${MIN_SAFETY_SCORE}점 이상) 및 1회 분할매수 한도를 완벽히 충족하는 종목이 없어 보합·중립 구간 관망합니다.`;
 
         return {
             action_type: '관망',
@@ -608,7 +660,7 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
             quantity: 0,
             unit_price: 0,
             settle_amount: 0,
-            headline: `${antState.nickname}: 현금 비중 ${cashWeightPct}%를 지키며 안전마진 기회를 기다려요.`,
+            headline: `${antState.nickname}: 현금 비중 ${cashWeightPct}%를 지키며 확실한 안전마진 기회를 기다려요.`,
             reason: holdReason,
             steps: [
                 step1,
@@ -617,10 +669,11 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: '안전마진 기준(눌림목·분산·비중 30% 이하)을 통과한 매수 후보 없음',
+                    summary: `안전마진 기준점수(${MIN_SAFETY_SCORE}점 이상·뚜렷한 눌림목·비중 30% 이하) 충족 후보 없음`,
                     detail: {
                         strategy: 'margin_of_safety',
-                        min_safety_score: 25,
+                        hold_reason: 'SCORE_BELOW_THRESHOLD',
+                        min_safety_score: MIN_SAFETY_SCORE,
                         candidate_count: scoredCandidates.length
                     }
                 },
@@ -631,6 +684,7 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                     status: 'DONE',
                     summary: holdReason,
                     detail: {
+                        hold_reason: 'SCORE_BELOW_THRESHOLD',
                         cash_balance: cashBalance,
                         cash_weight_pct: cashWeightPct,
                         cash_buffer_target_pct: 20,
@@ -644,8 +698,8 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '저회전 원칙에 따라 관망 확정 (주문 미실행)',
-                    detail: { action_type: '관망' }
+                    summary: '관망 우선 원칙에 따라 주문 미실행 (저회전 유지)',
+                    detail: { action_type: '관망', hold_reason: 'SCORE_BELOW_THRESHOLD' }
                 }
             ]
         };
@@ -834,68 +888,20 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
     // 2순위: 다원적 역발상(FGI / 낙폭·과열 필터) + 소수 집중 한도 + 리스크 역검증(Inversion)
     const availableToSpend = Math.max(0, cashBalance - minCashBuffer);
     const concentrationBudget = Math.round(netWorth * profile.targetOrderRatio);
+    const MIN_CONTRARIAN_SCORE = 45;
 
-    const evaluated = universe.map(u => {
-        const existing = holdingsMap.get(u.ticker);
-        const currentWeight = existing ? Number(existing.weight || 0) : 0;
-        const currentEval = existing ? Number(existing.eval_amount || (existing.quantity * u.price)) : 0;
-        const maxTickerCap = Math.round(netWorth * profile.maxSingleWeight);
-        const remainingTickerRoom = Math.max(0, maxTickerCap - currentEval);
-        const maxBudgetForTicker = Math.min(availableToSpend, concentrationBudget, remainingTickerRoom);
-
-        // 다원적 역발상 점수
-        let contrarianScore = 0;
-        if (u.change_rate <= -0.5 && u.change_rate >= -8.5) {
-            contrarianScore += 35 + Math.abs(u.change_rate) * 5;
-        } else if (u.change_rate > -0.5 && u.change_rate <= 2.0) {
-            contrarianScore += 15;
-        } else {
-            contrarianScore -= 40;
+    // 현금 버퍼 미만 또는 FGI 과열 필터 발동 시 예외 없이 추가 매수 차단 → 관망
+    if (cashBalance < minCashBuffer || availableToSpend <= 0 || market.overheatFiltered) {
+        const isCashShort = cashBalance < minCashBuffer || availableToSpend <= 0;
+        const holdCode = isCashShort ? 'CASH_BUFFER_BLOCKED' : 'FGI_OVERHEAT_BLOCKED';
+        const blockReasons = [];
+        if (isCashShort) {
+            blockReasons.push(`현금 버퍼 ${Math.round(effectiveCashRatio * 100)}%(${minCashBuffer.toLocaleString()}원) 미달 — 현재 ${cashWeightPct}%`);
         }
-
-        if (market.fgiScore <= 25) contrarianScore += 30;
-        else if (market.fgiScore <= 45) contrarianScore += 20;
-        else if (market.fgiScore >= 75) contrarianScore -= 35;
-
-        if (existing && currentWeight < profile.maxSingleWeight * 100) {
-            contrarianScore += 12; // 소수 핵심 종목 추가 집중
+        if (market.overheatFiltered) {
+            blockReasons.push(`시장 FGI ${market.fgiScore}점(${market.fgiRegime}) 과열 필터 발동`);
         }
-
-        // 리스크 역검증(Inversion): 실패 시나리오 3종 점검
-        const overheatOrFomoPass = !market.overheatFiltered && u.change_rate < 5.0;
-        const concentrationAndKnifePass = u.change_rate >= -10.0
-            && (Boolean(existing) || activeHoldings.length < profile.maxConcentrationCount)
-            && currentWeight < profile.maxSingleWeight * 100;
-        const liquidityAndFxPass = availableToSpend >= u.price && maxBudgetForTicker >= u.price && market.fxRate < 1500;
-
-        const inversionFailures = [];
-        if (!overheatOrFomoPass) inversionFailures.push('FGI·단기급등 과열 추격 위험');
-        if (!concentrationAndKnifePass) inversionFailures.push(`소수집중 한도(${profile.maxConcentrationCount}종목/40%) 또는 폭락 리스크`);
-        if (!liquidityAndFxPass) inversionFailures.push('현금버퍼·주문예산 부족 또는 환율 쇼크');
-
-        return {
-            ...u,
-            contrarianScore: Number(contrarianScore.toFixed(1)),
-            currentWeight,
-            maxBudgetForTicker,
-            inversionPassed: inversionFailures.length === 0,
-            inversionFailures
-        };
-    });
-
-    const passedCandidates = evaluated
-        .filter(c => c.inversionPassed && c.contrarianScore >= 25)
-        .sort((a, b) => b.contrarianScore - a.contrarianScore || a.change_rate - b.change_rate);
-
-    const picked = passedCandidates[0] || null;
-    if (!picked) {
-        const bestBlocked = [...evaluated].sort((a, b) => b.contrarianScore - a.contrarianScore)[0] || null;
-        const blockReasons = market.overheatFiltered
-            ? [`시장 FGI ${market.fgiScore}점(${market.fgiRegime}) 과열 필터 발동`]
-            : (bestBlocked && bestBlocked.inversionFailures.length > 0
-                ? bestBlocked.inversionFailures
-                : ['역발상 낙폭·공포 기준(25점 이상) 충족 종목 없음']);
-        const holdReason = `역검증(Inversion) 차단: ${blockReasons.join(', ')}`;
+        const holdReason = `관망 우선 차단(${holdCode}): ${blockReasons.join(', ')}`;
 
         return {
             action_type: '관망',
@@ -904,7 +910,7 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
             quantity: 0,
             unit_price: 0,
             settle_amount: 0,
-            headline: `${antState.nickname}: 역검증 통과 기회가 없어 현금 ${cashWeightPct}%를 보존합니다.`,
+            headline: `${antState.nickname}: ${isCashShort ? '현금 버퍼 보호' : '시장 과열 경계'}로 매수를 차단하고 관망합니다.`,
             reason: holdReason,
             steps: [
                 cmStep1,
@@ -913,8 +919,9 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: `다원적 역발상·소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 필터 통과 후보 없음`,
+                    summary: `신규 진입 보류 — ${blockReasons.join(', ')}`,
                     detail: {
+                        hold_reason: holdCode,
                         fgi_score: market.fgiScore,
                         fgi_regime: market.fgiRegime,
                         overheat_filter: market.overheatFiltered,
@@ -929,8 +936,9 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'ALLOCATION_SIZING',
                     step_title: '금액·비중 조절',
                     status: 'DONE',
-                    summary: `${holdReason} (현금 버퍼 ${Math.round(effectiveCashRatio * 100)}% 유지)`,
+                    summary: `${holdReason} (목표 현금 버퍼 ${Math.round(effectiveCashRatio * 100)}% 유지)`,
                     detail: {
+                        hold_reason: holdCode,
                         cash_balance: cashBalance,
                         cash_weight_pct: cashWeightPct,
                         effective_cash_ratio_pct: Math.round(effectiveCashRatio * 100),
@@ -944,9 +952,141 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '리스크 역검증 결과 관망 확정 (주문 미실행)',
+                    summary: `${isCashShort ? '현금 보호' : '과열 필터'} 관망 확정 (주문 미실행)`,
                     detail: {
                         action_type: '관망',
+                        hold_reason: holdCode,
+                        inversion_result: 'BLOCKED',
+                        block_reasons: blockReasons
+                    }
+                }
+            ]
+        };
+    }
+
+    const evaluated = universe.map(u => {
+        const existing = holdingsMap.get(u.ticker);
+        const currentWeight = existing ? Number(existing.weight || 0) : 0;
+        const currentEval = existing ? Number(existing.eval_amount || (existing.quantity * u.price)) : 0;
+        const maxTickerCap = Math.round(netWorth * profile.maxSingleWeight);
+        const remainingTickerRoom = Math.max(0, maxTickerCap - currentEval);
+        const maxBudgetForTicker = Math.min(availableToSpend, concentrationBudget, remainingTickerRoom);
+
+        // 다원적 역발상 점수 (FGI 중립·보합 구간은 기준점수 미달 유도)
+        let contrarianScore = 0;
+        if (u.change_rate <= -1.5 && u.change_rate >= -8.5) {
+            contrarianScore += 32 + Math.abs(u.change_rate) * 5;
+        } else if (u.change_rate > -1.5 && u.change_rate <= 0.5) {
+            contrarianScore += 12; // 보합·약세 중립 구간
+        } else {
+            contrarianScore -= 40;
+        }
+
+        if (market.fgiScore <= 25) contrarianScore += 30;
+        else if (market.fgiScore <= 45) contrarianScore += 20;
+        else if (market.fgiScore >= 65) contrarianScore -= 35;
+
+        if (existing && currentWeight < profile.maxSingleWeight * 100) {
+            contrarianScore += 10; // 소수 핵심 종목 추가 집중
+        }
+
+        // 리스크 역검증(Inversion): 실패 시나리오 3종 점검 (1개라도 미충족 시 BLOCKED)
+        const overheatOrFomoPass = !market.overheatFiltered && u.change_rate < 5.0;
+        const concentrationAndKnifePass = u.change_rate >= -10.0
+            && (Boolean(existing) || activeHoldings.length < profile.maxConcentrationCount)
+            && currentWeight < profile.maxSingleWeight * 100;
+        const liquidityAndFxPass = availableToSpend >= u.price && maxBudgetForTicker >= u.price && market.fxRate < 1500;
+
+        const inversionFailures = [];
+        if (!overheatOrFomoPass) inversionFailures.push('FGI·단기급등 과열 추격 위험');
+        if (!concentrationAndKnifePass) inversionFailures.push(`소수집중 한도(${profile.maxConcentrationCount}종목/40%) 또는 폭락 리스크`);
+        if (!liquidityAndFxPass) inversionFailures.push('현금버퍼·주문예산 부족 또는 환율 쇼크');
+
+        const hasClearContrarianEdge = market.fgiScore <= 45 || u.change_rate <= -2.5;
+
+        return {
+            ...u,
+            contrarianScore: Number(contrarianScore.toFixed(1)),
+            currentWeight,
+            maxBudgetForTicker,
+            hasClearContrarianEdge,
+            inversionPassed: inversionFailures.length === 0,
+            inversionFailures
+        };
+    });
+
+    const passedCandidates = evaluated
+        .filter(c => c.inversionPassed && c.hasClearContrarianEdge && c.contrarianScore >= MIN_CONTRARIAN_SCORE)
+        .sort((a, b) => b.contrarianScore - a.contrarianScore || a.change_rate - b.change_rate);
+
+    const picked = passedCandidates[0] || null;
+    if (!picked) {
+        const bestBlocked = [...evaluated].sort((a, b) => b.contrarianScore - a.contrarianScore)[0] || null;
+        const hasInversionFailure = Boolean(bestBlocked && bestBlocked.inversionFailures.length > 0);
+        const holdCode = hasInversionFailure
+            ? 'INVERSION_BLOCKED'
+            : (market.fgiScore > 45 ? 'FGI_NEUTRAL_NO_EDGE' : 'CONTRARIAN_SCORE_LOW');
+        const blockReasons = hasInversionFailure
+            ? bestBlocked.inversionFailures
+            : [`FGI ${market.fgiScore}점(${market.fgiRegime}) 구간에서 뚜렷한 역발상 기회(${MIN_CONTRARIAN_SCORE}점 이상) 미달`];
+        const holdReason = hasInversionFailure
+            ? `역검증(Inversion) 차단: ${blockReasons.join(', ')}`
+            : `관망 우선: ${blockReasons.join(', ')}`;
+
+        return {
+            action_type: '관망',
+            account: primaryAccount,
+            selected: null,
+            quantity: 0,
+            unit_price: 0,
+            settle_amount: 0,
+            headline: `${antState.nickname}: 역발상·역검증 기준 미달로 현금 ${cashWeightPct}%를 지키며 관망합니다.`,
+            reason: holdReason,
+            steps: [
+                cmStep1,
+                {
+                    step_order: 2,
+                    step_key: 'STOCK_SELECTION',
+                    step_title: '종목 선택',
+                    status: 'SKIPPED',
+                    summary: `다원적 역발상·소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 및 역검증 통과 후보 없음`,
+                    detail: {
+                        hold_reason: holdCode,
+                        fgi_score: market.fgiScore,
+                        fgi_regime: market.fgiRegime,
+                        overheat_filter: market.overheatFiltered,
+                        min_contrarian_score: MIN_CONTRARIAN_SCORE,
+                        concentration_limit: profile.maxConcentrationCount,
+                        current_holding_count: activeHoldings.length,
+                        inversion_result: 'BLOCKED',
+                        inversion_failures: blockReasons
+                    }
+                },
+                {
+                    step_order: 3,
+                    step_key: 'ALLOCATION_SIZING',
+                    step_title: '금액·비중 조절',
+                    status: 'DONE',
+                    summary: `${holdReason} (현금 버퍼 ${Math.round(effectiveCashRatio * 100)}% 유지)`,
+                    detail: {
+                        hold_reason: holdCode,
+                        cash_balance: cashBalance,
+                        cash_weight_pct: cashWeightPct,
+                        effective_cash_ratio_pct: Math.round(effectiveCashRatio * 100),
+                        min_cash_buffer: minCashBuffer,
+                        available_to_spend: availableToSpend,
+                        concentration_budget: concentrationBudget
+                    }
+                },
+                {
+                    step_order: 4,
+                    step_key: 'TRADE_EXECUTION',
+                    step_title: '매매 실행',
+                    status: 'DONE',
+                    summary: '관망 우선 원칙(FGI 중립·역검증 BLOCKED)에 따라 주문 미실행',
+                    detail: {
+                        action_type: '관망',
+                        hold_reason: holdCode,
                         inversion_result: 'BLOCKED',
                         block_reasons: blockReasons
                     }

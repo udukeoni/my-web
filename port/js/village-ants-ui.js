@@ -81,6 +81,10 @@
     fxRate: 0,
     selectedAntId: '',
     selectedTurnId: '',
+    adviceFilter: 'all',
+    myAdvice: null,
+    marketSentiment: null,
+    isRefreshingAdvice: false,
     resetTargetAntId: '',
     isRunningTurn: false,
     rafId: null,
@@ -2064,6 +2068,8 @@
           </div>
         </div>
 
+        ${renderMyAdvicePreviewHtml()}
+
         <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
           <span class="text-[10px] text-slate-400">실제 보유 계좌 통합 수익률 연동</span>
           <button type="button"
@@ -2107,6 +2113,8 @@
     state.onlineCount = Number(data.online_count || state.onlineUsers.length || 0);
     state.kstNow = data.kst_now || '';
     state.fxRate = Number(data.fx_rate || 0);
+    state.myAdvice = data.my_advice || null;
+    state.marketSentiment = data.market_sentiment || null;
 
     // 접속 중인 사용자 캐릭터 설정 및 초기 위치 동기화 (기존 로컬 rAF 보간 좌표는 절대 덮어쓰지 않음)
     const activeOnlineKeys = new Set(['self_user']);
@@ -2210,6 +2218,11 @@
       const myDialog = document.getElementById('villageMyPortfolioDialog');
       if (myDialog && myDialog.open) {
         renderMyPortfolioModalContent();
+      }
+
+      const adviceDialog = document.getElementById('villageAdviceDialog');
+      if (adviceDialog && adviceDialog.open) {
+        renderAdviceModalContent();
       }
 
       if (!opts.silent) {
@@ -2390,6 +2403,198 @@
     const dialog = document.getElementById('villageTimetableDialog');
     if (dialog && dialog.open) {
       dialog.close();
+    }
+  }
+
+  function getAdviceVerdictMeta(verdict) {
+    const v = String(verdict || '관망').trim();
+    if (v === '비중축소' || v === '역검증경고') {
+      return { label: v, badgeClass: 'bg-rose-100 text-rose-700 border-rose-200' };
+    }
+    if (v === '리밸런싱' || v === '현금확보' || v === '비중점검' || v === '집중정리') {
+      return { label: v, badgeClass: 'bg-amber-100 text-amber-800 border-amber-200' };
+    }
+    if (v === '분할검토') {
+      return { label: v, badgeClass: 'bg-emerald-100 text-emerald-700 border-emerald-200' };
+    }
+    return { label: v || '관망', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' };
+  }
+
+  function renderMyAdvicePreviewHtml() {
+    const latest = state.myAdvice?.latest_by_ant || {};
+    const rows = [
+      { antId: 'bf_ant', label: 'BF개미', badgeCls: 'bg-sky-100 text-sky-700 border-sky-200' },
+      { antId: 'cm_ant', label: 'CM개미', badgeCls: 'bg-indigo-100 text-indigo-700 border-indigo-200' }
+    ];
+
+    const itemsHtml = rows.map(item => {
+      const adv = latest[item.antId];
+      const verdictMeta = getAdviceVerdictMeta(adv?.verdict);
+      const headline = adv?.headline || '보유 종목 기준 조언을 산출하는 중입니다.';
+      return `
+        <button type="button"
+                class="village-advice-preview-btn"
+                onclick="window.VillageAntsUI.openAdviceModal('${item.antId}')"
+                aria-label="${escapeHtml(item.label)} 한 줄 조언 타임테이블 열기">
+          <span class="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-bold ${item.badgeCls}">${escapeHtml(item.label)}</span>
+          <span class="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-bold ${verdictMeta.badgeClass}">${escapeHtml(verdictMeta.label)}</span>
+          <span class="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">${escapeHtml(headline)}</span>
+          <span class="shrink-0 text-[10px] font-semibold text-slate-400">타임테이블 ›</span>
+        </button>
+      `;
+    }).join('');
+
+    return `<div class="village-advice-preview-list">${itemsHtml}</div>`;
+  }
+
+  function updateAdviceFilterTabs() {
+    const bar = document.getElementById('villageAdviceFilterBar');
+    if (!bar) return;
+    bar.querySelectorAll('[data-advice-filter]').forEach(btn => {
+      const key = btn.getAttribute('data-advice-filter');
+      btn.classList.toggle('is-active', key === state.adviceFilter);
+    });
+  }
+
+  function renderAdviceModalContent() {
+    const headerEl = document.getElementById('villageAdviceHeader');
+    const bodyEl = document.getElementById('villageAdviceBody');
+    const refreshBtn = document.getElementById('btnVillageAdviceRefresh');
+
+    if (refreshBtn) {
+      refreshBtn.disabled = state.isRefreshingAdvice;
+      refreshBtn.textContent = state.isRefreshingAdvice ? '갱신 중...' : '조언 갱신';
+    }
+
+    updateAdviceFilterTabs();
+
+    const sentiment = state.marketSentiment || {};
+    const fgiText = Number.isFinite(Number(sentiment.fgi_score))
+      ? `FGI ${sentiment.fgi_score}점(${sentiment.fgi_regime || '중립'})`
+      : 'FGI 확인 중';
+    const fxText = state.fxRate > 0 ? `USD/KRW ${Math.round(state.fxRate).toLocaleString('ko-KR')}원` : '환율 확인 중';
+
+    if (headerEl) {
+      headerEl.innerHTML = `
+        <div class="min-w-0">
+          <h3 id="villageAdviceTitle" class="font-bold text-slate-900 text-sm sm:text-base truncate">
+            ${escapeHtml(getSelfDisplayName())} · 대가개미 조언 타임테이블
+          </h3>
+          <p class="text-[11px] text-slate-500 truncate mt-0.5">
+            ${escapeHtml(fgiText)} · ${escapeHtml(fxText)}
+          </p>
+        </div>
+      `;
+    }
+
+    if (!bodyEl) return;
+
+    const allHistory = Array.isArray(state.myAdvice?.history) ? state.myAdvice.history : [];
+    const filtered = state.adviceFilter === 'all'
+      ? allHistory
+      : allHistory.filter(item => item.ant_id === state.adviceFilter);
+
+    if (filtered.length === 0) {
+      bodyEl.innerHTML = `
+        <div class="py-10 text-center text-xs text-slate-500 leading-relaxed">
+          아직 기록된 대가개미 조언 이력이 없습니다.<br>
+          우측 상단 <strong>조언 갱신</strong> 버튼을 눌러 현재 포트폴리오 기준 조언을 기록해 보세요.
+        </div>
+      `;
+      return;
+    }
+
+    const listHtml = filtered.map(item => {
+      const isBf = item.ant_id === 'bf_ant';
+      const markerCls = isBf ? 'bg-sky-600 text-white' : 'bg-indigo-600 text-white';
+      const markerText = isBf ? 'BF' : 'CM';
+      const antLabel = item.ant_nickname || (isBf ? 'BF개미' : 'CM개미');
+      const verdictMeta = getAdviceVerdictMeta(item.verdict);
+      const targetLabel = item.target_asset_name || item.target_ticker || '포트폴리오 전체';
+      const checkPoints = Array.isArray(item.check_points) ? item.check_points : [];
+      const checkHtml = checkPoints.length > 0
+        ? `<ul class="mt-2 space-y-1">${checkPoints
+            .map(cp => `<li class="text-[11px] text-slate-600 flex items-start gap-1.5"><span class="text-slate-400">•</span><span>${escapeHtml(cp)}</span></li>`)
+            .join('')}</ul>`
+        : '';
+
+      return `
+        <li class="timetable-step-item pb-4 last:pb-0">
+          <span class="absolute left-0 top-0.5 w-7 h-7 rounded-full ${markerCls} text-[11px] font-extrabold flex items-center justify-center shadow-sm">
+            ${markerText}
+          </span>
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-bold text-slate-900 text-xs sm:text-sm">${escapeHtml(antLabel)}</span>
+                <span class="px-2 py-0.5 rounded border text-[10px] font-bold ${verdictMeta.badgeClass}">${escapeHtml(verdictMeta.label)}</span>
+                <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">${escapeHtml(targetLabel)}</span>
+              </div>
+              <span class="text-[10px] text-slate-400 font-mono">${escapeHtml(item.created_at || '')}</span>
+            </div>
+            <p class="mt-2 text-xs font-bold text-slate-900 leading-snug">${escapeHtml(item.headline || '-')}</p>
+            <p class="mt-1 text-xs text-slate-700 leading-relaxed">${escapeHtml(item.rationale || item.summary || '')}</p>
+            ${checkHtml}
+          </div>
+        </li>
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <ol class="timetable-step-list space-y-1">
+        ${listHtml}
+      </ol>
+    `;
+  }
+
+  function openAdviceModal(filter = 'all') {
+    state.adviceFilter = (filter === 'bf_ant' || filter === 'cm_ant') ? filter : 'all';
+    renderAdviceModalContent();
+
+    const dialog = document.getElementById('villageAdviceDialog');
+    if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function closeAdviceModal() {
+    const dialog = document.getElementById('villageAdviceDialog');
+    if (dialog && dialog.open) {
+      dialog.close();
+    }
+  }
+
+  function setAdviceFilter(filter) {
+    state.adviceFilter = (filter === 'bf_ant' || filter === 'cm_ant') ? filter : 'all';
+    renderAdviceModalContent();
+  }
+
+  async function refreshMyAdvice() {
+    if (state.isRefreshingAdvice) return;
+    state.isRefreshingAdvice = true;
+    renderAdviceModalContent();
+
+    try {
+      const res = await fetch('/api/village-ants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'refresh_advice' })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || '조언 갱신에 실패했습니다.');
+      }
+      state.myAdvice = data.my_advice || state.myAdvice;
+      state.marketSentiment = data.market_sentiment || state.marketSentiment;
+      state.kstNow = data.kst_now || state.kstNow;
+      state.fxRate = Number(data.fx_rate || state.fxRate || 0);
+      renderParticipantCards();
+      renderAdviceModalContent();
+    } catch (err) {
+      setVillageStatusMessage(err.message || '조언 갱신 오류', 'error');
+    } finally {
+      state.isRefreshingAdvice = false;
+      renderAdviceModalContent();
     }
   }
 
@@ -2840,7 +3045,7 @@
         const r = dlg.getBoundingClientRect();
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
       };
-      ['villageTimetableDialog', 'villageMyPortfolioDialog'].forEach(id => {
+      ['villageTimetableDialog', 'villageMyPortfolioDialog', 'villageAdviceDialog'].forEach(id => {
         const dlg = document.getElementById(id);
         if (!dlg) return;
         let pressedOutside = false;
@@ -2871,6 +3076,10 @@
     },
     openTimetable,
     closeTimetable,
+    openAdviceModal,
+    closeAdviceModal,
+    setAdviceFilter,
+    refreshMyAdvice,
     openMyPortfolioModal,
     closeMyPortfolioModal,
     openResetNpcModal,

@@ -180,6 +180,27 @@ export async function ensureVillageAntTables(db) {
                 nickname TEXT NOT NULL,
                 last_seen_at TEXT NOT NULL
             )
+        `),
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS legend_ant_advice_logs (
+                advice_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                ant_id TEXT NOT NULL,
+                verdict TEXT NOT NULL,
+                target_ticker TEXT,
+                target_asset_name TEXT,
+                headline TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                check_points_json TEXT,
+                metrics_json TEXT,
+                portfolio_fingerprint TEXT,
+                created_at TEXT NOT NULL
+            )
+        `),
+        db.prepare(`
+            CREATE INDEX IF NOT EXISTS idx_legend_ant_advice_logs_user_ant_created
+            ON legend_ant_advice_logs (user_id, ant_id, created_at DESC, advice_id DESC)
         `)
     ]);
 
@@ -1531,6 +1552,409 @@ async function upsertPrimaryAccountSnapshot(db, antState, fxRate, dateStr, dateT
     ).run();
 }
 
+async function loadUserPortfolioForAdvice(db, userId, fxRate) {
+    const accountsRes = await db.prepare(`
+        SELECT account_id, account_name, broker, account_type, strategy, cash_balance, user_id
+        FROM accounts
+        WHERE user_id = ?
+        ORDER BY account_id ASC
+    `).bind(userId).all();
+
+    const accounts = (accountsRes.results || []).map(acc => {
+        const normalizedType = normalizeAccountType(acc.account_type);
+        return {
+            ...acc,
+            account_type: normalizedType,
+            currency: normalizedType === '해외주식' ? 'USD' : 'KRW'
+        };
+    });
+
+    let holdings = [];
+    if (accounts.length > 0) {
+        const accIds = accounts.map(a => a.account_id);
+        const placeholders = accIds.map(() => '?').join(',');
+        const holdingsRes = await db.prepare(`
+            SELECT
+                h.ticker,
+                h.quantity,
+                h.avg_buy_price,
+                h.total_buy_amount,
+                h.target_weight,
+                ac.account_type,
+                a.asset_name,
+                COALESCE(a.sector, '기타') AS sector,
+                CASE
+                    WHEN COALESCE(pc.price, 0) > 0 THEN pc.price
+                    ELSE COALESCE(a.current_price, 0)
+                END AS current_price,
+                COALESCE(pc.change_rate, 0) AS change_rate,
+                CASE
+                    WHEN h.total_buy_amount > 0 THEN h.total_buy_amount
+                    ELSE (
+                        CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                            THEN ROUND(h.quantity * h.avg_buy_price, 2)
+                            ELSE ROUND(h.quantity * h.avg_buy_price)
+                        END
+                    )
+                END AS buy_amount,
+                CASE WHEN ac.account_type IN ('해외주식', '해외주식계좌')
+                    THEN ROUND(h.quantity * (CASE WHEN COALESCE(pc.price, 0) > 0 THEN pc.price ELSE COALESCE(a.current_price, 0) END), 2)
+                    ELSE ROUND(h.quantity * (CASE WHEN COALESCE(pc.price, 0) > 0 THEN pc.price ELSE COALESCE(a.current_price, 0) END))
+                END AS eval_amount
+            FROM holdings h
+            JOIN accounts ac ON h.account_id = ac.account_id
+            JOIN assets a ON h.ticker = a.ticker
+            LEFT JOIN price_cache pc ON h.ticker = pc.ticker
+            WHERE h.account_id IN (${placeholders}) AND h.quantity > 0
+            ORDER BY h.ticker ASC
+        `).bind(...accIds).all();
+        holdings = holdingsRes.results || [];
+    }
+
+    const summary = computeSummaryValuation({
+        accounts,
+        holdings,
+        accountFilter: 'ALL',
+        fxRate
+    });
+
+    const byTicker = new Map();
+    for (const h of holdings) {
+        const isUsd = normalizeAccountType(h.account_type) === '해외주식';
+        const mult = isUsd ? fxRate : 1;
+        const evalKrw = Number(h.eval_amount || 0) * mult;
+        const buyKrw = Number(h.buy_amount || 0) * mult;
+        const ticker = String(h.ticker || '').trim();
+        if (!ticker) continue;
+        if (!byTicker.has(ticker)) {
+            byTicker.set(ticker, {
+                ticker,
+                asset_name: h.asset_name || ticker,
+                sector: h.sector || '기타',
+                eval_krw: 0,
+                buy_krw: 0,
+                change_rate: Number(h.change_rate || 0)
+            });
+        }
+        const agg = byTicker.get(ticker);
+        agg.eval_krw += evalKrw;
+        agg.buy_krw += buyKrw;
+    }
+
+    const netWorth = Number(summary.netWorth || 0);
+    const aggregatedHoldings = Array.from(byTicker.values())
+        .map(item => {
+            const profitAmt = item.eval_krw - item.buy_krw;
+            const profitRate = item.buy_krw > 0 ? Number(((profitAmt / item.buy_krw) * 100).toFixed(2)) : 0;
+            const weight = netWorth > 0 ? Number(((item.eval_krw / netWorth) * 100).toFixed(2)) : 0;
+            return {
+                ...item,
+                profit_rate: profitRate,
+                weight
+            };
+        })
+        .sort((a, b) => b.eval_krw - a.eval_krw);
+
+    return {
+        netWorth,
+        cashBalance: Number(summary.cashBalance || 0),
+        cashWeight: Number(summary.cashWeight || 0),
+        stockEval: Number(summary.totalStockEval || 0),
+        stockProfitRate: Number(summary.stockProfitRate || 0),
+        holdings: aggregatedHoldings
+    };
+}
+
+function buildBfUserAdvice({ portfolio, fxInfo, market }) {
+    const profile = ANT_PROFILES.bf_ant;
+    const holdings = portfolio.holdings || [];
+    const cashWeight = Number(portfolio.cashWeight || 0);
+    const netWorth = Number(portfolio.netWorth || 0);
+    const fxRate = Number(fxInfo.rate || DEFAULT_FALLBACK_USD_KRW);
+    const topHolding = holdings[0] || null;
+    const overweightHolding = holdings.find(h => h.weight >= profile.rebalanceWeightPct) || null;
+    const takeProfitHolding = holdings.find(h => h.profit_rate >= profile.takeProfitPct && h.weight >= 15) || null;
+    const stopCheckHolding = holdings.find(h => h.profit_rate <= profile.stopLossPct) || null;
+    const dipValueHolding = holdings
+        .filter(h => (h.profit_rate <= -6 || h.change_rate <= -2.0) && h.weight < 25)
+        .sort((a, b) => a.profit_rate - b.profit_rate)[0] || null;
+
+    let verdict = '관망';
+    let target = topHolding;
+    let headline = '';
+    let rationale = '';
+
+    if (netWorth <= 0 || holdings.length === 0) {
+        verdict = holdings.length === 0 && portfolio.cashBalance > 0 ? '분할검토' : '관망';
+        target = null;
+        headline = portfolio.cashBalance > 0
+            ? `현금 ${Math.round(portfolio.cashBalance).toLocaleString('ko-KR')}원 대기 중 · 안전마진 우량주 10% 내외 분할 검토`
+            : '등록된 보유 종목·예수금이 없어 자산 입력 후 안전마진 진단을 시작하세요.';
+        rationale = 'BF개미 기준 20% 현금 버퍼를 유지하면서 내재가치 대비 할인된 우량주에 소액 분할 진입하는 전략을 권장합니다.';
+    } else if (cashWeight < 20) {
+        const trimCandidate = overweightHolding || takeProfitHolding || topHolding;
+        target = trimCandidate;
+        if (trimCandidate && (trimCandidate.weight >= 30 || trimCandidate.profit_rate >= 15)) {
+            verdict = '비중축소';
+            headline = `현금 ${cashWeight.toFixed(1)}%로 20% 버퍼 미달 · ${trimCandidate.asset_name} 일부 익절·축소 권장`;
+            rationale = `현금 비중(${cashWeight.toFixed(1)}%)이 안전마진 최소 버퍼(20%)보다 낮습니다. 비중 ${trimCandidate.weight.toFixed(1)}%·수익률 ${trimCandidate.profit_rate >= 0 ? '+' : ''}${trimCandidate.profit_rate.toFixed(1)}%인 ${trimCandidate.asset_name} 일부 축소로 하락 방어 여력을 확보하세요.`;
+        } else {
+            verdict = '현금확보';
+            headline = `현금 버퍼 ${cashWeight.toFixed(1)}% (20% 미만) · 신규 매수 보류 및 현금 보충 권장`;
+            rationale = `현재 현금 비중이 ${cashWeight.toFixed(1)}%로 안전 버퍼(20%)에 못 미칩니다. 추가 매수를 멈추고 배당·이자·추가 입금으로 현금 완충 지대를 먼저 복원하세요.`;
+        }
+    } else if (overweightHolding) {
+        verdict = '리밸런싱';
+        target = overweightHolding;
+        headline = `${overweightHolding.asset_name} 비중 ${overweightHolding.weight.toFixed(1)}% 과다 · 30% 이하 리밸런싱 검토`;
+        rationale = `단일 종목 비중이 ${overweightHolding.weight.toFixed(1)}%로 BF개미 리밸런싱 기준(32%)을 상회합니다. 초과 비중을 덜어내어 포트폴리오 변동성을 낮추세요.`;
+    } else if (takeProfitHolding) {
+        verdict = '비중축소';
+        target = takeProfitHolding;
+        headline = `${takeProfitHolding.asset_name} +${takeProfitHolding.profit_rate.toFixed(1)}% 수익 · 분할 익절로 안전마진 확보`;
+        rationale = `목표 익절 기준(+18%)에 도달한 ${takeProfitHolding.asset_name}의 일부 차익을 실현해 현금 버퍼(${cashWeight.toFixed(1)}%)를 두텁게 유지하는 저회전 전략이 유효합니다.`;
+    } else if (stopCheckHolding) {
+        verdict = '비중점검';
+        target = stopCheckHolding;
+        headline = `${stopCheckHolding.asset_name} ${stopCheckHolding.profit_rate.toFixed(1)}% 손실 · 기업 펀더멘털 재점검 필요`;
+        rationale = `손실 폭이 -18% 기준에 도달했습니다. 단순 물타기 대신 실적·배당·부채비율 훼손 여부를 확인한 뒤 보유 또는 축소를 결정하세요.`;
+    } else if (cashWeight >= 25 && (dipValueHolding || market.fgiScore <= 45)) {
+        verdict = '분할검토';
+        target = dipValueHolding || holdings[holdings.length - 1] || topHolding;
+        const targetName = target ? target.asset_name : '우량 저평가주';
+        headline = `현금 ${cashWeight.toFixed(1)}% 여유 · ${targetName} 안전마진 분할 매수 검토`;
+        rationale = `현금 버퍼(${cashWeight.toFixed(1)}%)가 충분하고 시장 심리(FGI ${market.fgiScore}점) 또는 단기 낙폭으로 안전마진이 확대되었습니다. 1회 10% 내외 분할 매수를 검토할 수 있습니다.`;
+    } else {
+        verdict = '관망';
+        target = topHolding;
+        headline = `현금 ${cashWeight.toFixed(1)}%·최대비중 ${(topHolding?.weight || 0).toFixed(1)}% 균형 양호 · 저회전 관망 유지`;
+        rationale = `현금 버퍼(20% 이상)와 단일 종목 분산 기준(30% 이하)이 모두 안정적입니다. 불필요한 매매를 줄이고 기업 가치 성장을 기다리세요.`;
+    }
+
+    const checkPoints = [
+        `현금 버퍼: ${cashWeight.toFixed(1)}% (권장 20.0% 이상)`,
+        topHolding
+            ? `최대 비중: ${topHolding.asset_name} ${topHolding.weight.toFixed(1)}% (상한 30.0%)`
+            : '최대 비중: 보유 종목 없음',
+        `환율·심리: USD/KRW ${Math.round(fxRate).toLocaleString('ko-KR')}원 · FGI ${market.fgiScore}점(${market.fgiRegime})`
+    ];
+
+    return {
+        ant_id: 'bf_ant',
+        ant_nickname: profile.nickname,
+        strategy_name: profile.strategy_name,
+        verdict,
+        target_ticker: target ? target.ticker : null,
+        target_asset_name: target ? target.asset_name : null,
+        headline,
+        summary: headline,
+        rationale,
+        check_points: checkPoints,
+        metrics: {
+            cash_weight: Number(cashWeight.toFixed(1)),
+            top_weight: topHolding ? Number(topHolding.weight.toFixed(1)) : 0,
+            holdings_count: holdings.length,
+            fgi_score: market.fgiScore,
+            fgi_regime: market.fgiRegime,
+            fx_rate: Math.round(fxRate)
+        }
+    };
+}
+
+function buildCmUserAdvice({ portfolio, fxInfo, market }) {
+    const profile = ANT_PROFILES.cm_ant;
+    const holdings = portfolio.holdings || [];
+    const cashWeight = Number(portfolio.cashWeight || 0);
+    const netWorth = Number(portfolio.netWorth || 0);
+    const fxRate = Number(fxInfo.rate || DEFAULT_FALLBACK_USD_KRW);
+    const topHolding = holdings[0] || null;
+    const top3WeightSum = holdings.slice(0, 3).reduce((sum, h) => sum + Number(h.weight || 0), 0);
+    const maxWeightHolding = holdings.find(h => h.weight >= 40) || null;
+    const surgeHolding = holdings.find(h => h.change_rate >= 4.0 || h.profit_rate >= profile.takeProfitPct) || null;
+    const drawdownHolding = holdings.find(h => h.profit_rate <= profile.stopLossPct) || null;
+    const contrarianCandidate = holdings
+        .filter(h => (h.change_rate <= -2.5 || (h.profit_rate <= -4 && h.profit_rate > -12)) && h.weight < 30)
+        .sort((a, b) => a.change_rate - b.change_rate)[0] || null;
+
+    let verdict = '관망';
+    let target = topHolding;
+    let headline = '';
+    let rationale = '';
+
+    if (netWorth <= 0 || holdings.length === 0) {
+        verdict = '관망';
+        target = null;
+        headline = `FGI ${market.fgiScore}점(${market.fgiRegime}) · 역검증 통과 핵심 종목 출현 시까지 현금 대기`;
+        rationale = 'CM개미는 확실한 역발상 우위(공포 구간·낙폭 과대)와 리스크 역검증(Inversion)을 통과한 소수 핵심 종목에만 자본을 배치합니다.';
+    } else if (market.overheatFiltered || (market.fgiScore >= 68 && surgeHolding)) {
+        verdict = '비중축소';
+        target = surgeHolding || topHolding;
+        const targetName = target ? target.asset_name : '상승 종목';
+        headline = `FGI ${market.fgiScore}점(${market.fgiRegime}) 과열 필터 · 추격 금지 및 ${targetName} 일부 익절`;
+        rationale = `시장 탐욕 과열 구간(과열 기준 FGI 78점)에서는 FOMO 추격을 차단하고, 과열 시 현금 기준(25%) 이상 확보를 위해 ${targetName} 일부 비중 축소를 권장합니다.`;
+    } else if (drawdownHolding) {
+        verdict = '역검증경고';
+        target = drawdownHolding;
+        headline = `${drawdownHolding.asset_name} ${drawdownHolding.profit_rate.toFixed(1)}% 낙폭 · 실패 시나리오 역검증 필요`;
+        rationale = `손절 임계치(-12%)를 하회했습니다. "이 투자가 실패한다면 이유는 무엇인가?"를 역검증해 구조적 악재라면 비중을 축소하고, 일시적 공포라면 근거를 재확인하세요.`;
+    } else if (maxWeightHolding) {
+        verdict = '비중축소';
+        target = maxWeightHolding;
+        headline = `${maxWeightHolding.asset_name} 비중 ${maxWeightHolding.weight.toFixed(1)}% · 40% 집중 상한 초과 점검`;
+        rationale = `소수 집중 전략이라도 단일 종목 40% 상한을 넘기면 오판 시 타격이 큽니다. 초과분을 정리해 리스크 대비 보상 비율을 개선하세요.`;
+    } else if (holdings.length > 6) {
+        verdict = '집중정리';
+        target = holdings[holdings.length - 1] || topHolding;
+        headline = `보유 ${holdings.length}종목 분산 과다 · 확신도 높은 3~5개 핵심 종목으로 압축 검토`;
+        rationale = `CM개미는 평균 회귀성 분산보다 확신도 높은 소수 핵심 종목(상위 3종목 집중)을 선호합니다. 소액 분산 종목을 정리해 관리 집중도를 높이세요.`;
+    } else if ((market.fgiScore <= 45 || contrarianCandidate) && cashWeight >= 15) {
+        verdict = '분할검토';
+        target = contrarianCandidate || topHolding;
+        const targetName = target ? target.asset_name : '낙폭 우량주';
+        headline = `FGI ${market.fgiScore}점(${market.fgiRegime}) · ${targetName} 역발상 분할 기회 점검`;
+        rationale = `공포 또는 단기 낙폭 구간에서 현금(${cashWeight.toFixed(1)}%) 여력이 확보되어 있습니다. 역검증(과도한 부채·밸류 부담 제외) 통과 시 분할 대응이 유리합니다.`;
+    } else {
+        verdict = '관망';
+        target = topHolding;
+        headline = `FGI ${market.fgiScore}점(${market.fgiRegime}) 중립 · 조급한 매매 자제 및 역검증 대기`;
+        rationale = `뚜렷한 공포(FGI 45 이하)나 과열(FGI 78 이상) 신호가 없는 중립 구간입니다. 섣부른 회전보다 핵심 종목의 펀더멘털 추이에 집중하세요.`;
+    }
+
+    const checkPoints = [
+        `시장 심리(FGI): ${market.fgiScore}점 (${market.fgiRegime}) · 과열필터 ${market.overheatFiltered ? '발동' : '정상'}`,
+        `집중도: 보유 ${holdings.length}종목 · 상위 3종목 합산 ${top3WeightSum.toFixed(1)}%`,
+        `현금 여유: ${cashWeight.toFixed(1)}% (과열 시 25%·평시 15% 기준)`
+    ];
+
+    return {
+        ant_id: 'cm_ant',
+        ant_nickname: profile.nickname,
+        strategy_name: profile.strategy_name,
+        verdict,
+        target_ticker: target ? target.ticker : null,
+        target_asset_name: target ? target.asset_name : null,
+        headline,
+        summary: headline,
+        rationale,
+        check_points: checkPoints,
+        metrics: {
+            cash_weight: Number(cashWeight.toFixed(1)),
+            top3_weight: Number(top3WeightSum.toFixed(1)),
+            holdings_count: holdings.length,
+            fgi_score: market.fgiScore,
+            fgi_regime: market.fgiRegime,
+            overheat_filtered: Boolean(market.overheatFiltered)
+        }
+    };
+}
+
+function formatAdviceLogRow(row) {
+    if (!row) return null;
+    const antId = String(row.ant_id || '').trim();
+    const profile = ANT_PROFILES[antId] || {};
+    const checkPoints = safeParseJson(row.check_points_json);
+    const metrics = safeParseJson(row.metrics_json);
+    return {
+        advice_id: Number(row.advice_id || 0),
+        ant_id: antId,
+        ant_nickname: profile.nickname || antId,
+        strategy_name: profile.strategy_name || '',
+        verdict: row.verdict || '관망',
+        target_ticker: row.target_ticker || null,
+        target_asset_name: row.target_asset_name || null,
+        headline: row.headline || '',
+        summary: row.summary || row.headline || '',
+        rationale: row.rationale || '',
+        check_points: Array.isArray(checkPoints) ? checkPoints : [],
+        metrics: metrics && typeof metrics === 'object' ? metrics : {},
+        created_at: row.created_at || ''
+    };
+}
+
+async function getOrRecordUserAntAdvice(db, { userId, fxInfo, market, dateStr, dateTimeStr, forceRecord = false }) {
+    const portfolio = await loadUserPortfolioForAdvice(db, userId, fxInfo.rate);
+    const candidates = [
+        buildBfUserAdvice({ portfolio, fxInfo, market }),
+        buildCmUserAdvice({ portfolio, fxInfo, market })
+    ];
+
+    const currentHourPrefix = String(dateTimeStr || '').slice(0, 13);
+    const insertStmts = [];
+
+    for (const adv of candidates) {
+        const fingerprint = [
+            dateStr,
+            adv.verdict,
+            adv.target_ticker || 'ALL',
+            Math.round(adv.metrics?.cash_weight || 0),
+            Math.round(adv.metrics?.top_weight ?? adv.metrics?.top3_weight ?? 0),
+            market.fgiScore
+        ].join('|');
+
+        const latestExisting = await db.prepare(`
+            SELECT advice_id, verdict, target_ticker, headline, portfolio_fingerprint, created_at
+            FROM legend_ant_advice_logs
+            WHERE user_id = ? AND ant_id = ?
+            ORDER BY created_at DESC, advice_id DESC
+            LIMIT 1
+        `).bind(userId, adv.ant_id).first();
+
+        const isSameHour = latestExisting && String(latestExisting.created_at || '').slice(0, 13) === currentHourPrefix;
+        const isSameContent = latestExisting &&
+            latestExisting.verdict === adv.verdict &&
+            (latestExisting.target_ticker || null) === (adv.target_ticker || null) &&
+            latestExisting.portfolio_fingerprint === fingerprint;
+
+        if (forceRecord || !latestExisting || (!isSameContent && !isSameHour) || (latestExisting.verdict !== adv.verdict)) {
+            insertStmts.push(
+                db.prepare(`
+                    INSERT INTO legend_ant_advice_logs
+                        (user_id, ant_id, verdict, target_ticker, target_asset_name, headline, summary, rationale,
+                         check_points_json, metrics_json, portfolio_fingerprint, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `).bind(
+                    userId,
+                    adv.ant_id,
+                    adv.verdict,
+                    adv.target_ticker,
+                    adv.target_asset_name,
+                    adv.headline,
+                    adv.summary,
+                    adv.rationale,
+                    JSON.stringify(adv.check_points || []),
+                    JSON.stringify(adv.metrics || {}),
+                    fingerprint,
+                    dateTimeStr
+                )
+            );
+        }
+    }
+
+    if (insertStmts.length > 0) {
+        await db.batch(insertStmts);
+    }
+
+    const historyRes = await db.prepare(`
+        SELECT advice_id, ant_id, verdict, target_ticker, target_asset_name, headline, summary, rationale,
+               check_points_json, metrics_json, created_at
+        FROM legend_ant_advice_logs
+        WHERE user_id = ?
+        ORDER BY created_at DESC, advice_id DESC
+        LIMIT 30
+    `).bind(userId).all();
+
+    const history = (historyRes.results || []).map(formatAdviceLogRow).filter(Boolean);
+    const latestByAnt = {
+        bf_ant: history.find(h => h.ant_id === 'bf_ant') || { ...candidates[0], created_at: dateTimeStr },
+        cm_ant: history.find(h => h.ant_id === 'cm_ant') || { ...candidates[1], created_at: dateTimeStr }
+    };
+
+    return {
+        latest_by_ant: latestByAnt,
+        history
+    };
+}
+
 export async function onRequestGet(context) {
     try {
         const db = context.env.DB;
@@ -1713,15 +2137,46 @@ export async function onRequestGet(context) {
             });
         }
 
+        const universe = await loadMarketUniverse(db);
+        const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
+
+        let myAdvice = null;
+        if (sessionUserId) {
+            const sessionUserRow = await db.prepare(
+                'SELECT user_id, role, status FROM users WHERE user_id = ?'
+            ).bind(sessionUserId).first();
+            if (
+                sessionUserRow &&
+                sessionUserRow.status !== 'BLOCKED' &&
+                String(sessionUserRow.role || '').toUpperCase() !== 'NPC'
+            ) {
+                myAdvice = await getOrRecordUserAntAdvice(db, {
+                    userId: sessionUserId,
+                    fxInfo,
+                    market,
+                    dateStr,
+                    dateTimeStr,
+                    forceRecord: false
+                });
+            }
+        }
+
         return jsonResponse({
             success: true,
             kst_date: dateStr,
             kst_now: dateTimeStr,
             fx_rate: fxInfo.rate,
             fx_info: fxInfo,
+            market_sentiment: {
+                fgi_score: market.fgiScore,
+                fgi_regime: market.fgiRegime,
+                fx_regime: market.fxRegime,
+                overheat_filtered: market.overheatFiltered
+            },
             my_gender: sessionUserId ? (charPrefs[sessionUserId]?.gender || null) : null,
             my_sprite_row: sessionUserId ? (charPrefs[sessionUserId]?.sprite_row ?? null) : null,
             my_custom_image: sessionUserId ? (charPrefs[sessionUserId]?.custom_image || null) : null,
+            my_advice: myAdvice,
             online_count: onlineUsers.length,
             online_users: onlineUsers,
             ants
@@ -1810,6 +2265,42 @@ export async function onRequestPost(context) {
 
         const url = new URL(request.url);
         const action = String(body.action || url.searchParams.get('action') || 'run_turn').trim();
+
+        if (action === 'refresh_advice') {
+            const actor = await resolveSessionActor(db, request);
+            if (!actor.ok) {
+                return jsonResponse({ success: false, error: actor.error }, actor.status);
+            }
+
+            await ensureVillageAntTables(db);
+            const { dateStr, dateTimeStr } = getKstDateParts();
+            const fxInfo = await getEffectiveFxRate(db, context);
+            const universe = await loadMarketUniverse(db);
+            const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
+
+            const myAdvice = await getOrRecordUserAntAdvice(db, {
+                userId: actor.user.user_id,
+                fxInfo,
+                market,
+                dateStr,
+                dateTimeStr,
+                forceRecord: true
+            });
+
+            return jsonResponse({
+                success: true,
+                action: 'refresh_advice',
+                kst_now: dateTimeStr,
+                fx_rate: fxInfo.rate,
+                market_sentiment: {
+                    fgi_score: market.fgiScore,
+                    fgi_regime: market.fgiRegime,
+                    fx_regime: market.fxRegime,
+                    overheat_filtered: market.overheatFiltered
+                },
+                my_advice: myAdvice
+            });
+        }
 
         if (action === 'leave_presence') {
             const auth = verifySession(request);

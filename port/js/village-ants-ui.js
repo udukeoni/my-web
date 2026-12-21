@@ -2255,6 +2255,7 @@
       entries.push(`종목: ${detail.asset_name || detail.ticker}`);
     }
     if (detail.action_type) entries.push(`행동: ${detail.action_type}`);
+    if (detail.hold_reason_label) entries.push(`관망 사유: ${detail.hold_reason_label}`);
     if (Number(detail.quantity) > 0) entries.push(`수량: ${Number(detail.quantity).toLocaleString('ko-KR')}주`);
     if (Number(detail.unit_price) > 0) entries.push(`단가: ${formatKrw(detail.unit_price)}`);
     if (Number(detail.settle_amount) > 0) entries.push(`금액: ${formatKrw(detail.settle_amount)}`);
@@ -2274,7 +2275,6 @@
     const turnSelectWrap = document.getElementById('villageTimetableTurnSelectWrap');
     const turnSelect = document.getElementById('villageTimetableTurnSelect');
     const bodyEl = document.getElementById('villageTimetableBody');
-    const adminRunBtn = document.getElementById('btnModalRunSingleAntTurn');
     const adminResetBtn = document.getElementById('btnModalResetSingleAnt');
 
     const rateCls = Number(ant.profit_rate) > 0 ? 'text-emerald-600' : Number(ant.profit_rate) < 0 ? 'text-rose-600' : 'text-slate-600';
@@ -2301,12 +2301,6 @@
           ${state.isAdmin ? renderGenderToggleHtml(ant.ant_id) : ''}
         </div>
       `;
-    }
-
-    if (adminRunBtn) {
-      adminRunBtn.classList.toggle('hidden', !state.isAdmin);
-      adminRunBtn.disabled = state.isRunningTurn;
-      adminRunBtn.onclick = () => runTurn(ant.ant_id);
     }
 
     if (adminResetBtn) {
@@ -2338,7 +2332,7 @@
       bodyEl.innerHTML = `
         <div class="py-10 text-center text-xs text-slate-500">
           아직 기록된 4단계 타임테이블이 없습니다.<br>
-          ${state.isAdmin ? '상단 또는 아래의 1턴 실행 버튼으로 시뮬레이션을 실행할 수 있습니다.' : '관리자가 턴을 실행하면 4단계 의사결정 이력이 표시됩니다.'}
+          ${state.isAdmin ? '상단의 전체 1턴 실행 버튼으로 시뮬레이션을 실행할 수 있습니다.' : '관리자가 턴을 실행하면 4단계 의사결정 이력이 표시됩니다.'}
         </div>
       `;
       return;
@@ -2765,8 +2759,6 @@
     } finally {
       state.isRunningTurn = false;
       renderAdminToolbar();
-      const adminRunBtn = document.getElementById('btnModalRunSingleAntTurn');
-      if (adminRunBtn) adminRunBtn.disabled = false;
     }
   }
 

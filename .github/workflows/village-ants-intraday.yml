@@ -1,0 +1,18 @@
+# .github/workflows/village-ants-intraday.yml
+name: 대가개미 한국장 장중 1회 자동 실행 (평일 14:07 KST)
+
+on:
+  schedule:
+    # 한국 시간(KST, UTC+9) 평일(월~금) 14:07 = UTC 05:07 (정규장 09:00~15:30 KST, 정각·30분 병목 회피)
+    - cron: '7 5 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  village-ants-auto-turn:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 대가개미 한국장 장중 1회 자동 턴 API 호출
+        run: |
+          curl -fsS -X POST "https://sleepingant.pages.dev/api/village-ants?action=auto_turn" \
+            -H "Content-Type: application/json" \
+            -d '{"action":"auto_turn"}'

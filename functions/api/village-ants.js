@@ -362,6 +362,61 @@ async function loadAntState(db, antId, fxRate) {
     };
 }
 
+function isKrxSixDigitTicker(ticker) {
+    const t = String(ticker || '').trim();
+    return /^\d{6}$/.test(t) && isKrxTicker(t);
+}
+
+function getKrxMarketStatus(date = new Date()) {
+    const kst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+    const day = kst.getUTCDay();
+    const hour = kst.getUTCHours();
+    const minute = kst.getUTCMinutes();
+    const minutesOfDay = hour * 60 + minute;
+    const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+    if (day === 0 || day === 6) {
+        return {
+            isOpen: false,
+            code: 'KRX_WEEKEND_CLOSED',
+            label: `한국장(KRX) 주말 휴장 (${hhmm} KST)`
+        };
+    }
+    if (minutesOfDay < 9 * 60 || minutesOfDay > 15 * 60 + 30) {
+        return {
+            isOpen: false,
+            code: 'KRX_OFF_HOURS',
+            label: `한국장(KRX) 정규장(09:00~15:30 KST) 외 시간 (${hhmm} KST)`
+        };
+    }
+    return {
+        isOpen: true,
+        code: 'KRX_REGULAR_OPEN',
+        label: `한국장(KRX) 정규장 운영 중 (${hhmm} KST)`
+    };
+}
+
+function withHoldReasonSteps(steps, { holdCode, holdLabel }) {
+    return steps.map(step => {
+        const prevDetail = step.detail && typeof step.detail === 'object' ? step.detail : {};
+        const nextDetail = {
+            ...prevDetail,
+            market_scope: 'KRX_ONLY',
+            currency: 'KRW',
+            hold_reason: prevDetail.hold_reason || holdCode,
+            hold_reason_label: prevDetail.hold_reason_label || holdLabel
+        };
+        const nextSummary = step.step_key === 'MARKET_ANALYSIS' && holdLabel && !String(step.summary || '').includes(holdLabel)
+            ? `${step.summary} | 관망 사유: ${holdLabel}`
+            : step.summary;
+        return {
+            ...step,
+            summary: nextSummary,
+            detail: nextDetail
+        };
+    });
+}
+
 async function loadMarketUniverse(db) {
     const res = await db.prepare(`
         SELECT
@@ -387,7 +442,7 @@ async function loadMarketUniverse(db) {
                 ? Number(row.cache_price)
                 : Number(row.asset_price);
             return {
-                ticker: row.ticker,
+                ticker: String(row.ticker || '').trim(),
                 asset_name: row.asset_name || row.ticker,
                 sector: row.sector,
                 price: effectivePrice,
@@ -396,7 +451,7 @@ async function loadMarketUniverse(db) {
                 change_rate: Number(row.change_rate || 0),
                 market_status: row.market_status || null,
                 traded_at: row.traded_at || null,
-                is_krx: isKrxTicker(row.ticker)
+                is_krx: isKrxSixDigitTicker(row.ticker)
             };
         })
         .filter(item => item.price > 0 && item.is_krx);
@@ -435,8 +490,11 @@ function computeMarketSentiment({ universe, fxRate }) {
 }
 
 function decideBfAntStrategy({ antState, profile, universe, primaryAccount, market, step1 }) {
-    const holdingsMap = new Map(antState.holdings.map(h => [h.ticker, h]));
-    const activeHoldings = antState.holdings.filter(h => Number(h.quantity || 0) > 0);
+    const krxHoldings = antState.holdings.filter(
+        h => Number(h.quantity || 0) > 0 && isKrxSixDigitTicker(h.ticker) && h.currency !== 'USD'
+    );
+    const holdingsMap = new Map(krxHoldings.map(h => [h.ticker, h]));
+    const activeHoldings = krxHoldings;
     const cashBalance = Number(primaryAccount.cash_balance || 0);
     const netWorth = Math.max(1, Number(antState.net_worth || cashBalance));
     const minCashBuffer = Math.round(netWorth * profile.minCashRatio);
@@ -564,14 +622,14 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
             settle_amount: 0,
             headline: `${antState.nickname}: 현금 버퍼 20% 보호를 위해 매수를 멈추고 관망해요.`,
             reason: cashHoldReason,
-            steps: [
+            steps: withHoldReasonSteps([
                 step1,
                 {
                     step_order: 2,
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: '현금 버퍼(20%) 미달로 매수 후보 탐색 생략 (현금 보호 우선)',
+                    summary: '한국장(KRX) 현금 버퍼(20%) 미달로 매수 후보 탐색 생략 (현금 보호 우선)',
                     detail: {
                         strategy: 'margin_of_safety',
                         hold_reason: 'CASH_BUFFER_BELOW_TARGET',
@@ -599,10 +657,10 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '현금 보호 원칙에 따라 관망 확정 (주문 미실행)',
+                    summary: '한국장(KRX) 현금 보호 원칙에 따라 관망 확정 (주문 미실행)',
                     detail: { action_type: '관망', hold_reason: 'CASH_BUFFER_BELOW_TARGET' }
                 }
-            ]
+            ], { holdCode: 'CASH_BUFFER_BELOW_TARGET', holdLabel: cashHoldReason })
         };
     }
 
@@ -634,10 +692,6 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                 safetyScore -= 10; // 평단가 상회 추격 매수 억제(저회전)
             }
 
-            if (market.fxRate >= 1420) {
-                safetyScore += u.change_rate < -4.0 ? -5 : 5;
-            }
-
             const maxBudgetForTicker = Math.min(availableToSpend, trancheBudget, remainingTickerRoom);
             return {
                 ...u,
@@ -662,14 +716,14 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
             settle_amount: 0,
             headline: `${antState.nickname}: 현금 비중 ${cashWeightPct}%를 지키며 확실한 안전마진 기회를 기다려요.`,
             reason: holdReason,
-            steps: [
+            steps: withHoldReasonSteps([
                 step1,
                 {
                     step_order: 2,
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: `안전마진 기준점수(${MIN_SAFETY_SCORE}점 이상·뚜렷한 눌림목·비중 30% 이하) 충족 후보 없음`,
+                    summary: `한국장(KRX) 안전마진 기준점수(${MIN_SAFETY_SCORE}점 이상·뚜렷한 눌림목·비중 30% 이하) 충족 후보 없음`,
                     detail: {
                         strategy: 'margin_of_safety',
                         hold_reason: 'SCORE_BELOW_THRESHOLD',
@@ -698,10 +752,10 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '관망 우선 원칙에 따라 주문 미실행 (저회전 유지)',
+                    summary: '한국장(KRX) 관망 우선 원칙에 따라 주문 미실행 (저회전 유지)',
                     detail: { action_type: '관망', hold_reason: 'SCORE_BELOW_THRESHOLD' }
                 }
-            ]
+            ], { holdCode: 'SCORE_BELOW_THRESHOLD', holdLabel: holdReason })
         };
     }
 
@@ -770,8 +824,11 @@ function decideBfAntStrategy({ antState, profile, universe, primaryAccount, mark
 }
 
 function decideCmAntStrategy({ antState, profile, universe, primaryAccount, market, step1 }) {
-    const holdingsMap = new Map(antState.holdings.map(h => [h.ticker, h]));
-    const activeHoldings = antState.holdings.filter(h => Number(h.quantity || 0) > 0);
+    const krxHoldings = antState.holdings.filter(
+        h => Number(h.quantity || 0) > 0 && isKrxSixDigitTicker(h.ticker) && h.currency !== 'USD'
+    );
+    const holdingsMap = new Map(krxHoldings.map(h => [h.ticker, h]));
+    const activeHoldings = krxHoldings;
     const cashBalance = Number(primaryAccount.cash_balance || 0);
     const netWorth = Math.max(1, Number(antState.net_worth || cashBalance));
     const effectiveCashRatio = market.overheatFiltered ? profile.overheatCashRatio : profile.minCashRatio;
@@ -912,14 +969,14 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
             settle_amount: 0,
             headline: `${antState.nickname}: ${isCashShort ? '현금 버퍼 보호' : '시장 과열 경계'}로 매수를 차단하고 관망합니다.`,
             reason: holdReason,
-            steps: [
+            steps: withHoldReasonSteps([
                 cmStep1,
                 {
                     step_order: 2,
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: `신규 진입 보류 — ${blockReasons.join(', ')}`,
+                    summary: `한국장(KRX) 신규 진입 보류 — ${blockReasons.join(', ')}`,
                     detail: {
                         hold_reason: holdCode,
                         fgi_score: market.fgiScore,
@@ -952,7 +1009,7 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: `${isCashShort ? '현금 보호' : '과열 필터'} 관망 확정 (주문 미실행)`,
+                    summary: `한국장(KRX) ${isCashShort ? '현금 보호' : '과열 필터'} 관망 확정 (주문 미실행)`,
                     detail: {
                         action_type: '관망',
                         hold_reason: holdCode,
@@ -960,7 +1017,7 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                         block_reasons: blockReasons
                     }
                 }
-            ]
+            ], { holdCode, holdLabel: holdReason })
         };
     }
 
@@ -995,12 +1052,12 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
         const concentrationAndKnifePass = u.change_rate >= -10.0
             && (Boolean(existing) || activeHoldings.length < profile.maxConcentrationCount)
             && currentWeight < profile.maxSingleWeight * 100;
-        const liquidityAndFxPass = availableToSpend >= u.price && maxBudgetForTicker >= u.price && market.fxRate < 1500;
+        const liquidityPass = availableToSpend >= u.price && maxBudgetForTicker >= u.price;
 
         const inversionFailures = [];
         if (!overheatOrFomoPass) inversionFailures.push('FGI·단기급등 과열 추격 위험');
         if (!concentrationAndKnifePass) inversionFailures.push(`소수집중 한도(${profile.maxConcentrationCount}종목/40%) 또는 폭락 리스크`);
-        if (!liquidityAndFxPass) inversionFailures.push('현금버퍼·주문예산 부족 또는 환율 쇼크');
+        if (!liquidityPass) inversionFailures.push('현금버퍼·주문예산 부족');
 
         const hasClearContrarianEdge = market.fgiScore <= 45 || u.change_rate <= -2.5;
 
@@ -1042,14 +1099,14 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
             settle_amount: 0,
             headline: `${antState.nickname}: 역발상·역검증 기준 미달로 현금 ${cashWeightPct}%를 지키며 관망합니다.`,
             reason: holdReason,
-            steps: [
+            steps: withHoldReasonSteps([
                 cmStep1,
                 {
                     step_order: 2,
                     step_key: 'STOCK_SELECTION',
                     step_title: '종목 선택',
                     status: 'SKIPPED',
-                    summary: `다원적 역발상·소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 및 역검증 통과 후보 없음`,
+                    summary: `한국장(KRX) 다원적 역발상·소수집중(${activeHoldings.length}/${profile.maxConcentrationCount}종목) 및 역검증 통과 후보 없음`,
                     detail: {
                         hold_reason: holdCode,
                         fgi_score: market.fgiScore,
@@ -1083,7 +1140,7 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: '관망 우선 원칙(FGI 중립·역검증 BLOCKED)에 따라 주문 미실행',
+                    summary: '한국장(KRX) 관망 우선 원칙(FGI 중립·역검증 BLOCKED)에 따라 주문 미실행',
                     detail: {
                         action_type: '관망',
                         hold_reason: holdCode,
@@ -1091,7 +1148,7 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
                         block_reasons: blockReasons
                     }
                 }
-            ]
+            ], { holdCode, holdLabel: holdReason })
         };
     }
 
@@ -1163,19 +1220,24 @@ function decideCmAntStrategy({ antState, profile, universe, primaryAccount, mark
     };
 }
 
-function decideAntStrategy({ antState, universe, fxInfo }) {
+function decideAntStrategy({ antState, universe, fxInfo, enforceMarketHours = false }) {
     const profile = ANT_PROFILES[antState.ant_id] || ANT_PROFILES.bf_ant;
-    const primaryAccount = antState.accounts[0] || null;
+    const primaryAccount = antState.accounts.find(a => a.currency === 'KRW') || antState.accounts[0] || null;
     const fxRate = Number(fxInfo.rate || DEFAULT_FALLBACK_USD_KRW);
     const market = computeMarketSentiment({ universe, fxRate });
+    const krxMarketStatus = getKrxMarketStatus();
 
     const step1 = {
         step_order: 1,
         step_key: 'MARKET_ANALYSIS',
         step_title: '시황 분석',
         status: 'DONE',
-        summary: `USD/KRW ${Math.round(fxRate).toLocaleString()}원(${market.fxRegime}), 국내 감시 ${universe.length}종목 평균 ${market.avgChangeRate >= 0 ? '+' : ''}${market.avgChangeRate}% (상승 ${market.advancers} / 하락 ${market.decliners})`,
+        summary: `한국장(KRX·KRW) 감시 ${universe.length}종목 평균 ${market.avgChangeRate >= 0 ? '+' : ''}${market.avgChangeRate}% (상승 ${market.advancers} / 하락 ${market.decliners}) · ${krxMarketStatus.label}`,
         detail: {
+            market_scope: 'KRX_ONLY',
+            currency: 'KRW',
+            krx_market_open: krxMarketStatus.isOpen,
+            krx_market_status: krxMarketStatus.code,
             fx_rate: fxRate,
             fx_regime: market.fxRegime,
             universe_count: universe.length,
@@ -1187,10 +1249,66 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
         }
     };
 
-    if (!primaryAccount || universe.length === 0) {
-        const reason = !primaryAccount
-            ? '거래 가능한 기본 계좌가 없어 관망합니다.'
-            : '유효한 시세 데이터가 있는 국내 종목이 없어 관망합니다.';
+    if (enforceMarketHours && !krxMarketStatus.isOpen) {
+        const closedReason = `${krxMarketStatus.label}이므로 한국장(KRX) 매매를 실행하지 않고 관망합니다.`;
+        const baseStep1 = antState.ant_id === 'cm_ant'
+            ? {
+                ...step1,
+                summary: `${step1.summary} | 내재 FGI ${market.fgiScore}점(${market.fgiRegime})`,
+                detail: { ...step1.detail, overheat_filter: market.overheatFiltered }
+            }
+            : step1;
+
+        return {
+            action_type: '관망',
+            account: primaryAccount,
+            selected: null,
+            quantity: 0,
+            unit_price: 0,
+            settle_amount: 0,
+            headline: `${antState.nickname}: ${krxMarketStatus.label}에 따라 관망합니다.`,
+            reason: closedReason,
+            steps: withHoldReasonSteps([
+                baseStep1,
+                {
+                    step_order: 2,
+                    step_key: 'STOCK_SELECTION',
+                    step_title: '종목 선택',
+                    status: 'SKIPPED',
+                    summary: `${krxMarketStatus.label}으로 한국장(KRX) 종목 탐색 생략`,
+                    detail: { hold_reason: krxMarketStatus.code }
+                },
+                {
+                    step_order: 3,
+                    step_key: 'ALLOCATION_SIZING',
+                    step_title: '금액·비중 조절',
+                    status: 'DONE',
+                    summary: `장외/휴장 관망 — 현금 ${Number(antState.cash_balance || 0).toLocaleString()}원(${Number(antState.cash_weight || 0)}%) 유지`,
+                    detail: {
+                        hold_reason: krxMarketStatus.code,
+                        cash_balance: Number(antState.cash_balance || 0),
+                        cash_weight_pct: Number(antState.cash_weight || 0)
+                    }
+                },
+                {
+                    step_order: 4,
+                    step_key: 'TRADE_EXECUTION',
+                    step_title: '매매 실행',
+                    status: 'DONE',
+                    summary: `한국장(KRX) ${krxMarketStatus.label}으로 관망 확정 (주문 미실행)`,
+                    detail: { action_type: '관망', hold_reason: krxMarketStatus.code }
+                }
+            ], { holdCode: krxMarketStatus.code, holdLabel: closedReason })
+        };
+    }
+
+    if (!primaryAccount || primaryAccount.currency !== 'KRW' || universe.length === 0) {
+        const holdCode = !primaryAccount || primaryAccount.currency !== 'KRW'
+            ? 'NO_KRW_ACCOUNT'
+            : 'EMPTY_KRX_UNIVERSE';
+        const reason = holdCode === 'NO_KRW_ACCOUNT'
+            ? '거래 가능한 한국장(KRW) 기본 계좌가 없어 관망합니다.'
+            : '유효한 시세 데이터가 있는 한국장(KRX 6자리) 종목이 없어 관망합니다.';
         const emptyStep1 = antState.ant_id === 'cm_ant'
             ? {
                 ...step1,
@@ -1208,12 +1326,12 @@ function decideAntStrategy({ antState, universe, fxInfo }) {
             settle_amount: 0,
             headline: `${antState.nickname}: 시장을 지켜보며 현금을 보존 중입니다.`,
             reason,
-            steps: [
+            steps: withHoldReasonSteps([
                 emptyStep1,
-                { step_order: 2, step_key: 'STOCK_SELECTION', step_title: '종목 선택', status: 'SKIPPED', summary: reason, detail: {} },
-                { step_order: 3, step_key: 'ALLOCATION_SIZING', step_title: '금액·비중 조절', status: 'SKIPPED', summary: '체결 대상 없음 (현금 비중 유지)', detail: {} },
-                { step_order: 4, step_key: 'TRADE_EXECUTION', step_title: '매매 실행', status: 'DONE', summary: '관망 완료 (주문 미실행)', detail: { action_type: '관망' } }
-            ]
+                { step_order: 2, step_key: 'STOCK_SELECTION', step_title: '종목 선택', status: 'SKIPPED', summary: reason, detail: { hold_reason: holdCode } },
+                { step_order: 3, step_key: 'ALLOCATION_SIZING', step_title: '금액·비중 조절', status: 'SKIPPED', summary: `체결 대상 없음 — ${reason}`, detail: { hold_reason: holdCode } },
+                { step_order: 4, step_key: 'TRADE_EXECUTION', step_title: '매매 실행', status: 'DONE', summary: '한국장(KRX) 관망 완료 (주문 미실행)', detail: { action_type: '관망', hold_reason: holdCode } }
+            ], { holdCode, holdLabel: reason })
         };
     }
 
@@ -1812,16 +1930,23 @@ export async function onRequestPost(context) {
             });
         }
 
-        const actor = await resolveAdminActor(db, request);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        const isAutoTurn = action === 'auto_turn';
+        let executedBy = 'github_actions_cron';
+        if (!isAutoTurn) {
+            const actor = await resolveAdminActor(db, request);
+            if (!actor.ok) {
+                return jsonResponse({ success: false, error: actor.error }, actor.status);
+            }
+            executedBy = actor.user.user_id;
         }
 
-        if (action !== 'run_turn' && action !== 'reset_npc') {
+        if (action !== 'run_turn' && action !== 'reset_npc' && action !== 'auto_turn') {
             return jsonResponse({ success: false, error: `지원하지 않는 action입니다: ${action}` }, 400);
         }
 
-        const requestedAntId = String(body.ant_id || url.searchParams.get('ant_id') || '').trim();
+        const requestedAntId = isAutoTurn
+            ? ''
+            : String(body.ant_id || url.searchParams.get('ant_id') || '').trim();
         if (requestedAntId && !NPC_USER_IDS.includes(requestedAntId)) {
             return jsonResponse({ success: false, error: `유효하지 않은 ant_id입니다: ${requestedAntId}` }, 400);
         }
@@ -1829,6 +1954,33 @@ export async function onRequestPost(context) {
         const targetAntIds = requestedAntId ? [requestedAntId] : [...NPC_USER_IDS];
 
         await ensureVillageAntTables(db);
+        const { dateStr, dateTimeStr } = getKstDateParts();
+
+        if (isAutoTurn) {
+            const autoTurnPrefix = `AUTO_${dateStr.replace(/-/g, '')}_%`;
+            const existingAuto = await db.prepare(`
+                SELECT turn_id, created_at
+                FROM legend_ant_logs
+                WHERE turn_id LIKE ?
+                ORDER BY log_id DESC
+                LIMIT 1
+            `).bind(autoTurnPrefix).first();
+
+            if (existingAuto) {
+                return jsonResponse({
+                    success: true,
+                    action: 'auto_turn',
+                    skipped: true,
+                    reason: 'ALREADY_EXECUTED_TODAY',
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    existing_turn_id: existingAuto.turn_id,
+                    existing_created_at: existingAuto.created_at,
+                    message: `금일(${dateStr} KST) 장중 자동 턴이 이미 실행되어 중복 실행을 건너뛰었습니다.`
+                });
+            }
+        }
+
         const fxInfo = await getEffectiveFxRate(db, context);
         await ensureNpcInitialAccountsAndSnapshots(db, {
             userIds: targetAntIds,
@@ -1836,7 +1988,6 @@ export async function onRequestPost(context) {
             ctx: context
         });
 
-        const { dateStr, dateTimeStr } = getKstDateParts();
         const tradeLogSchema = await getTradeLogsSchema(db);
 
         if (action === 'reset_npc') {
@@ -1852,7 +2003,7 @@ export async function onRequestPost(context) {
             return jsonResponse({
                 success: true,
                 action: 'reset_npc',
-                executed_by: actor.user.user_id,
+                executed_by: executedBy,
                 kst_now: dateTimeStr,
                 fx_rate: fxInfo.rate,
                 results: resetResults
@@ -1860,12 +2011,18 @@ export async function onRequestPost(context) {
         }
 
         const universe = await loadMarketUniverse(db);
-        const turnId = `${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
+        const baseTurnId = `${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
+        const turnId = isAutoTurn ? `AUTO_${baseTurnId}` : baseTurnId;
 
         const results = [];
         for (const antId of targetAntIds) {
             const beforeState = await loadAntState(db, antId, fxInfo.rate);
-            const decision = decideAntStrategy({ antState: beforeState, universe, fxInfo });
+            const decision = decideAntStrategy({
+                antState: beforeState,
+                universe,
+                fxInfo,
+                enforceMarketHours: isAutoTurn
+            });
 
             await applyTradeToLedger(db, {
                 antId,
@@ -1949,7 +2106,9 @@ export async function onRequestPost(context) {
 
         return jsonResponse({
             success: true,
-            executed_by: actor.user.user_id,
+            action,
+            skipped: false,
+            executed_by: executedBy,
             turn_id: turnId,
             kst_now: dateTimeStr,
             fx_rate: fxInfo.rate,

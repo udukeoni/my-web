@@ -91,6 +91,11 @@
     rafId: null,
     lastFrameTime: 0,
     refreshTimer: null,
+    countdownTimer: null,
+    countdowns: {
+      npc: { targetHour: 11, targetUtcMs: 0, isSyncing: false },
+      advice: { targetHour: 10, targetUtcMs: 0, isSyncing: false }
+    },
     genderPrefs: {},
     avatarPrefs: {},
     avatarPickerTargetId: '',
@@ -1582,8 +1587,120 @@
     state.rafId = window.requestAnimationFrame(stepAnimationFrame);
   }
 
+  const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+  function getNextWeekdayKstTargetUtcMs(targetHour, nowMs = Date.now()) {
+    const kstNowMs = nowMs + KST_OFFSET_MS;
+    const kstDate = new Date(kstNowMs);
+    const year = kstDate.getUTCFullYear();
+    const month = kstDate.getUTCMonth();
+    const date = kstDate.getUTCDate();
+    const day = kstDate.getUTCDay();
+
+    let addDays = 0;
+    if (day === 6) {
+      addDays = 2;
+    } else if (day === 0) {
+      addDays = 1;
+    } else {
+      const todayCandidateKstMs = Date.UTC(year, month, date, targetHour, 0, 0, 0);
+      if (kstNowMs >= todayCandidateKstMs) {
+        addDays = day === 5 ? 3 : 1;
+      }
+    }
+
+    const targetKstMs = Date.UTC(year, month, date + addDays, targetHour, 0, 0, 0);
+    return targetKstMs - KST_OFFSET_MS;
+  }
+
+  function formatCountdownHms(remainingMs) {
+    const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return [hours, minutes, seconds].map(v => String(v).padStart(2, '0')).join(':');
+  }
+
+  function syncCountdownTargets(nowMs = Date.now()) {
+    Object.values(state.countdowns).forEach((entry) => {
+      if (!entry.isSyncing) {
+        entry.targetUtcMs = getNextWeekdayKstTargetUtcMs(entry.targetHour, nowMs);
+      }
+    });
+  }
+
+  function getCountdownDisplayText(kind, nowMs = Date.now()) {
+    const entry = state.countdowns[kind];
+    if (!entry) return '--:--:--';
+    if (entry.isSyncing) return '반영 중...';
+    if (!entry.targetUtcMs) {
+      entry.targetUtcMs = getNextWeekdayKstTargetUtcMs(entry.targetHour, nowMs);
+    }
+    const remainingMs = Math.max(0, entry.targetUtcMs - nowMs);
+    return formatCountdownHms(remainingMs);
+  }
+
+  function updateCountdownNodes() {
+    const grid = document.getElementById('villageCardsGrid');
+    if (!grid) return;
+    const nowMs = Date.now();
+    const nodes = grid.querySelectorAll('[data-countdown-value]');
+    nodes.forEach((el) => {
+      const kind = el.getAttribute('data-countdown-value');
+      if (!kind) return;
+      const nextText = getCountdownDisplayText(kind, nowMs);
+      if (el.textContent !== nextText) {
+        el.textContent = nextText;
+      }
+      const container = el.closest('[data-countdown-kind]');
+      if (container) {
+        container.classList.toggle('is-syncing', Boolean(state.countdowns[kind]?.isSyncing));
+      }
+    });
+  }
+
+  function triggerCountdownRefresh(kind) {
+    const entry = state.countdowns[kind];
+    if (!entry || entry.isSyncing) return;
+    entry.isSyncing = true;
+    updateCountdownNodes();
+
+    fetchVillageAnts()
+      .then(() => {
+        if (!state.isActive) return;
+        renderHeaderMeta();
+        renderVillageMap();
+        renderParticipantCards();
+        renderAdminToolbar();
+      })
+      .catch(() => {})
+      .finally(() => {
+        entry.isSyncing = false;
+        entry.targetUtcMs = getNextWeekdayKstTargetUtcMs(entry.targetHour, Date.now());
+        updateCountdownNodes();
+      });
+  }
+
+  function tickCountdowns() {
+    if (!state.isActive || document.hidden) return;
+    const nowMs = Date.now();
+    Object.keys(state.countdowns).forEach((kind) => {
+      const entry = state.countdowns[kind];
+      if (!entry || entry.isSyncing) return;
+      if (!entry.targetUtcMs) {
+        entry.targetUtcMs = getNextWeekdayKstTargetUtcMs(entry.targetHour, nowMs);
+      }
+      if (nowMs >= entry.targetUtcMs) {
+        triggerCountdownRefresh(kind);
+      }
+    });
+    updateCountdownNodes();
+  }
+
   function startTimers() {
     stopTimers();
+    syncCountdownTargets();
+    updateCountdownNodes();
     state.lastFrameTime = 0;
     state.rafId = window.requestAnimationFrame(stepAnimationFrame);
     state.refreshTimer = window.setInterval(() => {
@@ -1591,6 +1708,7 @@
         refreshAll({ silent: true });
       }
     }, 30000);
+    state.countdownTimer = window.setInterval(tickCountdowns, 1000);
   }
 
   function stopTimers() {
@@ -1601,6 +1719,10 @@
     if (state.refreshTimer) {
       clearInterval(state.refreshTimer);
       state.refreshTimer = null;
+    }
+    if (state.countdownTimer) {
+      clearInterval(state.countdownTimer);
+      state.countdownTimer = null;
     }
   }
 
@@ -2070,13 +2192,19 @@
 
           ${topHoldings ? `<div class="flex flex-wrap gap-1.5">${topHoldings}</div>` : '<p class="text-[11px] text-slate-400">보유 종목 없음 (현금 대기 중)</p>'}
 
-          <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
-            <span class="text-[10px] text-slate-400">NPC 초기자본 50,000,000원</span>
-            <button type="button"
-                    onclick="window.VillageAntsUI.openTimetable('${escapeHtml(ant.ant_id)}')"
-                    class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95">
-              4단계 타임테이블
-            </button>
+          <div class="mt-auto space-y-2">
+            <div class="village-card-countdown" data-countdown-kind="npc">
+              <span class="village-card-countdown-label">다음 거래까지</span>
+              <span class="village-card-countdown-value tabular-nums" data-countdown-value="npc">${escapeHtml(getCountdownDisplayText('npc'))}</span>
+            </div>
+            <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
+              <span class="text-[10px] text-slate-400">NPC 초기자본 50,000,000원</span>
+              <button type="button"
+                      onclick="window.VillageAntsUI.openTimetable('${escapeHtml(ant.ant_id)}')"
+                      class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95">
+                4단계 타임테이블
+              </button>
+            </div>
           </div>
         </article>
       `;
@@ -2127,13 +2255,19 @@
 
         ${renderMyAdvicePreviewHtml()}
 
-        <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
-          <span class="text-[10px] text-slate-400">실제 보유 계좌 통합 수익률 연동</span>
-          <button type="button"
-                  onclick="window.VillageAntsUI.openMyPortfolioModal()"
-                  class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95">
-            포트폴리오 보기
-          </button>
+        <div class="mt-auto space-y-2">
+          <div class="village-card-countdown" data-countdown-kind="advice">
+            <span class="village-card-countdown-label">다음 조언까지</span>
+            <span class="village-card-countdown-value tabular-nums" data-countdown-value="advice">${escapeHtml(getCountdownDisplayText('advice'))}</span>
+          </div>
+          <div class="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/70">
+            <span class="text-[10px] text-slate-400">실제 보유 계좌 통합 수익률 연동</span>
+            <button type="button"
+                    onclick="window.VillageAntsUI.openMyPortfolioModal()"
+                    class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer active:scale-95">
+              포트폴리오 보기
+            </button>
+          </div>
         </div>
       </article>
     `;
@@ -3119,6 +3253,8 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && state.isActive) {
+        syncCountdownTargets();
+        updateCountdownNodes();
         refreshAll({ silent: true });
       }
     });

@@ -1,7 +1,18 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-22 (최신 커밋: `f67e0db` / `2026-12-22-006`)
+- **기준 기간**: 2026-12-06 ~ 2026-12-23 (최신 커밋: `0aeec12` / `2026-12-23-004`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-23 (개미빌리지 11:00 자동 턴 고정 · 10:00 일괄 조언 · FOUC 제거 · KST 카운트다운)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-23 | `0aeec12` (`2026-12-23-004`) | 개미 빌리지 요약카드 하단 KST 실시간 카운트다운 타이머(BF·CM 평일 11:00 다음 거래까지, 내 카드 평일 10:00 다음 조언까지), 0 도달 시 자동 갱신·롤오버 및 탭 비활성화 시 정리 | `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=7` |
+| 2026-12-23 | `9fe6f74` (`2026-12-23-003`) | 개미 빌리지 초기 폴백 깜빡임(FOUC) 제거, `village-bg.png`·남/여 스프라이트 `decode()` 게이트·스켈레톤 오버레이 및 `admin-users.html` preload·유휴 선로딩(`scheduleAssetPrewarm`) 적용 | `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=6` |
+| 2026-12-23 | `cae3be0` (`2026-12-23-002`) | 사용자 포트폴리오 대가개미 조언 평일 10:00 KST(`'0 1 * * 1-5'`) 일괄 실행 워크플로우 신설, `action=batch_advice`(50건 배치 적재) 및 당일 멱등 가드·호출자 검증 추가 | `.github/workflows/village-ants-advice.yml`, `functions/api/village-ants.js` | `CRON_SECRET` 시크릿 필요 |
+| 2026-12-23 | `f747214` (`2026-12-23-001`) | 대가개미 자동 턴 평일 11:00 KST(`'0 2 * * 1-5'`) 고정, 4단계 요약 중복 `'한국장(KRX) '` 접두어 정리, `auto_turn` 멱등 가드에서 `KRX_OFF_HOURS`·`KRX_WEEKEND_CLOSED` 턴 제외 | `.github/workflows/village-ants-intraday.yml`, `functions/api/village-ants.js` | - |
 
 ---
 

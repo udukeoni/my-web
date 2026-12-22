@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-22 (기준 커밋: `f67e0db` / `2026-12-22-006`)
+- **최종 갱신일**: 2026-12-23 (기준 커밋: `0aeec12` / `2026-12-23-004`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | **호스팅 / 런타임** | Cloudflare Pages + Cloudflare Pages Functions | 별도 빌드 단계 없이 루트(`.`) 정적 배포 + `functions/` 서버리스 라우팅 |
 | **데이터베이스** | Cloudflare D1 (`portfolio-db`, 바인딩 `env.DB`) | SQLite 기반. `scripts/sync-d1.ps1`로 원격→로컬 백업/동기화 |
-| **무인 배치** | GitHub Actions (`.github/workflows/*.yml`) | 공포탐욕지수(6시간), 주가·스냅샷·배당(1일 2회 KST), 예금·CMA 금리(매일 09:00 KST), 개미빌리지 장중 1턴(평일 14:07 KST) |
+| **무인 배치** | GitHub Actions (`.github/workflows/*.yml`) | 공포탐욕지수(6시간), 주가·스냅샷·배당(1일 2회 KST), 예금·CMA 금리(매일 09:00 KST), 개미빌리지 일괄 조언(평일 10:00 KST)·장중 1턴(평일 11:00 KST) |
 | **프론트엔드** | Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard, ApexCharts, 인라인 SVG | `port/portfolio.html` 등 `<script src="...?v=...">` 쿼리 캐시 버스팅 |
 | **외부 데이터 소스** | 네이버 증권(국내/해외 시세·자동완성·USD/KRW 환율·배당), Yahoo Finance(해외 배당), CNN FGI, Alternative.me(코인 FGI), 은행연합회/네이버 금리 | `functions/_utils/quotes.js`, `dividends.js` 캐시/TTL 적용 |
 
@@ -29,20 +29,21 @@ D:\my-web
 │   ├── daily_fgi.yml                    # 6시간 주기 CNN FGI 동기화 (/api/sync-fgi)
 │   ├── sync-prices.yml                  # KST 06:17, 15:47 종가 동기화 → 일별 스냅샷 → 배당 동기화
 │   ├── sync-interest-rates.yml          # KST 09:00 예금·CMA 적용 금리 동기화 (/api/sync-interest-rates)
-│   └── village-ants-intraday.yml        # 평일 KST 14:07 대가개미 한국장(KRX) 장중 1회 자동 턴 (/api/village-ants?action=auto_turn)
+│   ├── village-ants-advice.yml          # 평일 KST 10:00 전체 활성 사용자 BF/CM 일괄 조언 (/api/village-ants?action=batch_advice)
+│   └── village-ants-intraday.yml        # 평일 KST 11:00 대가개미 한국장(KRX) 장중 1회 자동 턴 (/api/village-ants?action=auto_turn)
 ├── images/village/                      # 개미빌리지 배경(village-bg.png), 남/여 5티어 스프라이트 시트, OLD/ 백업
 ├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
 │   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
-│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·#villageAdviceDialog·인라인 대시보드, 내부 키 미노출)
+│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·#villageAdviceDialog·인라인 대시보드, 에셋 preload, 내부 키 미노출)
 │   ├── trend-history.html               # 일별 자산 변동 기록 장부 (1W/1M/3M/ALL, USD/KRW 환산)
 │   ├── policy.html                      # 이용약관·개인정보처리방침·투자 면책 고지 (비로그인 열람 허용)
 │   ├── css/
 │   │   ├── dashboard.css                # 시세 플래시·요약 펄스 애니메이션
-│   │   └── village-ants.css             # 개미빌리지 맵·스프라이트·타임테이블·조언 팝업(#villageAdviceDialog) 스타일
+│   │   └── village-ants.css             # 개미빌리지 맵·스켈레톤·스프라이트·타임테이블·카운트다운·조언 팝업(#villageAdviceDialog) 스타일
 │   └── js/
 │       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
 │       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
-│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=5)·수면 A* 길찾기·접속자 아바타·한 줄 조언 프리뷰·#villageAdviceDialog·티어/내부 키 미노출
+│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=7)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운·#villageAdviceDialog·티어/내부 키 미노출
 │       └── components/
 │           ├── summaryCard.js           # 총 순자산·평가손익·자산 추이 ApexCharts, 통화/수량 포맷터
 │           ├── treemapChart.js          # 자산 비중 트리맵
@@ -122,7 +123,7 @@ D:\my-web
 | `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
 | `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판 허용 등 전역 설정 조회/수정(ADMIN) |
 | `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 |
-| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL) 상태 조회, KRX 전용 1턴 매매(`run_turn`·`auto_turn`), 사용자 조언 갱신(`refresh_advice`), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
+| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL) 상태 조회, KRX 전용 1턴 매매(`run_turn`·`auto_turn`, 장외 관망 제외 멱등), 일괄 조언(`batch_advice`, 당일 멱등)·개별 갱신(`refresh_advice`), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
 
 ---
 

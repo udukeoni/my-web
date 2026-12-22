@@ -1,0 +1,19 @@
+# .github/workflows/village-ants-advice.yml
+name: 사용자 포트폴리오 대가개미 일괄 조언 생성 (평일 10:00 KST)
+
+on:
+  schedule:
+    # 한국 시간(KST, UTC+9) 평일(월~금) 10:00 = UTC 01:00
+    - cron: '0 1 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  village-ants-batch-advice:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 전체 활성 사용자 대가개미(BF/CM) 일괄 조언 API 호출
+        run: |
+          curl -fsS -X POST "https://sleepingant.pages.dev/api/village-ants?action=batch_advice" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" \
+            -d '{"action":"batch_advice"}'

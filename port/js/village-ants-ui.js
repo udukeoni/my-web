@@ -67,6 +67,7 @@
 
   const state = {
     initialized: false,
+    hasLoadedInitialData: false,
     isActive: false,
     isAdmin: false,
     userId: '',
@@ -244,7 +245,26 @@
       }
     }
     return { cols, rows, walkable };
-  })();
+    function scheduleAssetPrewarm() {
+    if (typeof window === 'undefined') return;
+    const run = () => {
+      ensureVillageAssetsReady().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      window.setTimeout(run, 350);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'complete') {
+      scheduleAssetPrewarm();
+    } else {
+      window.addEventListener('load', scheduleAssetPrewarm, { once: true });
+    }
+  }
+})();
 
   function gridCoordToWorld(c, r) {
     return {
@@ -622,7 +642,7 @@
       }
       const probe = new Image();
       probe.decoding = 'async';
-      probe.onload = () => {
+      const finalizeBg = () => {
         if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
           villageBgStore.status = 'loaded';
           villageBgStore.url = objectUrl;
@@ -632,6 +652,13 @@
           villageBgStore.status = 'error';
           villageBgStore.url = '';
           flush('');
+        }
+      };
+      probe.onload = () => {
+        if (typeof probe.decode === 'function') {
+          probe.decode().then(finalizeBg, finalizeBg);
+        } else {
+          finalizeBg();
         }
       };
       probe.onerror = () => {
@@ -703,7 +730,7 @@
       }
       const img = new Image();
       img.decoding = 'async';
-      img.onload = () => {
+      const finalizeSprite = () => {
         URL.revokeObjectURL(objectUrl);
         if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
           failSheet();
@@ -715,12 +742,39 @@
         const cbs = entry.callbacks.splice(0, entry.callbacks.length);
         cbs.forEach(cb => cb(img));
       };
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img.decode().then(finalizeSprite, finalizeSprite);
+        } else {
+          finalizeSprite();
+        }
+      };
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
         failSheet();
       };
       img.src = objectUrl;
     });
+  }
+
+  function isVillageAssetsReady() {
+    const bgDone = villageBgStore.status === 'loaded' || villageBgStore.status === 'error';
+    const maleDone = spriteSheetStore.male.status === 'loaded' || spriteSheetStore.male.status === 'error';
+    const femaleDone = spriteSheetStore.female.status === 'loaded' || spriteSheetStore.female.status === 'error';
+    return bgDone && maleDone && femaleDone;
+  }
+
+  function ensureVillageAssetsReady() {
+    const bgPromise = new Promise((resolve) => {
+      loadVillageBackground(() => resolve());
+    });
+    const malePromise = new Promise((resolve) => {
+      loadSpriteSheet('male', () => resolve(), () => resolve());
+    });
+    const femalePromise = new Promise((resolve) => {
+      loadSpriteSheet('female', () => resolve(), () => resolve());
+    });
+    return Promise.all([bgPromise, malePromise, femalePromise]);
   }
 
   function isNearWhitePixel(r, g, b, a) {
@@ -1031,9 +1085,11 @@
 
     const variant = resolveSpriteVariant(opts.antId, opts);
     const cached = getCroppedSpriteDataUrl(variant.sheet, variant.row, tier.tierCol);
+    const sheetEntry = spriteSheetStore[variant.sheet];
+    const sheetFailed = Boolean(sheetEntry && sheetEntry.status === 'error');
     const fallbackSvg = renderFallbackAntAvatarSvg(profitRate, {
       ...opts,
-      className: `ant-sprite-fallback${cached ? ' hidden' : ''}${extraClass}`
+      className: `ant-sprite-fallback${cached || !sheetFailed ? ' hidden' : ''}${extraClass}`
     });
 
     if (!cached) {
@@ -1940,12 +1996,13 @@
     }).join('');
 
     const bgLoaded = villageBgStore.status === 'loaded' && Boolean(villageBgStore.url);
+    const bgError = villageBgStore.status === 'error';
     stage.innerHTML = `
       <div class="village-bg-layer" aria-hidden="true">
         <img class="village-bg-img${bgLoaded ? '' : ' hidden'}"
              src="${bgLoaded ? escapeHtml(villageBgStore.url) : ''}"
              alt="" />
-        <div class="village-bg-fallback${bgLoaded ? ' hidden' : ''}">
+        <div class="village-bg-fallback${bgError ? '' : ' hidden'}">
           ${renderVillageBgFallbackSvg()}
         </div>
       </div>
@@ -2202,9 +2259,55 @@
     }
   }
 
+  function renderVillageLoadingState() {
+    const stage = document.getElementById('villageMapStage');
+    if (stage) {
+      stage.innerHTML = `
+        <div class="village-loading-overlay" role="status" aria-live="polite" aria-label="개미 빌리지 로딩 중">
+          <div class="village-loading-shimmer" aria-hidden="true"></div>
+          <div class="village-loading-card">
+            <span class="village-loading-spinner" aria-hidden="true"></span>
+            <div class="text-left">
+              <p class="text-xs sm:text-sm font-bold text-slate-700">개미 빌리지 입장 준비 중...</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">마을 배경과 개미 아바타를 불러오고 있습니다.</p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const grid = document.getElementById('villageCardsGrid');
+    if (grid && !state.hasLoadedInitialData) {
+      const skeletonCount = state.isAdmin ? 3 : 1;
+      grid.classList.toggle('lg:grid-cols-3', state.isAdmin);
+      grid.classList.toggle('lg:grid-cols-1', !state.isAdmin);
+      grid.innerHTML = Array.from({ length: skeletonCount }).map(() => `
+        <div class="village-card-skeleton rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" aria-hidden="true">
+          <div class="flex items-start gap-3">
+            <div class="w-16 h-16 rounded-xl bg-slate-200/80 animate-pulse shrink-0"></div>
+            <div class="flex-1 space-y-2 pt-1">
+              <div class="h-4 w-24 rounded bg-slate-200/80 animate-pulse"></div>
+              <div class="h-3 w-36 rounded bg-slate-100 animate-pulse"></div>
+              <div class="h-5 w-28 rounded bg-slate-200/70 animate-pulse"></div>
+            </div>
+          </div>
+          <div class="h-12 w-full rounded-lg bg-slate-100 animate-pulse"></div>
+        </div>
+      `).join('');
+    }
+  }
+
   async function refreshAll(opts = {}) {
     try {
-      await Promise.all([fetchVillageAnts(), fetchMyPortfolioAll()]);
+      if (!state.hasLoadedInitialData || !isVillageAssetsReady()) {
+        renderVillageLoadingState();
+      }
+      await Promise.all([
+        fetchVillageAnts(),
+        fetchMyPortfolioAll(),
+        ensureVillageAssetsReady()
+      ]);
+      state.hasLoadedInitialData = true;
       renderHeaderMeta();
       renderVillageMap();
       renderParticipantCards();
@@ -3096,4 +3199,23 @@
     renderAntAvatarSvg,
     getReturnAvatarTier
   };
+  function scheduleAssetPrewarm() {
+    if (typeof window === 'undefined') return;
+    const run = () => {
+      ensureVillageAssetsReady().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      window.setTimeout(run, 350);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'complete') {
+      scheduleAssetPrewarm();
+    } else {
+      window.addEventListener('load', scheduleAssetPrewarm, { once: true });
+    }
+  }
 })();

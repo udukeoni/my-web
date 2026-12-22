@@ -72,6 +72,66 @@
   z-index: 1;
 }
 
+/* 초기 이미지 디코드·데이터 수신 대기 스켈레톤/로딩 오버레이 */
+.village-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+}
+
+.village-loading-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-100%);
+  animation: villageLoadingShimmer 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.village-loading-card {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1.25rem;
+  border-radius: 0.875rem;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+}
+
+.village-loading-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 2.5px solid #cbd5e1;
+  border-top-color: #2563eb;
+  animation: villageLoadingSpin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes villageLoadingShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes villageLoadingSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
 /* NPC 액터 (requestAnimationFrame 기반 상시 이동 및 상태별 모션) */
 .village-ant-actor {
   position: absolute;
@@ -564,7 +624,9 @@ dialog.village-timetable-dialog::backdrop {
   .village-ant-actor[data-motion] .ant-sprite-img,
   .village-ant-actor[data-motion]::before,
   .ant-sprite-wrap::before,
-  .ant-avatar-glam-sparkle {
+  .ant-avatar-glam-sparkle,
+  .village-loading-shimmer,
+  .village-loading-spinner {
     animation: none !important;
   }
 }

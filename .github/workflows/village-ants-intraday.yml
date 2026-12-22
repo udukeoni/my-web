@@ -1,10 +1,10 @@
 # .github/workflows/village-ants-intraday.yml
-name: 대가개미 한국장 장중 1회 자동 실행 (평일 14:07 KST)
+name: 대가개미 한국장 장중 1회 자동 실행 (평일 11:00 KST)
 
 on:
   schedule:
-    # 한국 시간(KST, UTC+9) 평일(월~금) 14:07 = UTC 05:07 (정규장 09:00~15:30 KST, 정각·30분 병목 회피)
-    - cron: '7 5 * * 1-5'
+    # 한국 시간(KST, UTC+9) 평일(월~금) 11:00 = UTC 02:00 (정규장 09:00~15:30 KST)
+    - cron: '0 2 * * 1-5'
   workflow_dispatch:
 
 jobs:

@@ -1316,7 +1316,7 @@ function decideAntStrategy({ antState, universe, fxInfo, enforceMarketHours = fa
                     step_key: 'TRADE_EXECUTION',
                     step_title: '매매 실행',
                     status: 'DONE',
-                    summary: `한국장(KRX) ${krxMarketStatus.label}으로 관망 확정 (주문 미실행)`,
+                    summary: `${krxMarketStatus.label}으로 관망 확정 (주문 미실행)`,
                     detail: { action_type: '관망', hold_reason: krxMarketStatus.code }
                 }
             ], { holdCode: krxMarketStatus.code, holdLabel: closedReason })
@@ -2449,13 +2449,23 @@ export async function onRequestPost(context) {
 
         if (isAutoTurn) {
             const autoTurnPrefix = `AUTO_${dateStr.replace(/-/g, '')}_%`;
-            const existingAuto = await db.prepare(`
-                SELECT turn_id, created_at
-                FROM legend_ant_logs
-                WHERE turn_id LIKE ?
-                ORDER BY log_id DESC
-                LIMIT 1
-            `).bind(autoTurnPrefix).first();
+            const existingAutoRes = await db.prepare(`
+                SELECT l.turn_id, l.ant_id, l.created_at, t.detail_json
+                FROM legend_ant_logs l
+                LEFT JOIN legend_ant_timetables t
+                    ON t.turn_id = l.turn_id
+                    AND t.ant_id = l.ant_id
+                    AND t.step_order = 4
+                WHERE l.turn_id LIKE ?
+                ORDER BY l.log_id DESC
+            `).bind(autoTurnPrefix).all();
+
+            const NON_COUNTED_HOLD_REASONS = new Set(['KRX_OFF_HOURS', 'KRX_WEEKEND_CLOSED']);
+            const existingAuto = (existingAutoRes.results || []).find(row => {
+                const detail = safeParseJson(row.detail_json);
+                const holdReason = detail && detail.hold_reason ? String(detail.hold_reason) : '';
+                return !NON_COUNTED_HOLD_REASONS.has(holdReason);
+            });
 
             if (existingAuto) {
                 return jsonResponse({

@@ -1161,17 +1161,18 @@
             <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
               <tr>
                 <th class="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">번호</th>
-                <th class="py-2.5 px-3 whitespace-nowrap">닉네임</th>
-                <th class="py-2.5 px-3 whitespace-nowrap">이메일</th>
+                <th class="py-2.5 px-3 w-32 whitespace-nowrap">닉네임</th>
+                <th class="py-2.5 px-3 w-48 max-w-[192px] whitespace-nowrap">이메일</th>
                 <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
                 <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">계정 상태</th>
                 <th class="py-2.5 px-2.5 text-center w-24 whitespace-nowrap">개설 계좌 수</th>
-                <th class="py-2.5 px-3 text-right w-36 whitespace-nowrap">조회</th>
+                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">조회</th>
+                <th class="py-2.5 px-3 text-center w-24 whitespace-nowrap">다운로드</th>
               </tr>
             </thead>
             <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
               <tr>
-                <td colspan="7" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+                <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
               </tr>
             </tbody>
           </table>
@@ -1732,7 +1733,7 @@
   </dialog>
 
   <script src="js/village-ants-ui.js?v=8"></script>
-  <script src="js/admin-portfolio-export.js?v=1"></script>
+  <script src="js/admin-portfolio-export.js?v=2"></script>
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -5859,7 +5860,7 @@
       if (badge) badge.textContent = `${list.length}명`;
 
       if (list.length === 0) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
         if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">일치하는 사용자가 없습니다.</div>';
         return;
       }
@@ -5874,18 +5875,18 @@
           return `
             <tr class="${rowCls}" onclick="selectAdminPortfolioUser('${safeId}')">
               <td class="py-2.5 px-2.5 text-center font-mono text-slate-400 whitespace-nowrap">${u.user_no ?? '-'}</td>
-              <td class="py-2.5 px-3 font-bold text-blue-600 whitespace-nowrap">${escapeHtml(u.nickname || '-')}</td>
-              <td class="py-2.5 px-3 text-slate-500 text-[11px] whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(u.email || '-')}">${escapeHtml(u.email || '-')}</td>
+              <td class="py-2.5 px-3 w-32 font-bold text-blue-600 whitespace-nowrap">${escapeHtml(u.nickname || '-')}</td>
+              <td class="py-2.5 px-3 w-48 max-w-[192px] text-slate-500 text-[11px] whitespace-nowrap truncate" title="${escapeHtml(u.email || '-')}">${escapeHtml(u.email || '-')}</td>
               <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioRoleBadge(u.role)}</td>
               <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioStatusBadge(u)}</td>
               <td class="py-2.5 px-2.5 text-center font-mono text-slate-600 whitespace-nowrap">${Number(u.account_count || 0)}개</td>
-              <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                <div class="inline-flex items-center justify-end gap-1.5">
-                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">
-                    ${isSelected ? '조회중' : '보기'}
-                  </span>
-                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer">다운로드</button>` : ''}
-                </div>
+              <td class="py-2.5 px-2.5 text-center whitespace-nowrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">
+                  ${isSelected ? '조회중' : '보기'}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap">다운로드</button>` : '-'}
               </td>
             </tr>`;
         }).join('');
@@ -5909,11 +5910,11 @@
                   ${getAdminPortfolioStatusBadge(u)}
                 </div>
               </div>
-              <div class="flex items-center justify-between text-[11px] text-slate-400">
-                <span>계좌 ${Number(u.account_count || 0)}개</span>
-                <div class="flex items-center gap-2">
-                  <span class="font-bold ${isSelected ? 'text-blue-600' : 'text-slate-500'}">${isSelected ? '조회중' : '클릭하여 조회'}</span>
-                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer">다운로드</button>` : ''}
+              <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-400">
+                <span class="whitespace-nowrap">계좌 ${Number(u.account_count || 0)}개</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap shrink-0 ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">${isSelected ? '조회중' : '보기'}</span>
+                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0">다운로드</button>` : ''}
                 </div>
               </div>
             </div>`;

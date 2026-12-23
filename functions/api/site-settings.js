@@ -5,10 +5,12 @@ import { getKstDateTimeString } from '../_utils/mail.js';
 const DEFAULT_SETTINGS = {
     signup_enabled: true,
     suggestions_enabled: true,
-    suggestions_scope: 'USER'
+    suggestions_scope: 'USER',
+    admin_portfolio_enabled: true,
+    admin_portfolio_scope: 'USER'
 };
 
-const ALLOWED_SUGGESTIONS_SCOPES = new Set(['MNG', 'USER']);
+const ALLOWED_ROLE_SCOPES = new Set(['MNG', 'USER']);
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -83,9 +85,9 @@ function parseBoolSetting(rawValue, fallback = true) {
     return fallback;
 }
 
-function parseSuggestionsScope(rawValue, fallback = 'USER') {
+function parseRoleScope(rawValue, fallback = 'USER') {
     const normalized = String(rawValue || '').trim().toUpperCase();
-    return ALLOWED_SUGGESTIONS_SCOPES.has(normalized) ? normalized : fallback;
+    return ALLOWED_ROLE_SCOPES.has(normalized) ? normalized : fallback;
 }
 
 async function readAllSettings(db) {
@@ -103,7 +105,11 @@ async function readAllSettings(db) {
         } else if (row.setting_key === 'suggestions_enabled') {
             settings.suggestions_enabled = parseBoolSetting(row.setting_value, true);
         } else if (row.setting_key === 'suggestions_scope') {
-            settings.suggestions_scope = parseSuggestionsScope(row.setting_value, 'USER');
+            settings.suggestions_scope = parseRoleScope(row.setting_value, 'USER');
+        } else if (row.setting_key === 'admin_portfolio_enabled') {
+            settings.admin_portfolio_enabled = parseBoolSetting(row.setting_value, true);
+        } else if (row.setting_key === 'admin_portfolio_scope') {
+            settings.admin_portfolio_scope = parseRoleScope(row.setting_value, 'USER');
         }
         meta[row.setting_key] = {
             updated_by: row.updated_by || null,
@@ -170,13 +176,34 @@ export async function onRequestPut(context) {
 
         if (body.suggestions_scope !== undefined) {
             const scopeVal = String(body.suggestions_scope || '').trim().toUpperCase();
-            if (!ALLOWED_SUGGESTIONS_SCOPES.has(scopeVal)) {
+            if (!ALLOWED_ROLE_SCOPES.has(scopeVal)) {
                 return jsonResponse({
                     success: false,
                     error: 'suggestions_scope 값은 MNG 또는 USER만 허용됩니다.'
                 }, 400);
             }
             updates.push(['suggestions_scope', scopeVal]);
+        }
+
+        if (body.admin_portfolio_enabled !== undefined) {
+            if (typeof body.admin_portfolio_enabled !== 'boolean') {
+                return jsonResponse({
+                    success: false,
+                    error: 'admin_portfolio_enabled(boolean) 값이 올바르지 않습니다.'
+                }, 400);
+            }
+            updates.push(['admin_portfolio_enabled', body.admin_portfolio_enabled ? 'true' : 'false']);
+        }
+
+        if (body.admin_portfolio_scope !== undefined) {
+            const scopeVal = String(body.admin_portfolio_scope || '').trim().toUpperCase();
+            if (!ALLOWED_ROLE_SCOPES.has(scopeVal)) {
+                return jsonResponse({
+                    success: false,
+                    error: 'admin_portfolio_scope 값은 MNG 또는 USER만 허용됩니다.'
+                }, 400);
+            }
+            updates.push(['admin_portfolio_scope', scopeVal]);
         }
 
         if (updates.length === 0) {

@@ -8,6 +8,38 @@ import {
     upsertUserTodayAllSnapshot
 } from '../_utils/valuation.js';
 
+async function checkAdminPortfolioAccess(db, actorRole) {
+    let enabled = true;
+    let scope = 'USER';
+
+    try {
+        const result = await db.prepare(
+            "SELECT setting_key, setting_value FROM site_settings WHERE setting_key IN ('admin_portfolio_enabled', 'admin_portfolio_scope')"
+        ).all();
+
+        (result.results || []).forEach(row => {
+            if (row.setting_key === 'admin_portfolio_enabled') {
+                const v = String(row.setting_value ?? '').trim().toLowerCase();
+                if (v === 'false' || v === '0' || v === 'off') enabled = false;
+            } else if (row.setting_key === 'admin_portfolio_scope') {
+                const s = String(row.setting_value ?? '').trim().toUpperCase();
+                if (s === 'MNG' || s === 'USER') scope = s;
+            }
+        });
+    } catch (_) {
+        // site_settings 테이블이 아직 없는 초기 상태는 기본값(공개) 유지
+    }
+
+    if (!enabled) {
+        return { ok: false, status: 403, error: '현재 포트폴리오 조회·내보내기 권한이 비활성화되어 있습니다.' };
+    }
+    if (scope === 'MNG' && actorRole !== 'MNG') {
+        return { ok: false, status: 403, error: '현재 포트폴리오 조회·내보내기는 매니저 이상만 이용할 수 있습니다.' };
+    }
+
+    return { ok: true };
+}
+
 export async function onRequestGet(context) {
     const { request, env } = context;
     const url = new URL(request.url);
@@ -77,12 +109,23 @@ export async function onRequestGet(context) {
                 });
             }
 
-            const isAdmin = String(actor.role || '').toUpperCase() === 'ADMIN' || actor.user_id === 'antmaster84';
+            const actorRole = String(actor.role || '').toUpperCase();
+            const isAdmin = actorRole === 'ADMIN' || actor.user_id === 'antmaster84';
             if (!isAdmin) {
-                return new Response(JSON.stringify({ success: false, error: '관리자(ADMIN) 권한이 필요합니다.' }), {
-                    status: 403,
-                    headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-                });
+                if (requestedTargetUserId !== actor.user_id) {
+                    return new Response(JSON.stringify({ success: false, error: '관리자(ADMIN) 권한이 필요합니다. 본인의 포트폴리오만 조회할 수 있습니다.' }), {
+                        status: 403,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
+
+                const access = await checkAdminPortfolioAccess(db, actorRole);
+                if (!access.ok) {
+                    return new Response(JSON.stringify({ success: false, error: access.error }), {
+                        status: access.status,
+                        headers: { 'Content-Type': 'application/json; charset=UTF-8' }
+                    });
+                }
             }
 
             const targetUser = await db.prepare(

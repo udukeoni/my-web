@@ -610,12 +610,28 @@
     const hasAdminAuth = typeof isCurrentUserAdmin !== 'undefined'
       ? Boolean(isCurrentUserAdmin)
       : Boolean(global.isCurrentUserAdmin);
-    if (!hasAdminAuth) {
-      global.alert('관리자(ADMIN) 권한이 필요합니다.');
-      return;
-    }
     const targetUserId = String(userId || '').trim();
     if (!targetUserId) return;
+
+    if (!hasAdminAuth) {
+      const canAccessPortfolio = typeof canCurrentUserAccessAdminPortfolio === 'function'
+        ? Boolean(canCurrentUserAccessAdminPortfolio())
+        : (typeof global.canCurrentUserAccessAdminPortfolio === 'function'
+          ? Boolean(global.canCurrentUserAccessAdminPortfolio())
+          : false);
+      if (!canAccessPortfolio) {
+        global.alert('포트폴리오 내보내기 권한이 없습니다.');
+        return;
+      }
+
+      const loginUserId = typeof currentLoginUserId !== 'undefined'
+        ? String(currentLoginUserId || '').trim()
+        : String(global.currentLoginUserId || '').trim();
+      if (!loginUserId || targetUserId !== loginUserId) {
+        global.alert('본인의 포트폴리오만 다운로드할 수 있습니다.');
+        return;
+      }
+    }
 
     if (downloadingUsers.has(targetUserId)) {
       return;

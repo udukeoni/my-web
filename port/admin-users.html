@@ -777,6 +777,46 @@
           </div>
         </div>
 
+        <!-- 사용자관리 포트폴리오 메뉴 노출 및 본인 조회·다운로드 범위 제어 -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs sm:text-sm font-bold text-slate-800">포트폴리오 조회 · 내보내기 범위</span>
+              <span id="permAdminPortfolioStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                일반 유저까지 본인 조회 (ADMIN 전체 / MNG·USER 본인)
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              사용자관리 좌측 <strong class="text-slate-700">포트폴리오</strong> 메뉴 노출 및 본인 포트폴리오 조회·멀티 시트(.xlsx) 다운로드를 제어합니다. <strong class="text-slate-700">관리자(ADMIN)</strong>는 설정과 무관하게 전체 계정에 접근할 수 있습니다.
+            </p>
+            <p id="permAdminPortfolioUpdatedMeta" class="text-[11px] text-slate-400 hidden"></p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="group" aria-label="포트폴리오 메뉴 활성화">
+              <button type="button" id="btnPermAdminPortfolioEnabled" onclick="setDraftAdminPortfolioEnabled(true)"
+                      class="px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer">
+                활성화
+              </button>
+              <button type="button" id="btnPermAdminPortfolioDisabled" onclick="setDraftAdminPortfolioEnabled(false)"
+                      class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+                숨김
+              </button>
+            </div>
+
+            <div id="permAdminPortfolioScopeGroup" class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="group" aria-label="포트폴리오 공개 범위">
+              <button type="button" id="btnPermAdminPortfolioScopeMng" onclick="setDraftAdminPortfolioScope('MNG')"
+                      class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+                매니저까지
+              </button>
+              <button type="button" id="btnPermAdminPortfolioScopeUser" onclick="setDraftAdminPortfolioScope('USER')"
+                      class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer">
+                일반 유저까지
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div id="permSaveMessage" class="hidden text-xs font-medium px-3 py-2 rounded-lg"></div>
       </div>
     </section>
@@ -1133,10 +1173,10 @@
           <div class="flex items-center gap-2 flex-wrap">
             <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
             <h2 class="font-bold text-slate-800 text-sm sm:text-base">포트폴리오 조회</h2>
-            <span class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">ADMIN 전용</span>
+            <span id="adminPortfolioModeBadge" class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">ADMIN 전용</span>
             <span id="adminPortfolioUserCountBadge" class="bg-slate-100 text-slate-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
           </div>
-          <div class="flex items-center gap-1.5 w-full md:w-auto flex-wrap sm:flex-nowrap">
+          <div id="adminPortfolioSearchControls" class="flex items-center gap-1.5 w-full md:w-auto flex-wrap sm:flex-nowrap">
             <select id="adminPortfolioRoleFilter" onchange="renderAdminPortfolioUserList()"
                     class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="ALL">전체 권한</option>
@@ -1733,7 +1773,7 @@
   </dialog>
 
   <script src="js/village-ants-ui.js?v=8"></script>
-  <script src="js/admin-portfolio-export.js?v=2"></script>
+  <script src="js/admin-portfolio-export.js?v=3"></script>
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -1843,10 +1883,14 @@
     let draftSignupEnabled = true;
     let draftSuggestionsEnabled = true;
     let draftSuggestionsScope = 'USER';
+    let draftAdminPortfolioEnabled = true;
+    let draftAdminPortfolioScope = 'USER';
     let sitePermissions = {
       signup_enabled: true,
       suggestions_enabled: true,
-      suggestions_scope: 'USER'
+      suggestions_scope: 'USER',
+      admin_portfolio_enabled: true,
+      admin_portfolio_scope: 'USER'
     };
 
     const ADMIN_TABS = {
@@ -1854,7 +1898,7 @@
       siteManage: { sectionId: 'sectionSiteManage', btnId: 'menuBtnSiteManage', adminOnly: true },
       users: { sectionId: 'sectionUsersList', btnId: 'menuBtnUsers', adminOnly: false },
       villageAnts: { sectionId: 'sectionVillageAnts', btnId: 'menuBtnVillageAnts', adminOnly: false },
-      adminPortfolio: { sectionId: 'sectionAdminPortfolio', btnId: 'menuBtnAdminPortfolio', adminOnly: true },
+      adminPortfolio: { sectionId: 'sectionAdminPortfolio', btnId: 'menuBtnAdminPortfolio', adminOnly: false },
       messages: { sectionId: 'sectionMyMessages', btnId: 'menuBtnMessages', adminOnly: false },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
@@ -1869,6 +1913,16 @@
       return true;
     }
 
+    function canCurrentUserAccessAdminPortfolio() {
+      if (isCurrentUserAdmin) return true;
+      if (!sitePermissions.admin_portfolio_enabled) return false;
+      if (sitePermissions.admin_portfolio_scope === 'MNG') {
+        return currentLoginUserRole === 'MNG';
+      }
+      return true;
+    }
+    window.canCurrentUserAccessAdminPortfolio = canCurrentUserAccessAdminPortfolio;
+
     function switchLoginManageSubTab(subTab) {
       activeLoginSubTab = (subTab === 'ipBlocks') ? 'ipBlocks' : 'logs';
       switchAdminSection('logs');
@@ -1881,10 +1935,12 @@
       }
 
       const canAccessSuggestions = canCurrentUserAccessSuggestions();
+      const canAccessAdminPortfolio = canCurrentUserAccessAdminPortfolio();
       const canAccessTab = Boolean(
         ADMIN_TABS[tab]
         && (isCurrentUserAdmin || !ADMIN_TABS[tab].adminOnly)
         && (tab !== 'suggestions' || canAccessSuggestions)
+        && (tab !== 'adminPortfolio' || canAccessAdminPortfolio)
       );
 
       const targetTab = canAccessTab
@@ -1899,7 +1955,9 @@
         const section = document.getElementById(cfg.sectionId);
         const btn = document.getElementById(cfg.btnId);
         const isActive = key === activeAdminTab;
-        const isHiddenForRole = (cfg.adminOnly && !isCurrentUserAdmin) || (key === 'suggestions' && !canAccessSuggestions);
+        const isHiddenForRole = (cfg.adminOnly && !isCurrentUserAdmin)
+          || (key === 'suggestions' && !canAccessSuggestions)
+          || (key === 'adminPortfolio' && !canAccessAdminPortfolio);
 
         if (section && key !== 'logs') {
           section.classList.toggle('hidden', !isActive || isHiddenForRole);
@@ -1953,7 +2011,7 @@
       if (isCurrentUserAdmin && activeAdminTab === 'siteManage') {
         loadSiteManageStats(false);
       }
-      if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+      if (activeAdminTab === 'adminPortfolio' && canAccessAdminPortfolio) {
         renderAdminPortfolioUserList();
       }
       if (window.VillageAntsUI) {
@@ -2004,6 +2062,10 @@
         if (userSearchBox) userSearchBox.classList.remove('hidden');
         if (userPaginationBar) userPaginationBar.classList.remove('hidden');
         if (thUserNoCol) thUserNoCol.classList.remove('hidden');
+        const apModeBadge = document.getElementById('adminPortfolioModeBadge');
+        const apSearchCtrl = document.getElementById('adminPortfolioSearchControls');
+        if (apModeBadge) apModeBadge.textContent = 'ADMIN 전용';
+        if (apSearchCtrl) apSearchCtrl.classList.remove('hidden');
         switchAdminSection(activeAdminTab);
       } else {
         document.title = '내 계정 정보 - sleepingant';
@@ -2015,6 +2077,10 @@
         if (userSearchBox) userSearchBox.classList.add('hidden');
         if (userPaginationBar) userPaginationBar.classList.add('hidden');
         if (thUserNoCol) thUserNoCol.classList.add('hidden');
+        const apModeBadge = document.getElementById('adminPortfolioModeBadge');
+        const apSearchCtrl = document.getElementById('adminPortfolioSearchControls');
+        if (apModeBadge) apModeBadge.textContent = '본인 전용 (SELF)';
+        if (apSearchCtrl) apSearchCtrl.classList.add('hidden');
         switchAdminSection(activeAdminTab);
       }
     }
@@ -2104,6 +2170,64 @@
       renderSuggestionsPermissionUI();
     }
 
+    function renderAdminPortfolioPermissionUI() {
+      const btnEnabled = document.getElementById('btnPermAdminPortfolioEnabled');
+      const btnDisabled = document.getElementById('btnPermAdminPortfolioDisabled');
+      const scopeGroup = document.getElementById('permAdminPortfolioScopeGroup');
+      const btnScopeMng = document.getElementById('btnPermAdminPortfolioScopeMng');
+      const btnScopeUser = document.getElementById('btnPermAdminPortfolioScopeUser');
+      const badge = document.getElementById('permAdminPortfolioStatusBadge');
+
+      if (btnEnabled && btnDisabled) {
+        if (draftAdminPortfolioEnabled) {
+          btnEnabled.className = 'px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer';
+          btnDisabled.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        } else {
+          btnEnabled.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+          btnDisabled.className = 'px-3 py-1.5 rounded-lg bg-white text-red-600 shadow-sm transition cursor-pointer';
+        }
+      }
+
+      if (btnScopeMng && btnScopeUser) {
+        if (draftAdminPortfolioScope === 'MNG') {
+          btnScopeMng.className = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer';
+          btnScopeUser.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        } else {
+          btnScopeMng.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+          btnScopeUser.className = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer';
+        }
+        btnScopeMng.disabled = !draftAdminPortfolioEnabled;
+        btnScopeUser.disabled = !draftAdminPortfolioEnabled;
+      }
+
+      if (scopeGroup) {
+        scopeGroup.classList.toggle('opacity-50', !draftAdminPortfolioEnabled);
+      }
+
+      if (badge) {
+        if (!draftAdminPortfolioEnabled) {
+          badge.textContent = '숨김 (ADMIN 전용)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200';
+        } else if (draftAdminPortfolioScope === 'MNG') {
+          badge.textContent = '매니저까지 본인 조회 (ADMIN 전체 / MNG 본인)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200';
+        } else {
+          badge.textContent = '일반 유저까지 본인 조회 (ADMIN 전체 / MNG·USER 본인)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        }
+      }
+    }
+
+    function setDraftAdminPortfolioEnabled(enabled) {
+      draftAdminPortfolioEnabled = Boolean(enabled);
+      renderAdminPortfolioPermissionUI();
+    }
+
+    function setDraftAdminPortfolioScope(scope) {
+      draftAdminPortfolioScope = String(scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
+      renderAdminPortfolioPermissionUI();
+    }
+
     function showPermissionSaveMessage(text, isSuccess) {
       const msgBox = document.getElementById('permSaveMessage');
       if (!msgBox) return;
@@ -2143,22 +2267,40 @@
           sugMetaEl.classList.add('hidden');
         }
       }
+
+      const apMetaEl = document.getElementById('permAdminPortfolioUpdatedMeta');
+      if (apMetaEl) {
+        const apMeta = (meta && (meta.admin_portfolio_scope || meta.admin_portfolio_enabled)) || null;
+        if (apMeta && apMeta.updated_at) {
+          const who = apMeta.updated_by ? `${apMeta.updated_by} · ` : '';
+          apMetaEl.textContent = `최근 변경: ${who}${apMeta.updated_at} KST`;
+          apMetaEl.classList.remove('hidden');
+        } else {
+          apMetaEl.classList.add('hidden');
+        }
+      }
     }
 
     function applySitePermissions(settings, meta) {
       const signupEnabled = settings ? settings.signup_enabled !== false : true;
       const suggestionsEnabled = settings ? settings.suggestions_enabled !== false : true;
       const suggestionsScope = settings && String(settings.suggestions_scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
+      const adminPortfolioEnabled = settings ? settings.admin_portfolio_enabled !== false : true;
+      const adminPortfolioScope = settings && String(settings.admin_portfolio_scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
 
       sitePermissions = {
         signup_enabled: signupEnabled,
         suggestions_enabled: suggestionsEnabled,
-        suggestions_scope: suggestionsScope
+        suggestions_scope: suggestionsScope,
+        admin_portfolio_enabled: adminPortfolioEnabled,
+        admin_portfolio_scope: adminPortfolioScope
       };
 
       setDraftSignupEnabled(signupEnabled);
       setDraftSuggestionsEnabled(suggestionsEnabled);
       setDraftSuggestionsScope(suggestionsScope);
+      setDraftAdminPortfolioEnabled(adminPortfolioEnabled);
+      setDraftAdminPortfolioScope(adminPortfolioScope);
       updatePermissionMeta(meta);
     }
 
@@ -2188,7 +2330,9 @@
           body: JSON.stringify({
             signup_enabled: draftSignupEnabled,
             suggestions_enabled: draftSuggestionsEnabled,
-            suggestions_scope: draftSuggestionsScope
+            suggestions_scope: draftSuggestionsScope,
+            admin_portfolio_enabled: draftAdminPortfolioEnabled,
+            admin_portfolio_scope: draftAdminPortfolioScope
           })
         });
         const data = await res.json();
@@ -2244,7 +2388,7 @@
         cachedAllLogs = data.loginLogs || [];
         
         applyUserSearch();
-        if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+        if (activeAdminTab === 'adminPortfolio' && canCurrentUserAccessAdminPortfolio()) {
           renderAdminPortfolioUserList();
         }
         if (isCurrentUserAdmin) {
@@ -5098,7 +5242,7 @@
         cachedUsersList = data.users || [];
         cachedAllLogs = data.loginLogs || [];
         applyUserSearch();
-        if (isCurrentUserAdmin && activeAdminTab === 'adminPortfolio') {
+        if (activeAdminTab === 'adminPortfolio' && canCurrentUserAccessAdminPortfolio()) {
           renderAdminPortfolioUserList();
         }
       } catch (_) {}
@@ -5840,14 +5984,22 @@
     }
 
     function renderAdminPortfolioUserList() {
-      if (!isCurrentUserAdmin) return;
+      const canAccess = canCurrentUserAccessAdminPortfolio();
+      if (!canAccess) return;
       const tbody = document.getElementById('adminPortfolioUserTableBody');
       const mobileList = document.getElementById('adminPortfolioUserMobileList');
       const badge = document.getElementById('adminPortfolioUserCountBadge');
-      const keyword = (document.getElementById('adminPortfolioUserSearch')?.value || '').trim().toLowerCase();
-      const roleFilter = (document.getElementById('adminPortfolioRoleFilter')?.value || 'ALL').toUpperCase();
+      const keyword = isCurrentUserAdmin
+        ? (document.getElementById('adminPortfolioUserSearch')?.value || '').trim().toLowerCase()
+        : '';
+      const roleFilter = isCurrentUserAdmin
+        ? (document.getElementById('adminPortfolioRoleFilter')?.value || 'ALL').toUpperCase()
+        : 'ALL';
 
       const list = (cachedUsersList || []).filter(u => {
+        if (!isCurrentUserAdmin) {
+          return String(u.user_id || '') === currentLoginUserId;
+        }
         const uRole = String(u.role || 'USER').toUpperCase();
         if (roleFilter === 'NPC' && uRole !== 'NPC') return false;
         if (roleFilter === 'HUMAN' && uRole === 'NPC') return false;
@@ -5856,6 +6008,14 @@
           || String(u.nickname || '').toLowerCase().includes(keyword)
           || String(u.email || '').toLowerCase().includes(keyword);
       });
+
+      if (!isCurrentUserAdmin && list.length === 1 && adminPortfolioSelectedUserId !== list[0].user_id) {
+        adminPortfolioSelectedUserId = list[0].user_id;
+        adminPortfolioAccountFilter = 'ALL';
+        adminPortfolioLogFilter = 'ALL';
+        updateAdminPortfolioLogFilterButtons();
+        loadAdminPortfolioData();
+      }
 
       if (badge) badge.textContent = `${list.length}명`;
 
@@ -5868,6 +6028,7 @@
       if (tbody) {
         tbody.innerHTML = list.map(u => {
           const isSelected = adminPortfolioSelectedUserId === u.user_id;
+          const canDownload = isCurrentUserAdmin || (canAccess && u.user_id === currentLoginUserId);
           const rowCls = isSelected
             ? 'bg-blue-50/80 border-b border-blue-200 cursor-pointer transition'
             : 'hover:bg-blue-50/40 border-b border-slate-100 cursor-pointer transition';
@@ -5886,7 +6047,7 @@
                 </span>
               </td>
               <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap">다운로드</button>` : '-'}
+                ${canDownload ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap">다운로드</button>` : '-'}
               </td>
             </tr>`;
         }).join('');
@@ -5895,6 +6056,7 @@
       if (mobileList) {
         mobileList.innerHTML = list.map(u => {
           const isSelected = adminPortfolioSelectedUserId === u.user_id;
+          const canDownload = isCurrentUserAdmin || (canAccess && u.user_id === currentLoginUserId);
           const cardCls = isSelected
             ? 'p-3 rounded-lg bg-blue-50/80 border border-blue-200 cursor-pointer space-y-1.5'
             : 'p-3 hover:bg-slate-50 cursor-pointer space-y-1.5';
@@ -5914,7 +6076,7 @@
                 <span class="whitespace-nowrap">계좌 ${Number(u.account_count || 0)}개</span>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap shrink-0 ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">${isSelected ? '조회중' : '보기'}</span>
-                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0">다운로드</button>` : ''}
+                  ${canDownload ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer whitespace-nowrap shrink-0">다운로드</button>` : ''}
                 </div>
               </div>
             </div>`;
@@ -5923,7 +6085,8 @@
     }
 
     async function selectAdminPortfolioUser(userId) {
-      if (!isCurrentUserAdmin || !userId) return;
+      if (!canCurrentUserAccessAdminPortfolio() || !userId) return;
+      if (!isCurrentUserAdmin && userId !== currentLoginUserId) return;
       adminPortfolioSelectedUserId = userId;
       adminPortfolioAccountFilter = 'ALL';
       adminPortfolioLogFilter = 'ALL';
@@ -5965,7 +6128,8 @@
     }
 
     async function loadAdminPortfolioData() {
-      if (!isCurrentUserAdmin || !adminPortfolioSelectedUserId) return;
+      if (!canCurrentUserAccessAdminPortfolio() || !adminPortfolioSelectedUserId) return;
+      if (!isCurrentUserAdmin && adminPortfolioSelectedUserId !== currentLoginUserId) return;
 
       const emptyBox = document.getElementById('adminPortfolioDashboardEmpty');
       const contentBox = document.getElementById('adminPortfolioDashboardContent');

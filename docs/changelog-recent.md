@@ -1,14 +1,20 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-23 (최신 커밋: `0aeec12` / `2026-12-23-004`)
+- **기준 기간**: 2026-12-06 ~ 2026-12-23 (최신 커밋: `b31e418` / `2026-12-23-010`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
 
 ---
 
-## 2026-12-23 (개미빌리지 11:00 자동 턴 고정 · 10:00 일괄 조언 · FOUC 제거 · KST 카운트다운)
+## 2026-12-23 (개미빌리지 장중 하드 잠금 · 8시트 `.xlsx` 내보내기 · 2단 권한 체계)
 
 | 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
 |---|---|---|---|---|
+| 2026-12-23 | `b31e418` (`2026-12-23-010`) | `site_settings`에 `admin_portfolio_enabled`·`admin_portfolio_scope`(`MNG`/`USER`) 2단 권한 신설, 비관리자 본인(`SELF`) 포트폴리오 조회·8시트 `.xlsx` 다운로드 허용 및 프론트/백엔드 403 타인 스코프 차단 | `functions/api/portfolio.js`, `functions/api/site-settings.js`, `port/admin-users.html`, `port/js/admin-portfolio-export.js` | `admin-portfolio-export.js?v=3` |
+| 2026-12-23 | `b720509` (`2026-12-23-009`) | 관리자 포트폴리오 조회 테이블 `조회`/`다운로드` 컬럼 분리·이메일 폭 제한·우측 메뉴 간격 조정, 멀티 시트 8종(`자산요약`·`계좌별`·`종목별`·`자산비중_섹터테마`·`거래내역` 4분할) 및 수식/서식 고도화 | `port/admin-users.html`, `port/js/admin-portfolio-export.js` | `admin-portfolio-export.js?v=2` |
+| 2026-12-23 | `efd14ac` (`2026-12-23-008`) | 사용자관리-포트폴리오 조회 전체 계좌 멀티 시트 `.xlsx` 다운로드 기능 신설(SheetJS CDN 폴백, 중복 클릭 방지, ADMIN 가드) | `port/admin-users.html`, `port/js/admin-portfolio-export.js` | `admin-portfolio-export.js?v=1` |
+| 2026-12-23 | `11dadfd` (`2026-12-23-007`) | 대가개미 조언 `GET` 조회를 `loadUserAntAdvice` 읽기 전용으로 전환해 자동 INSERT 제거, `legend_ant_advice_locks` 기반 장중 1일 1회 하드 잠금, `#btnVillageAdviceRefresh`·`refresh_advice` 수동 갱신 제거 | `functions/api/village-ants.js`, `port/admin-users.html`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=8`, `legend_ant_advice_locks` 런타임 자동 보장 |
+| 2026-12-23 | `e5798d8` (`2026-12-23-006`) | 대가개미 KRX 장외 자동 턴 하드 차단(`legend_ant_auto_locks` 원자적 멱등 락·DB 미기록), `village-ants-intraday.yml` 평일 `10:17`·`11:03`·`13:17`·`14:47` KST 4회 체크포인트 전환, NPC 타이머 0 도달 시 `auto_turn` 1회 트리거 및 `localStorage` 탭 중복 방지 가드 연동 | `.github/workflows/village-ants-intraday.yml`, `functions/api/village-ants.js`, `port/js/village-ants-ui.js` | `legend_ant_auto_locks` 런타임 자동 보장 |
+| 2026-12-23 | `51f55a6` (`2026-12-23-005`) | `[DOCS]` 지식 최신화(개미빌리지 11:00 자동 턴·10:00 일괄 조언·FOUC 제거·KST 카운트다운) 및 통합 문서 아카이브 | `docs/*`, `docs/past_knowledge/sleepingant 프로젝트 통합 지식 문서 (2026-12-23).md` | - |
 | 2026-12-23 | `0aeec12` (`2026-12-23-004`) | 개미 빌리지 요약카드 하단 KST 실시간 카운트다운 타이머(BF·CM 평일 11:00 다음 거래까지, 내 카드 평일 10:00 다음 조언까지), 0 도달 시 자동 갱신·롤오버 및 탭 비활성화 시 정리 | `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=7` |
 | 2026-12-23 | `9fe6f74` (`2026-12-23-003`) | 개미 빌리지 초기 폴백 깜빡임(FOUC) 제거, `village-bg.png`·남/여 스프라이트 `decode()` 게이트·스켈레톤 오버레이 및 `admin-users.html` preload·유휴 선로딩(`scheduleAssetPrewarm`) 적용 | `port/admin-users.html`, `port/css/village-ants.css`, `port/js/village-ants-ui.js` | `village-ants-ui.js?v=6` |
 | 2026-12-23 | `cae3be0` (`2026-12-23-002`) | 사용자 포트폴리오 대가개미 조언 평일 10:00 KST(`'0 1 * * 1-5'`) 일괄 실행 워크플로우 신설, `action=batch_advice`(50건 배치 적재) 및 당일 멱등 가드·호출자 검증 추가 | `.github/workflows/village-ants-advice.yml`, `functions/api/village-ants.js` | `CRON_SECRET` 시크릿 필요 |

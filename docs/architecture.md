@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-23 (기준 커밋: `0aeec12` / `2026-12-23-004`)
+- **최종 갱신일**: 2026-12-23 (기준 커밋: `b31e418` / `2026-12-23-010`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | **호스팅 / 런타임** | Cloudflare Pages + Cloudflare Pages Functions | 별도 빌드 단계 없이 루트(`.`) 정적 배포 + `functions/` 서버리스 라우팅 |
 | **데이터베이스** | Cloudflare D1 (`portfolio-db`, 바인딩 `env.DB`) | SQLite 기반. `scripts/sync-d1.ps1`로 원격→로컬 백업/동기화 |
-| **무인 배치** | GitHub Actions (`.github/workflows/*.yml`) | 공포탐욕지수(6시간), 주가·스냅샷·배당(1일 2회 KST), 예금·CMA 금리(매일 09:00 KST), 개미빌리지 일괄 조언(평일 10:00 KST)·장중 1턴(평일 11:00 KST) |
-| **프론트엔드** | Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard, ApexCharts, 인라인 SVG | `port/portfolio.html` 등 `<script src="...?v=...">` 쿼리 캐시 버스팅 |
+| **무인 배치** | GitHub Actions (`.github/workflows/*.yml`) | 공포탐욕지수(6시간), 주가·스냅샷·배당(1일 2회 KST), 예금·CMA 금리(매일 09:00 KST), 개미빌리지 일괄 조언(평일 10:00 KST)·장중 1턴(평일 10:17·11:03·13:17·14:47 KST 다중 체크포인트) |
+| **프론트엔드** | Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard, ApexCharts, SheetJS(CDN 폴백), 인라인 SVG | `port/portfolio.html`·`port/admin-users.html` `<script src="...?v=...">` 쿼리 캐시 버스팅 |
 | **외부 데이터 소스** | 네이버 증권(국내/해외 시세·자동완성·USD/KRW 환율·배당), Yahoo Finance(해외 배당), CNN FGI, Alternative.me(코인 FGI), 은행연합회/네이버 금리 | `functions/_utils/quotes.js`, `dividends.js` 캐시/TTL 적용 |
 
 ---
@@ -30,11 +30,11 @@ D:\my-web
 │   ├── sync-prices.yml                  # KST 06:17, 15:47 종가 동기화 → 일별 스냅샷 → 배당 동기화
 │   ├── sync-interest-rates.yml          # KST 09:00 예금·CMA 적용 금리 동기화 (/api/sync-interest-rates)
 │   ├── village-ants-advice.yml          # 평일 KST 10:00 전체 활성 사용자 BF/CM 일괄 조언 (/api/village-ants?action=batch_advice)
-│   └── village-ants-intraday.yml        # 평일 KST 11:00 대가개미 한국장(KRX) 장중 1회 자동 턴 (/api/village-ants?action=auto_turn)
+│   └── village-ants-intraday.yml        # 평일 KST 10:17·11:03·13:17·14:47 대가개미 KRX 장중 1회 자동 턴 체크포인트 (/api/village-ants?action=auto_turn)
 ├── images/village/                      # 개미빌리지 배경(village-bg.png), 남/여 5티어 스프라이트 시트, OLD/ 백업
 ├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
 │   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
-│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·#villageAdviceDialog·인라인 대시보드, 에셋 preload, 내부 키 미노출)
+│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·#villageAdviceDialog·포트폴리오 조회/다운로드 분리·권한 스코프 연동)
 │   ├── trend-history.html               # 일별 자산 변동 기록 장부 (1W/1M/3M/ALL, USD/KRW 환산)
 │   ├── policy.html                      # 이용약관·개인정보처리방침·투자 면책 고지 (비로그인 열람 허용)
 │   ├── css/
@@ -43,7 +43,8 @@ D:\my-web
 │   └── js/
 │       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
 │       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
-│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=7)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운·#villageAdviceDialog·티어/내부 키 미노출
+│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=8)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운(auto_turn 트리거)·#villageAdviceDialog·티어/내부 키 미노출
+│       ├── admin-portfolio-export.js    # 포트폴리오 조회 8시트 .xlsx 다운로드(?v=3)·SheetJS CDN 폴백·ADMIN 전체/비관리자 본인 스코프 검증
 │       └── components/
 │           ├── summaryCard.js           # 총 순자산·평가손익·자산 추이 ApexCharts, 통화/수량 포맷터
 │           ├── treemapChart.js          # 자산 비중 트리맵
@@ -101,7 +102,7 @@ D:\my-web
 | `/api/register` | `POST` | ID/PW 회원가입 (`signup_enabled` 설정 및 약관 동의 검증) |
 | `/api/email-verify` | `POST` | 5자리 이메일 인증코드 발송 및 검증 |
 | `/api/change-password` | `POST` | 본인 비밀번호 변경 (`must_change_password` 해제) |
-| `/api/portfolio` | `GET` | 사용자별 격리 계좌·보유잔고·원장·리밸런싱·스냅샷·환율 조회 (ADMIN은 NPC·대상 유저 조회 가능) |
+| `/api/portfolio` | `GET` | 사용자별 격리 계좌·보유잔고·원장·리밸런싱·스냅샷·환율 조회 (ADMIN은 NPC·전체 타 유저 조회, 비관리자는 `site_settings` 2단 권한 내 본인(`SELF`)만 허용·타인 403 차단) |
 | `/api/accounts` | `POST` | 신규 계좌 개설 (투자 계좌는 `rebalance_settings`에 `CASH` 10% 기본값 생성) |
 | `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + `accounts.cash_balance`·`holdings`(동일 종목 순차 계산으로 이중 차감 방지)·`assets` 원자적 배치 갱신 |
 | `/api/rebalance` | `PUT` | 계좌별 목표비중 및 리밸런싱 밴드 저장 |
@@ -121,9 +122,9 @@ D:\my-web
 | `/api/admin-messages` | `GET` / `POST` / `PATCH` / `PUT` | 회원/관리자 쪽지함, 답장·소프트삭제, 잠금 해제 및 임시 비밀번호 메일 발송 |
 | `/api/ip-blocks` | `GET` / `POST` / `PATCH` / `DELETE` | 차단 IP 목록 조회, 수동 차단, 12시간↔영구차단 전환, 차단 해제 |
 | `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
-| `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판 허용 등 전역 설정 조회/수정(ADMIN) |
+| `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판·포트폴리오 조회 메뉴(`admin_portfolio_enabled`, `admin_portfolio_scope`) 전역 설정 조회/수정(ADMIN) |
 | `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 |
-| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL) 상태 조회, KRX 전용 1턴 매매(`run_turn`·`auto_turn`, 장외 관망 제외 멱등), 일괄 조언(`batch_advice`, 당일 멱등)·개별 갱신(`refresh_advice`), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
+| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL)·조언(`loadUserAntAdvice` 읽기 전용) 조회, KRX 정규장 전용 1턴 매매(`run_turn`·`auto_turn`, `legend_ant_auto_locks` 원자적 락), 일괄 조언(`batch_advice`, `legend_ant_advice_locks` 장중 1일 1회 하드 잠금), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
 
 ---
 
@@ -136,7 +137,7 @@ D:\my-web
    - 파킹통장/CMA/예수금 계좌별 적용 금리(`account_interest_rates`)를 D1에 일일 동기화해 세후 예상 이자를 산출.
    - 배당금은 `trade_logs` 실제 수령 내역과 `dividend_history` 기반 예상 분배금을 결합해 월간 추이 차트를 렌더링.
 3. **권한 체계 (`ADMIN` / `MNG` / `USER` / `NPC`)**:
-   - `ADMIN`: 전체 회원/로그/IP차단/쪽지/사이트관리/개미빌리지 제어(NPC·본인 성별/프리셋 변경 포함) 및 타 계좌 인라인 대시보드 조회.
-   - `MNG`: 매니저 권한(건의 게시판 답변·진행상태 변경 등 제한적 관리).
-   - `USER`: 본인 포트폴리오·내 정보·내 로그·내 쪽지함·건의 게시판 이용, 개미빌리지 본인 아바타 성별/프리셋 변경(NPC 카드·모달 성별 토글 숨김).
+   - `ADMIN`: 전체 회원/로그/IP차단/쪽지/사이트관리/개미빌리지 제어(NPC·본인 성별/프리셋 변경 포함) 및 전체 타 계좌 인라인 대시보드 조회·8시트 `.xlsx` 다운로드.
+   - `MNG`: 매니저 권한(건의 게시판 답변·진행상태 변경 등 제한적 관리) 및 `site_settings`(`admin_portfolio_enabled`, `admin_portfolio_scope`) 허용 시 본인(`SELF`) 포트폴리오 조회·8시트 `.xlsx` 다운로드.
+   - `USER`: 본인 포트폴리오·내 정보·내 로그·내 쪽지함·건의 게시판 이용, 개미빌리지 본인 아바타 성별/프리셋 변경(NPC 카드·모달 성별 토글 숨김), `site_settings`(`admin_portfolio_enabled=true`, `admin_portfolio_scope='USER'`) 시 본인(`SELF`) 포트폴리오 조회·8시트 `.xlsx` 다운로드.
    - `NPC` (`bf_ant`, `cm_ant`): 로그인 불가 가상 투자자. KRX 6자리 종목/ETF 전용 1턴 시뮬레이션(BF 현금버퍼 20%·분할매수·저회전, CM 내재 FGI·과열>=78 필터·역검증 `BLOCKED` 관망)으로 실제 `trade_logs`/`holdings`/`accounts`를 갱신하며 4단계 타임테이블(`legend_ant_timetables`) 및 사용자 조언(`legend_ant_advice_logs`)을 기록.

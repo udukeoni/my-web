@@ -4,8 +4,8 @@
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
-- **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-23 (최신 커밋 `0aeec12` / `2026-12-23-004` 기준)
+- **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
+- **문서 기준 시점**: 2026-12-23 (최신 커밋 `b31e418` / `2026-12-23-010` 기준)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
@@ -41,11 +41,16 @@
    - **티어/아바타 텍스트 제거 및 내부 DB 키 화면 노출 차단 (`3af824a`)**: 네임택·요약카드·모달에서 티어/아바타 텍스트와 기준 안내 블록을 제거하고, 인라인 대시보드·차트·테이블·초기화 모달에서 `user_id`·`account_id`·`*_ALL` 노출을 차단(`village-ants-ui.js?v=3~5`).
    - **KRX 전용 전환 및 평일 14:07 KST 자동 턴 (`4523640`)**: `isKrxSixDigitTicker` 기반 국내 6자리 종목/ETF 전용 거래로 전환하고 환율 쇼크 로직을 제거했으며, `.github/workflows/village-ants-intraday.yml`(평일 14:07 KST → `action=auto_turn` 당일 멱등 가드)을 추가하고 타임테이블 모달 내 개별 1턴 실행 버튼을 제거.
    - **로그인 사용자 카드 한 줄 조언 & `#villageAdviceDialog` 팝업 (`f67e0db`)**: 내 포트폴리오 요약카드 하단에 BF개미·CM개미 판정 배지 및 한 줄 조언 프리뷰를 배치하고, 클릭 시 필터 탭(전체/BF개미/CM개미)·`refresh_advice` 갱신을 지원하는 `#villageAdviceDialog` 팝업과 `legend_ant_advice_logs` 테이블·인덱스를 추가.
-6. **개미빌리지 자동화 고도화 · 일괄 조언 · FOUC 제거 · KST 카운트다운 (2026-12-23)**:
+6. **개미빌리지 자동화 고도화 · 장중 하드 잠금 · FOUC 제거 · KST 카운트다운 (2026-12-23)**:
    - **대가개미 자동 턴 평일 11:00 KST 고정 및 장외 관망 멱등 제외 (`f747214`)**: `village-ants-intraday.yml` cron을 `'0 2 * * 1-5'`(평일 11:00 KST)로 고정하고, `auto_turn` 멱등 가드에서 `KRX_OFF_HOURS`·`KRX_WEEKEND_CLOSED` 턴을 제외하며 4단계 요약의 중복 `'한국장(KRX) '` 접두어를 정리.
    - **사용자 포트폴리오 일괄 조언 평일 10:00 KST 배치 신설 (`cae3be0`)**: `.github/workflows/village-ants-advice.yml` (`'0 1 * * 1-5'`, 평일 10:00 KST)을 신설하고, `POST /api/village-ants?action=batch_advice`로 활성 비-NPC 사용자 대상 BF/CM 조언을 산출해 `legend_ant_advice_logs`에 50건 배치 적재(당일 KST 멱등 가드·`CRON_SECRET`/ADMIN 검증 적용).
    - **개미빌리지 초기 폴백 깜빡임(FOUC) 제거 및 에셋 선로딩 (`9fe6f74`)**: `village-bg.png`·남/여 스프라이트 `decode()` 완료 및 초기 데이터 수신 전 스켈레톤 오버레이로 폴백 깜빡임을 차단하고, `admin-users.html` 이미지 preload·유휴 선로딩(`scheduleAssetPrewarm`) 및 `village-ants-ui.js?v=6` 적용.
    - **요약카드 하단 KST 실시간 카운트다운 타이머 (`0aeec12`)**: BF·CM 카드에 '다음 거래까지'(평일 11:00 KST), 내 카드에 '다음 조언까지'(평일 10:00 KST) 카운트다운을 추가하고 0 도달 시 자동 갱신·롤오버 및 탭 비활성화 시 타이머 정리를 적용(`village-ants-ui.js?v=7`).
+   - **KRX 장외 자동 턴 하드 차단 및 장중 다중 체크포인트·프론트 트리거 연동 (`e5798d8`)**: `action=auto_turn` 최상단 KRX 정규장 검사로 장외·주말 DB 미기록 하드 차단 및 `legend_ant_auto_locks` 원자적 멱등 락을 도입하고, `village-ants-intraday.yml`을 평일 `10:17`·`11:03`·`13:17`·`14:47` KST 4회 체크포인트로 전환했으며, NPC 카운트다운 0 도달 시 정규장 내 `auto_turn` 1회 트리거 및 `localStorage` 탭 중복 방지 가드를 연동.
+   - **대가개미 조언 GET 자동 INSERT 제거 및 장중 1일 1회 하드 잠금 (`11dadfd`)**: `GET /api/village-ants` 조회를 `loadUserAntAdvice` 읽기 전용으로 전환해 자동 INSERT 폴백을 제거하고, `legend_ant_advice_locks` 원자적 잠금·장외 차단으로 `batch_advice`를 당일 1회로 고정했으며 `#btnVillageAdviceRefresh`·`refresh_advice` 수동 갱신을 제거(`village-ants-ui.js?v=8`).
+7. **사용자관리 포트폴리오 조회 8시트 `.xlsx` 내보내기 및 2단 권한 제어 (2026-12-23)**:
+   - **전체 계좌 멀티 시트 `.xlsx` 다운로드 신설 (`efd14ac`, `b720509`)**: `port/js/admin-portfolio-export.js`(SheetJS CDN 폴백, 중복 클릭 방지)를 신설하고, `admin-users.html` 포트폴리오 조회 테이블을 `조회`/`다운로드` 컬럼으로 분리·우측 메뉴 간격을 조정했으며, 8종 시트(`자산요약`, `계좌별`, `종목별`, `자산비중_섹터테마`, `거래내역_전체`, `거래내역_매수매도`, `거래내역_분배배당금`, `거래내역_입금출금이자`) 및 수식/서식을 적용(`?v=1` → `?v=2`).
+   - **포트폴리오 메뉴 2단 권한 및 본인(`SELF`) 스코프 허용 (`b31e418`)**: `site_settings`에 `admin_portfolio_enabled`·`admin_portfolio_scope`(`MNG`/`USER`)를 신설해 비관리자 본인(`SELF`) 조회 및 8시트 `.xlsx` 다운로드를 허용하고, 프론트·백엔드(`GET /api/portfolio`)에서 타인 조회 시 `403`을 차단(`admin-portfolio-export.js?v=3`).
 
 ---
 
@@ -56,8 +61,8 @@
   - `daily_fgi.yml`: UTC `0 3,9,15,21 * * *` (KST 00:00, 06:00, 12:00, 18:00) → `POST /api/sync-fgi`
   - `sync-prices.yml`: UTC `17 21 * * *` (KST 06:17, 미장 마감 후) & `47 6 * * *` (KST 15:47, 국장 마감 후) → `POST /api/sync-prices` → `POST /api/snapshot-daily` → `POST /api/sync-dividends`
   - `sync-interest-rates.yml`: UTC `0 0 * * *` (매일 KST 09:00) → `POST /api/sync-interest-rates`
-  - `village-ants-advice.yml`: UTC `0 1 * * 1-5` (평일 KST 10:00) → `POST /api/village-ants?action=batch_advice` (당일 멱등 가드, `x-cron-secret`)
-  - `village-ants-intraday.yml`: UTC `0 2 * * 1-5` (평일 KST 11:00) → `POST /api/village-ants?action=auto_turn` (`KRX_OFF_HOURS`·`KRX_WEEKEND_CLOSED` 제외 당일 멱등 가드)
+  - `village-ants-advice.yml`: UTC `0 1 * * 1-5` (평일 KST 10:00) → `POST /api/village-ants?action=batch_advice` (`legend_ant_advice_locks` 장중 1일 1회 하드 잠금, `x-cron-secret`)
+  - `village-ants-intraday.yml`: UTC `17 1 * * 1-5`, `3 2 * * 1-5`, `17 4 * * 1-5`, `47 5 * * 1-5` (평일 KST 10:17·11:03·13:17·14:47 4회 체크포인트) → `POST /api/village-ants?action=auto_turn` (KRX 정규장 하드 차단 + `legend_ant_auto_locks` 원자적 당일 1회 멱등 락)
 - **로컬 D1 동기화 (`scripts/sync-d1.ps1`)**: 원격 D1 덤프(`backups/d1/`) → 로컬 D1 초기화·반영 → 14일 초과 백업 자동 정리 (`register-d1-sync-task.ps1`로 매일 23:30 작업 스케줄러 등록 가능).
 - **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간)를 검증하며 미인증 시 `/?login=1`로 리다이렉트(`/port/policy.html`, `/port/policy`는 공개 허용).
 
@@ -69,7 +74,7 @@
 
 - **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
 - **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
-- **개미빌리지 NPC·아바타·접속자·조언**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs` (런타임 자동 보장)
+- **개미빌리지 NPC·아바타·접속자·조언·락**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs`, `legend_ant_auto_locks`, `legend_ant_advice_locks` (런타임 자동 보장)
 
 > 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
 

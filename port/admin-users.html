@@ -13,6 +13,7 @@
   <link rel="preload" as="image" href="/images/village/ants-male-tiers.png" />
   <link rel="preload" as="image" href="/images/village/ants-female-tiers.png" />
   <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';"></script>
   <style>
     body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; }
     dialog:modal { overscroll-behavior: contain; }
@@ -1165,7 +1166,7 @@
                 <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
                 <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">계정 상태</th>
                 <th class="py-2.5 px-2.5 text-center w-24 whitespace-nowrap">개설 계좌 수</th>
-                <th class="py-2.5 px-3 text-right w-24 whitespace-nowrap">조회</th>
+                <th class="py-2.5 px-3 text-right w-36 whitespace-nowrap">조회</th>
               </tr>
             </thead>
             <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
@@ -1731,6 +1732,7 @@
   </dialog>
 
   <script src="js/village-ants-ui.js?v=8"></script>
+  <script src="js/admin-portfolio-export.js?v=1"></script>
   <script>
     const CHOSUNG = ['r','R','s','e','E','f','a','q','Q','t','T','d','w','W','c','z','x','v','g'];
     const JUNGSUNG = ['k','o','i','O','j','p','u','P','h','hk','ho','hl','y','n','nj','np','nl','b','m','ml','l'];
@@ -5878,9 +5880,12 @@
               <td class="py-2.5 px-2.5 text-center whitespace-nowrap">${getAdminPortfolioStatusBadge(u)}</td>
               <td class="py-2.5 px-2.5 text-center font-mono text-slate-600 whitespace-nowrap">${Number(u.account_count || 0)}개</td>
               <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">
-                  ${isSelected ? '조회중' : '보기'}
-                </span>
+                <div class="inline-flex items-center justify-end gap-1.5">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">
+                    ${isSelected ? '조회중' : '보기'}
+                  </span>
+                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer">다운로드</button>` : ''}
+                </div>
               </td>
             </tr>`;
         }).join('');
@@ -5906,7 +5911,10 @@
               </div>
               <div class="flex items-center justify-between text-[11px] text-slate-400">
                 <span>계좌 ${Number(u.account_count || 0)}개</span>
-                <span class="font-bold ${isSelected ? 'text-blue-600' : 'text-slate-500'}">${isSelected ? '조회중' : '클릭하여 조회'}</span>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold ${isSelected ? 'text-blue-600' : 'text-slate-500'}">${isSelected ? '조회중' : '클릭하여 조회'}</span>
+                  ${isCurrentUserAdmin ? `<button type="button" data-download-user-id="${safeId}" onclick="event.stopPropagation(); downloadAdminPortfolioXlsx('${safeId}', this)" title="전체 계좌 포트폴리오 엑셀(.xlsx) 다운로드" class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition active:scale-95 cursor-pointer">다운로드</button>` : ''}
+                </div>
               </div>
             </div>`;
         }).join('');

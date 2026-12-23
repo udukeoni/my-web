@@ -1,10 +1,14 @@
 # .github/workflows/village-ants-intraday.yml
-name: 대가개미 한국장 장중 1회 자동 실행 (평일 11:00 KST)
+name: 대가개미 한국장 장중 1회 자동 실행 (다중 체크포인트)
 
 on:
   schedule:
-    # 한국 시간(KST, UTC+9) 평일(월~금) 11:00 = UTC 02:00 (정규장 09:00~15:30 KST)
-    - cron: '0 2 * * 1-5'
+    # 한국 시간(KST, UTC+9) 평일(월~금) 정규장(09:00~15:30 KST) 다중 체크포인트
+    # 당일 멱등 가드로 1회만 실행되고 나머지 체크포인트는 ALREADY_EXECUTED_TODAY로 스킵됨
+    - cron: '17 1 * * 1-5' # 10:17 KST
+    - cron: '3 2 * * 1-5'  # 11:03 KST
+    - cron: '17 4 * * 1-5' # 13:17 KST
+    - cron: '47 5 * * 1-5' # 14:47 KST
   workflow_dispatch:
 
 jobs:

@@ -175,6 +175,13 @@ export async function ensureVillageAntTables(db) {
             )
         `),
         db.prepare(`
+            CREATE TABLE IF NOT EXISTS legend_ant_auto_locks (
+                kst_date TEXT PRIMARY KEY,
+                turn_id TEXT NOT NULL,
+                locked_at TEXT NOT NULL
+            )
+        `),
+        db.prepare(`
             CREATE TABLE IF NOT EXISTS legend_ant_presence (
                 user_id TEXT PRIMARY KEY,
                 nickname TEXT NOT NULL,
@@ -2548,6 +2555,17 @@ export async function onRequestPost(context) {
         }
 
         const isAutoTurn = action === 'auto_turn';
+        if (isAutoTurn) {
+            const krxMarketStatus = getKrxMarketStatus();
+            if (!krxMarketStatus.isOpen) {
+                return jsonResponse({
+                    ok: true,
+                    skipped: true,
+                    reason: krxMarketStatus.code
+                });
+            }
+        }
+
         let executedBy = 'github_actions_cron';
         if (!isAutoTurn) {
             const actor = await resolveAdminActor(db, request);
@@ -2573,6 +2591,10 @@ export async function onRequestPost(context) {
         await ensureVillageAntTables(db);
         const { dateStr, dateTimeStr } = getKstDateParts();
 
+        const baseTurnId = `${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
+        const turnId = isAutoTurn ? `AUTO_${baseTurnId}` : baseTurnId;
+        let acquiredAutoLock = false;
+
         if (isAutoTurn) {
             const autoTurnPrefix = `AUTO_${dateStr.replace(/-/g, '')}_%`;
             const existingAutoRes = await db.prepare(`
@@ -2595,6 +2617,7 @@ export async function onRequestPost(context) {
 
             if (existingAuto) {
                 return jsonResponse({
+                    ok: true,
                     success: true,
                     action: 'auto_turn',
                     skipped: true,
@@ -2606,141 +2629,170 @@ export async function onRequestPost(context) {
                     message: `금일(${dateStr} KST) 장중 자동 턴이 이미 실행되어 중복 실행을 건너뛰었습니다.`
                 });
             }
+
+            const lockRes = await db.prepare(`
+                INSERT OR IGNORE INTO legend_ant_auto_locks (kst_date, turn_id, locked_at)
+                VALUES (?, ?, ?)
+            `).bind(dateStr, turnId, dateTimeStr).run();
+
+            if (!lockRes?.meta?.changes) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'auto_turn',
+                    skipped: true,
+                    reason: 'ALREADY_EXECUTED_TODAY',
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    message: `금일(${dateStr} KST) 장중 자동 턴 멱등 락이 이미 잠겨 있어 중복 실행을 건너뛰었습니다.`
+                });
+            }
+            acquiredAutoLock = true;
         }
 
-        const fxInfo = await getEffectiveFxRate(db, context);
-        await ensureNpcInitialAccountsAndSnapshots(db, {
-            userIds: targetAntIds,
-            fxRate: fxInfo.rate,
-            ctx: context
-        });
-
-        const tradeLogSchema = await getTradeLogsSchema(db);
-
-        if (action === 'reset_npc') {
-            const resetResults = await resetNpcStates(db, {
-                targetAntIds,
+        try {
+            const fxInfo = await getEffectiveFxRate(db, context);
+            await ensureNpcInitialAccountsAndSnapshots(db, {
+                userIds: targetAntIds,
                 fxRate: fxInfo.rate,
-                dateStr,
-                dateTimeStr,
-                ctx: context,
-                tradeLogSchema
+                ctx: context
             });
+
+            const tradeLogSchema = await getTradeLogsSchema(db);
+
+            if (action === 'reset_npc') {
+                const resetResults = await resetNpcStates(db, {
+                    targetAntIds,
+                    fxRate: fxInfo.rate,
+                    dateStr,
+                    dateTimeStr,
+                    ctx: context,
+                    tradeLogSchema
+                });
+
+                return jsonResponse({
+                    success: true,
+                    action: 'reset_npc',
+                    executed_by: executedBy,
+                    kst_now: dateTimeStr,
+                    fx_rate: fxInfo.rate,
+                    results: resetResults
+                });
+            }
+
+            const universe = await loadMarketUniverse(db);
+
+            const results = [];
+            for (const antId of targetAntIds) {
+                const beforeState = await loadAntState(db, antId, fxInfo.rate);
+                const decision = decideAntStrategy({
+                    antState: beforeState,
+                    universe,
+                    fxInfo,
+                    enforceMarketHours: isAutoTurn
+                });
+
+                await applyTradeToLedger(db, {
+                    antId,
+                    decision,
+                    dateStr,
+                    dateTimeStr,
+                    tradeLogSchema
+                });
+
+                await refreshUserTodayAllSnapshot(db, antId, { fxRate: fxInfo.rate, ctx: context });
+                const afterState = await loadAntState(db, antId, fxInfo.rate);
+                await upsertPrimaryAccountSnapshot(db, afterState, fxInfo.rate, dateStr, dateTimeStr);
+
+                const timetableStmts = decision.steps.map(step =>
+                    db.prepare(`
+                        INSERT INTO legend_ant_timetables
+                            (turn_id, ant_id, step_order, step_key, step_title, status, summary, detail_json, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(turn_id, ant_id, step_order) DO UPDATE SET
+                            status = excluded.status,
+                            summary = excluded.summary,
+                            detail_json = excluded.detail_json,
+                            created_at = excluded.created_at
+                    `).bind(
+                        turnId,
+                        antId,
+                        step.step_order,
+                        step.step_key,
+                        step.step_title,
+                        step.status,
+                        step.summary,
+                        JSON.stringify(step.detail || {}),
+                        dateTimeStr
+                    )
+                );
+
+                const logStmt = db.prepare(`
+                    INSERT INTO legend_ant_logs
+                        (ant_id, turn_id, action_type, ticker, asset_name, quantity, unit_price, settle_amount,
+                         headline, reason, tier, net_worth, profit_rate, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `).bind(
+                    antId,
+                    turnId,
+                    decision.action_type,
+                    decision.selected ? decision.selected.ticker : null,
+                    decision.selected ? decision.selected.asset_name : null,
+                    decision.quantity,
+                    decision.unit_price,
+                    decision.settle_amount,
+                    decision.headline,
+                    decision.reason,
+                    afterState.tier,
+                    afterState.net_worth,
+                    afterState.profit_rate,
+                    dateTimeStr
+                );
+
+                await db.batch([...timetableStmts, logStmt]);
+
+                results.push({
+                    ant_id: antId,
+                    nickname: afterState.nickname,
+                    turn_id: turnId,
+                    action_type: decision.action_type,
+                    ticker: decision.selected ? decision.selected.ticker : null,
+                    asset_name: decision.selected ? decision.selected.asset_name : null,
+                    quantity: decision.quantity,
+                    unit_price: decision.unit_price,
+                    settle_amount: decision.settle_amount,
+                    headline: decision.headline,
+                    reason: decision.reason,
+                    tier: afterState.tier,
+                    net_worth: afterState.net_worth,
+                    profit_rate: afterState.profit_rate,
+                    cash_balance: afterState.cash_balance,
+                    steps: decision.steps,
+                    created_at: dateTimeStr
+                });
+            }
 
             return jsonResponse({
+                ok: true,
                 success: true,
-                action: 'reset_npc',
+                action,
+                skipped: false,
                 executed_by: executedBy,
+                turn_id: turnId,
                 kst_now: dateTimeStr,
                 fx_rate: fxInfo.rate,
-                results: resetResults
+                results
             });
+        } catch (turnErr) {
+            if (acquiredAutoLock) {
+                try {
+                    await db.prepare(`DELETE FROM legend_ant_auto_locks WHERE kst_date = ? AND turn_id = ?`)
+                        .bind(dateStr, turnId)
+                        .run();
+                } catch (_) {}
+            }
+            throw turnErr;
         }
-
-        const universe = await loadMarketUniverse(db);
-        const baseTurnId = `${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
-        const turnId = isAutoTurn ? `AUTO_${baseTurnId}` : baseTurnId;
-
-        const results = [];
-        for (const antId of targetAntIds) {
-            const beforeState = await loadAntState(db, antId, fxInfo.rate);
-            const decision = decideAntStrategy({
-                antState: beforeState,
-                universe,
-                fxInfo,
-                enforceMarketHours: isAutoTurn
-            });
-
-            await applyTradeToLedger(db, {
-                antId,
-                decision,
-                dateStr,
-                dateTimeStr,
-                tradeLogSchema
-            });
-
-            await refreshUserTodayAllSnapshot(db, antId, { fxRate: fxInfo.rate, ctx: context });
-            const afterState = await loadAntState(db, antId, fxInfo.rate);
-            await upsertPrimaryAccountSnapshot(db, afterState, fxInfo.rate, dateStr, dateTimeStr);
-
-            const timetableStmts = decision.steps.map(step =>
-                db.prepare(`
-                    INSERT INTO legend_ant_timetables
-                        (turn_id, ant_id, step_order, step_key, step_title, status, summary, detail_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(turn_id, ant_id, step_order) DO UPDATE SET
-                        status = excluded.status,
-                        summary = excluded.summary,
-                        detail_json = excluded.detail_json,
-                        created_at = excluded.created_at
-                `).bind(
-                    turnId,
-                    antId,
-                    step.step_order,
-                    step.step_key,
-                    step.step_title,
-                    step.status,
-                    step.summary,
-                    JSON.stringify(step.detail || {}),
-                    dateTimeStr
-                )
-            );
-
-            const logStmt = db.prepare(`
-                INSERT INTO legend_ant_logs
-                    (ant_id, turn_id, action_type, ticker, asset_name, quantity, unit_price, settle_amount,
-                     headline, reason, tier, net_worth, profit_rate, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `).bind(
-                antId,
-                turnId,
-                decision.action_type,
-                decision.selected ? decision.selected.ticker : null,
-                decision.selected ? decision.selected.asset_name : null,
-                decision.quantity,
-                decision.unit_price,
-                decision.settle_amount,
-                decision.headline,
-                decision.reason,
-                afterState.tier,
-                afterState.net_worth,
-                afterState.profit_rate,
-                dateTimeStr
-            );
-
-            await db.batch([...timetableStmts, logStmt]);
-
-            results.push({
-                ant_id: antId,
-                nickname: afterState.nickname,
-                turn_id: turnId,
-                action_type: decision.action_type,
-                ticker: decision.selected ? decision.selected.ticker : null,
-                asset_name: decision.selected ? decision.selected.asset_name : null,
-                quantity: decision.quantity,
-                unit_price: decision.unit_price,
-                settle_amount: decision.settle_amount,
-                headline: decision.headline,
-                reason: decision.reason,
-                tier: afterState.tier,
-                net_worth: afterState.net_worth,
-                profit_rate: afterState.profit_rate,
-                cash_balance: afterState.cash_balance,
-                steps: decision.steps,
-                created_at: dateTimeStr
-            });
-        }
-
-        return jsonResponse({
-            success: true,
-            action,
-            skipped: false,
-            executed_by: executedBy,
-            turn_id: turnId,
-            kst_now: dateTimeStr,
-            fx_rate: fxInfo.rate,
-            results
-        });
     } catch (e) {
         return jsonResponse({ success: false, error: e.message }, 500);
     }

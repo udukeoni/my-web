@@ -1588,6 +1588,77 @@
   }
 
   const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  const AUTO_TURN_TAB_GUARD_KEY = 'village_ants_auto_turn_guard_v1';
+  const AUTO_TURN_PENDING_TTL_MS = 60 * 1000;
+
+  function getKstMarketContext(nowMs = Date.now()) {
+    const kstDate = new Date(nowMs + KST_OFFSET_MS);
+    const year = kstDate.getUTCFullYear();
+    const month = String(kstDate.getUTCMonth() + 1).padStart(2, '0');
+    const date = String(kstDate.getUTCDate()).padStart(2, '0');
+    const day = kstDate.getUTCDay();
+    const hour = kstDate.getUTCHours();
+    const minute = kstDate.getUTCMinutes();
+    const minutesOfDay = hour * 60 + minute;
+    return {
+      dateStr: `${year}-${month}-${date}`,
+      isRegularOpen: day >= 1 && day <= 5 && minutesOfDay >= 9 * 60 && minutesOfDay <= 15 * 60 + 30
+    };
+  }
+
+  function readAutoTurnTabGuard() {
+    try {
+      const raw = window.localStorage.getItem(AUTO_TURN_TAB_GUARD_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeAutoTurnTabGuard(payload) {
+    try {
+      if (!payload) {
+        window.localStorage.removeItem(AUTO_TURN_TAB_GUARD_KEY);
+      } else {
+        window.localStorage.setItem(AUTO_TURN_TAB_GUARD_KEY, JSON.stringify(payload));
+      }
+    } catch (_) {}
+  }
+
+  function tryAcquireAutoTurnTabGuard(dateStr, nowMs = Date.now()) {
+    const existing = readAutoTurnTabGuard();
+    if (existing && existing.date === dateStr) {
+      if (existing.status === 'done') return false;
+      if (existing.status === 'pending' && nowMs - Number(existing.ts || 0) < AUTO_TURN_PENDING_TTL_MS) {
+        return false;
+      }
+    }
+    writeAutoTurnTabGuard({ date: dateStr, status: 'pending', ts: nowMs });
+    return true;
+  }
+
+  async function maybeTriggerNpcAutoTurn() {
+    const nowMs = Date.now();
+    const market = getKstMarketContext(nowMs);
+    if (!market.isRegularOpen) return;
+    if (!tryAcquireAutoTurnTabGuard(market.dateStr, nowMs)) return;
+
+    try {
+      const res = await fetch('/api/village-ants?action=auto_turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'auto_turn' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.ok || data.success)) {
+        writeAutoTurnTabGuard({ date: market.dateStr, status: 'done', ts: Date.now() });
+      } else {
+        writeAutoTurnTabGuard(null);
+      }
+    } catch (_) {
+      writeAutoTurnTabGuard(null);
+    }
+  }
 
   function getNextWeekdayKstTargetUtcMs(targetHour, nowMs = Date.now()) {
     const kstNowMs = nowMs + KST_OFFSET_MS;
@@ -1665,7 +1736,10 @@
     entry.isSyncing = true;
     updateCountdownNodes();
 
-    fetchVillageAnts()
+    const preFetchPromise = kind === 'npc' ? maybeTriggerNpcAutoTurn() : Promise.resolve();
+
+    preFetchPromise
+      .then(() => fetchVillageAnts())
       .then(() => {
         if (!state.isActive) return;
         renderHeaderMeta();

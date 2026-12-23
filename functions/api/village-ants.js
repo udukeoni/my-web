@@ -208,6 +208,13 @@ export async function ensureVillageAntTables(db) {
         db.prepare(`
             CREATE INDEX IF NOT EXISTS idx_legend_ant_advice_logs_user_ant_created
             ON legend_ant_advice_logs (user_id, ant_id, created_at DESC, advice_id DESC)
+        `),
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS legend_ant_advice_locks (
+                kst_date TEXT PRIMARY KEY,
+                batch_id TEXT NOT NULL,
+                locked_at TEXT NOT NULL
+            )
         `)
     ]);
 
@@ -1911,42 +1918,7 @@ function prepareAdviceLogInsert(db, { userId, adv, fingerprint, dateTimeStr }) {
     );
 }
 
-async function getOrRecordUserAntAdvice(db, { userId, fxInfo, market, dateStr, dateTimeStr, forceRecord = false }) {
-    const portfolio = await loadUserPortfolioForAdvice(db, userId, fxInfo.rate);
-    const candidates = [
-        buildBfUserAdvice({ portfolio, fxInfo, market }),
-        buildCmUserAdvice({ portfolio, fxInfo, market })
-    ];
-
-    const currentHourPrefix = String(dateTimeStr || '').slice(0, 13);
-    const insertStmts = [];
-
-    for (const adv of candidates) {
-        const fingerprint = buildAdviceFingerprint({ dateStr, adv, market });
-
-        const latestExisting = await db.prepare(`
-            SELECT advice_id, verdict, target_ticker, headline, portfolio_fingerprint, created_at
-            FROM legend_ant_advice_logs
-            WHERE user_id = ? AND ant_id = ?
-            ORDER BY created_at DESC, advice_id DESC
-            LIMIT 1
-        `).bind(userId, adv.ant_id).first();
-
-        const isSameHour = latestExisting && String(latestExisting.created_at || '').slice(0, 13) === currentHourPrefix;
-        const isSameContent = latestExisting &&
-            latestExisting.verdict === adv.verdict &&
-            (latestExisting.target_ticker || null) === (adv.target_ticker || null) &&
-            latestExisting.portfolio_fingerprint === fingerprint;
-
-        if (forceRecord || !latestExisting || (!isSameContent && !isSameHour) || (latestExisting.verdict !== adv.verdict)) {
-            insertStmts.push(prepareAdviceLogInsert(db, { userId, adv, fingerprint, dateTimeStr }));
-        }
-    }
-
-    if (insertStmts.length > 0) {
-        await db.batch(insertStmts);
-    }
-
+async function loadUserAntAdvice(db, { userId }) {
     const historyRes = await db.prepare(`
         SELECT advice_id, ant_id, verdict, target_ticker, target_asset_name, headline, summary, rationale,
                check_points_json, metrics_json, created_at
@@ -1958,8 +1930,8 @@ async function getOrRecordUserAntAdvice(db, { userId, fxInfo, market, dateStr, d
 
     const history = (historyRes.results || []).map(formatAdviceLogRow).filter(Boolean);
     const latestByAnt = {
-        bf_ant: history.find(h => h.ant_id === 'bf_ant') || { ...candidates[0], created_at: dateTimeStr },
-        cm_ant: history.find(h => h.ant_id === 'cm_ant') || { ...candidates[1], created_at: dateTimeStr }
+        bf_ant: history.find(h => h.ant_id === 'bf_ant') || null,
+        cm_ant: history.find(h => h.ant_id === 'cm_ant') || null
     };
 
     return {
@@ -2163,13 +2135,8 @@ export async function onRequestGet(context) {
                 sessionUserRow.status !== 'BLOCKED' &&
                 String(sessionUserRow.role || '').toUpperCase() !== 'NPC'
             ) {
-                myAdvice = await getOrRecordUserAntAdvice(db, {
-                    userId: sessionUserId,
-                    fxInfo,
-                    market,
-                    dateStr,
-                    dateTimeStr,
-                    forceRecord: false
+                myAdvice = await loadUserAntAdvice(db, {
+                    userId: sessionUserId
                 });
             }
         }
@@ -2279,42 +2246,6 @@ export async function onRequestPost(context) {
         const url = new URL(request.url);
         const action = String(body.action || url.searchParams.get('action') || 'run_turn').trim();
 
-        if (action === 'refresh_advice') {
-            const actor = await resolveSessionActor(db, request);
-            if (!actor.ok) {
-                return jsonResponse({ success: false, error: actor.error }, actor.status);
-            }
-
-            await ensureVillageAntTables(db);
-            const { dateStr, dateTimeStr } = getKstDateParts();
-            const fxInfo = await getEffectiveFxRate(db, context);
-            const universe = await loadMarketUniverse(db);
-            const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
-
-            const myAdvice = await getOrRecordUserAntAdvice(db, {
-                userId: actor.user.user_id,
-                fxInfo,
-                market,
-                dateStr,
-                dateTimeStr,
-                forceRecord: true
-            });
-
-            return jsonResponse({
-                success: true,
-                action: 'refresh_advice',
-                kst_now: dateTimeStr,
-                fx_rate: fxInfo.rate,
-                market_sentiment: {
-                    fgi_score: market.fgiScore,
-                    fgi_regime: market.fgiRegime,
-                    fx_regime: market.fxRegime,
-                    overheat_filtered: market.overheatFiltered
-                },
-                my_advice: myAdvice
-            });
-        }
-
         if (action === 'batch_advice') {
             const configuredCronSecret = String(env.CRON_SECRET || '').trim();
             const headerCronSecret = String(
@@ -2344,95 +2275,163 @@ export async function onRequestPost(context) {
 
             await ensureVillageAntTables(db);
             const { dateStr, dateTimeStr } = getKstDateParts();
-            const fxInfo = await getEffectiveFxRate(db, context);
-            const universe = await loadMarketUniverse(db);
-            const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
 
-            const activeUsersRes = await db.prepare(`
-                SELECT user_id, nickname, role, status
-                FROM users
-                WHERE COALESCE(status, 'ACTIVE') != 'BLOCKED'
-                  AND UPPER(COALESCE(role, 'USER')) != 'NPC'
-                ORDER BY user_id ASC
-            `).all();
-            const activeUsers = activeUsersRes.results || [];
-
-            const existingTodayRes = await db.prepare(`
-                SELECT user_id, ant_id
-                FROM legend_ant_advice_logs
-                WHERE created_at LIKE ?
-            `).bind(`${dateStr}%`).all();
-
-            const existingTodayByUser = new Map();
-            for (const row of (existingTodayRes.results || [])) {
-                if (!existingTodayByUser.has(row.user_id)) {
-                    existingTodayByUser.set(row.user_id, new Set());
-                }
-                existingTodayByUser.get(row.user_id).add(row.ant_id);
+            const krxMarketStatus = getKrxMarketStatus();
+            if (!krxMarketStatus.isOpen) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'batch_advice',
+                    skipped: true,
+                    reason: krxMarketStatus.code,
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    message: `조언 적재는 KST 평일 09:00~15:30 정규장 시간 내에만 허용됩니다. (${krxMarketStatus.label})`
+                });
             }
 
-            const insertStmts = [];
-            let processedUsers = 0;
-            let skippedUsers = 0;
+            const existingLock = await db.prepare(`
+                SELECT kst_date, batch_id, locked_at
+                FROM legend_ant_advice_locks
+                WHERE kst_date = ?
+                LIMIT 1
+            `).bind(dateStr).first();
 
-            for (const user of activeUsers) {
-                const existingAnts = existingTodayByUser.get(user.user_id) || new Set();
-                if (existingAnts.has('bf_ant') && existingAnts.has('cm_ant')) {
-                    skippedUsers += 1;
-                    continue;
-                }
-
-                const portfolio = await loadUserPortfolioForAdvice(db, user.user_id, fxInfo.rate);
-                const candidates = [
-                    buildBfUserAdvice({ portfolio, fxInfo, market }),
-                    buildCmUserAdvice({ portfolio, fxInfo, market })
-                ];
-
-                let insertedForUser = 0;
-                for (const adv of candidates) {
-                    if (existingAnts.has(adv.ant_id)) continue;
-                    const fingerprint = buildAdviceFingerprint({ dateStr, adv, market });
-                    insertStmts.push(
-                        prepareAdviceLogInsert(db, {
-                            userId: user.user_id,
-                            adv,
-                            fingerprint,
-                            dateTimeStr
-                        })
-                    );
-                    insertedForUser += 1;
-                }
-
-                if (insertedForUser > 0) {
-                    processedUsers += 1;
-                } else {
-                    skippedUsers += 1;
-                }
+            if (existingLock) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'batch_advice',
+                    skipped: true,
+                    reason: 'ALREADY_EXECUTED_TODAY',
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    existing_batch_id: existingLock.batch_id,
+                    existing_locked_at: existingLock.locked_at,
+                    message: `금일(${dateStr} KST) 일괄 조언 배치가 이미 완료되어 중복 실행을 건너뛰었습니다.`
+                });
             }
 
-            const BATCH_CHUNK_SIZE = 50;
-            for (let i = 0; i < insertStmts.length; i += BATCH_CHUNK_SIZE) {
-                await db.batch(insertStmts.slice(i, i + BATCH_CHUNK_SIZE));
+            const batchId = `ADVICE_${dateTimeStr.replace(/[: ]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
+            const lockRes = await db.prepare(`
+                INSERT OR IGNORE INTO legend_ant_advice_locks (kst_date, batch_id, locked_at)
+                VALUES (?, ?, ?)
+            `).bind(dateStr, batchId, dateTimeStr).run();
+
+            if (!lockRes?.meta?.changes) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'batch_advice',
+                    skipped: true,
+                    reason: 'ALREADY_EXECUTED_TODAY',
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    message: `금일(${dateStr} KST) 일괄 조언 멱등 락이 이미 잠겨 있어 중복 실행을 건너뛰었습니다.`
+                });
             }
 
-            return jsonResponse({
-                success: true,
-                action: 'batch_advice',
-                executed_by: executedBy,
-                kst_date: dateStr,
-                kst_now: dateTimeStr,
-                fx_rate: fxInfo.rate,
-                market_sentiment: {
-                    fgi_score: market.fgiScore,
-                    fgi_regime: market.fgiRegime,
-                    fx_regime: market.fxRegime,
-                    overheat_filtered: market.overheatFiltered
-                },
-                total_active_users: activeUsers.length,
-                processed_users: processedUsers,
-                skipped_users: skippedUsers,
-                inserted_logs: insertStmts.length
-            });
+            try {
+                const fxInfo = await getEffectiveFxRate(db, context);
+                const universe = await loadMarketUniverse(db);
+                const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
+
+                const activeUsersRes = await db.prepare(`
+                    SELECT user_id, nickname, role, status
+                    FROM users
+                    WHERE COALESCE(status, 'ACTIVE') != 'BLOCKED'
+                      AND UPPER(COALESCE(role, 'USER')) != 'NPC'
+                    ORDER BY user_id ASC
+                `).all();
+                const activeUsers = activeUsersRes.results || [];
+
+                const existingTodayRes = await db.prepare(`
+                    SELECT user_id, ant_id
+                    FROM legend_ant_advice_logs
+                    WHERE created_at LIKE ?
+                `).bind(`${dateStr}%`).all();
+
+                const existingTodayByUser = new Map();
+                for (const row of (existingTodayRes.results || [])) {
+                    if (!existingTodayByUser.has(row.user_id)) {
+                        existingTodayByUser.set(row.user_id, new Set());
+                    }
+                    existingTodayByUser.get(row.user_id).add(row.ant_id);
+                }
+
+                const insertStmts = [];
+                let processedUsers = 0;
+                let skippedUsers = 0;
+
+                for (const user of activeUsers) {
+                    const existingAnts = existingTodayByUser.get(user.user_id) || new Set();
+                    if (existingAnts.has('bf_ant') && existingAnts.has('cm_ant')) {
+                        skippedUsers += 1;
+                        continue;
+                    }
+
+                    const portfolio = await loadUserPortfolioForAdvice(db, user.user_id, fxInfo.rate);
+                    const candidates = [
+                        buildBfUserAdvice({ portfolio, fxInfo, market }),
+                        buildCmUserAdvice({ portfolio, fxInfo, market })
+                    ];
+
+                    let insertedForUser = 0;
+                    for (const adv of candidates) {
+                        if (existingAnts.has(adv.ant_id)) continue;
+                        const fingerprint = buildAdviceFingerprint({ dateStr, adv, market });
+                        insertStmts.push(
+                            prepareAdviceLogInsert(db, {
+                                userId: user.user_id,
+                                adv,
+                                fingerprint,
+                                dateTimeStr
+                            })
+                        );
+                        insertedForUser += 1;
+                    }
+
+                    if (insertedForUser > 0) {
+                        processedUsers += 1;
+                    } else {
+                        skippedUsers += 1;
+                    }
+                }
+
+                const BATCH_CHUNK_SIZE = 50;
+                for (let i = 0; i < insertStmts.length; i += BATCH_CHUNK_SIZE) {
+                    await db.batch(insertStmts.slice(i, i + BATCH_CHUNK_SIZE));
+                }
+
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'batch_advice',
+                    skipped: false,
+                    executed_by: executedBy,
+                    batch_id: batchId,
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    fx_rate: fxInfo.rate,
+                    market_sentiment: {
+                        fgi_score: market.fgiScore,
+                        fgi_regime: market.fgiRegime,
+                        fx_regime: market.fxRegime,
+                        overheat_filtered: market.overheatFiltered
+                    },
+                    total_active_users: activeUsers.length,
+                    processed_users: processedUsers,
+                    skipped_users: skippedUsers,
+                    inserted_logs: insertStmts.length
+                });
+            } catch (batchErr) {
+                try {
+                    await db.prepare('DELETE FROM legend_ant_advice_locks WHERE kst_date = ? AND batch_id = ?')
+                        .bind(dateStr, batchId)
+                        .run();
+                } catch (_) {}
+                throw batchErr;
+            }
         }
 
         if (action === 'leave_presence') {

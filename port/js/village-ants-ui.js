@@ -85,7 +85,6 @@
     adviceFilter: 'all',
     myAdvice: null,
     marketSentiment: null,
-    isRefreshingAdvice: false,
     resetTargetAntId: '',
     isRunningTurn: false,
     rafId: null,
@@ -2741,7 +2740,7 @@
     const itemsHtml = rows.map(item => {
       const adv = latest[item.antId];
       const verdictMeta = getAdviceVerdictMeta(adv?.verdict);
-      const headline = adv?.headline || '보유 종목 기준 조언을 산출하는 중입니다.';
+      const headline = adv?.headline || '평일 10:00 KST 일괄 배치 조언을 기다리고 있어요.';
       return `
         <button type="button"
                 class="village-advice-preview-btn"
@@ -2770,12 +2769,6 @@
   function renderAdviceModalContent() {
     const headerEl = document.getElementById('villageAdviceHeader');
     const bodyEl = document.getElementById('villageAdviceBody');
-    const refreshBtn = document.getElementById('btnVillageAdviceRefresh');
-
-    if (refreshBtn) {
-      refreshBtn.disabled = state.isRefreshingAdvice;
-      refreshBtn.textContent = state.isRefreshingAdvice ? '갱신 중...' : '조언 갱신';
-    }
 
     updateAdviceFilterTabs();
 
@@ -2809,7 +2802,7 @@
       bodyEl.innerHTML = `
         <div class="py-10 text-center text-xs text-slate-500 leading-relaxed">
           아직 기록된 대가개미 조언 이력이 없습니다.<br>
-          우측 상단 <strong>조언 갱신</strong> 버튼을 눌러 현재 포트폴리오 기준 조언을 기록해 보세요.
+          조언은 평일 장중(10:00 KST 일괄 배치)에 1일 1회 자동 기록됩니다.
         </div>
       `;
       return;
@@ -2878,35 +2871,6 @@
   function setAdviceFilter(filter) {
     state.adviceFilter = (filter === 'bf_ant' || filter === 'cm_ant') ? filter : 'all';
     renderAdviceModalContent();
-  }
-
-  async function refreshMyAdvice() {
-    if (state.isRefreshingAdvice) return;
-    state.isRefreshingAdvice = true;
-    renderAdviceModalContent();
-
-    try {
-      const res = await fetch('/api/village-ants', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'refresh_advice' })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || '조언 갱신에 실패했습니다.');
-      }
-      state.myAdvice = data.my_advice || state.myAdvice;
-      state.marketSentiment = data.market_sentiment || state.marketSentiment;
-      state.kstNow = data.kst_now || state.kstNow;
-      state.fxRate = Number(data.fx_rate || state.fxRate || 0);
-      renderParticipantCards();
-      renderAdviceModalContent();
-    } catch (err) {
-      setVillageStatusMessage(err.message || '조언 갱신 오류', 'error');
-    } finally {
-      state.isRefreshingAdvice = false;
-      renderAdviceModalContent();
-    }
   }
 
   function extractHoldingEvalKrw(h) {
@@ -3392,7 +3356,6 @@
     openAdviceModal,
     closeAdviceModal,
     setAdviceFilter,
-    refreshMyAdvice,
     openMyPortfolioModal,
     closeMyPortfolioModal,
     openResetNpcModal,

@@ -6101,9 +6101,9 @@
       const curDailyFnReqs = (useRef && cfRef.daily_fn_reqs !== null)
         ? cfRef.daily_fn_reqs
         : Number(quota.estimated_daily_functions_requests || 0);
-      const curMonthlyBuilds = (cfRef && cfRef.monthly_builds !== null)
-        ? cfRef.monthly_builds
-        : 0;
+      const cfBuildsStatus = quota.cf_builds_status || 'UNCONFIGURED';
+      const cfBuildsOk = cfBuildsStatus === 'OK' && quota.cf_monthly_builds !== null && quota.cf_monthly_builds !== undefined;
+      const curMonthlyBuilds = cfBuildsOk ? Number(quota.cf_monthly_builds) : null;
 
       const freeStorageLimit = Number(d1Free.storage_bytes || (5 * 1024 * 1024 * 1024));
       const freeReadLimit = Number(d1Free.daily_reads || 5_000_000);
@@ -6116,7 +6116,7 @@
       const simDailyReads = curDailyReads * mult;
       const simDailyWrites = curDailyWrites * mult;
       const simDailyFnReqs = curDailyFnReqs * mult;
-      const simMonthlyBuilds = curMonthlyBuilds * mult;
+      const simMonthlyBuilds = cfBuildsOk ? (curMonthlyBuilds * mult) : null;
       const simMonthlyReads = simDailyReads * 30;
       const simMonthlyWrites = simDailyWrites * 30;
       const simMonthlyFnReqs = simDailyFnReqs * 30;
@@ -6125,7 +6125,7 @@
       const rawReadPct = (simDailyReads / (freeReadLimit || 1)) * 100;
       const rawWritePct = (simDailyWrites / (freeWriteLimit || 1)) * 100;
       const rawFnReqPct = (simDailyFnReqs / (freeFnReqLimit || 1)) * 100;
-      const rawPagesBuildPct = (simMonthlyBuilds / (freePagesBuildLimit || 1)) * 100;
+      const rawPagesBuildPct = cfBuildsOk ? ((simMonthlyBuilds / (freePagesBuildLimit || 1)) * 100) : null;
 
       const setBar = (pctId, barId, descId, rawPct, descText, baseColor) => {
         const clampedPct = Math.min(100, rawPct);
@@ -6150,16 +6150,48 @@
       setBar('smQuotaReadPct', 'smQuotaReadBar', 'smQuotaReadDesc', rawReadPct, `일 ${formatCompactCount(simDailyReads)} (월 ${formatCompactCount(simMonthlyReads)}) / 무료 일 5M`, 'bg-indigo-500');
       setBar('smQuotaWritePct', 'smQuotaWriteBar', 'smQuotaWriteDesc', rawWritePct, `일 ${formatCompactCount(simDailyWrites)} (월 ${formatCompactCount(simMonthlyWrites)}) / 무료 일 100K`, 'bg-amber-500');
       setBar('smQuotaFnReqPct', 'smQuotaFnReqBar', 'smQuotaFnReqDesc', rawFnReqPct, `일 ${formatCompactCount(simDailyFnReqs)} (월 ${formatCompactCount(simMonthlyFnReqs)}) / 무료 일 100K`, 'bg-emerald-500');
-      setBar('smQuotaPagesBuildPct', 'smQuotaPagesBuildBar', 'smQuotaPagesBuildDesc', rawPagesBuildPct, `월 ${Math.round(simMonthlyBuilds).toLocaleString('ko-KR')}회 / 무료 월 500회`, 'bg-violet-500');
+      if (cfBuildsOk) {
+        const monthTag = quota.cf_builds_month_kst ? `${quota.cf_builds_month_kst} · ` : '';
+        setBar('smQuotaPagesBuildPct', 'smQuotaPagesBuildBar', 'smQuotaPagesBuildDesc', rawPagesBuildPct, `${monthTag}월 ${Math.round(simMonthlyBuilds).toLocaleString('ko-KR')}회 / 무료 월 500회`, 'bg-violet-500');
+      } else {
+        const pctEl = document.getElementById('smQuotaPagesBuildPct');
+        const barEl = document.getElementById('smQuotaPagesBuildBar');
+        const descEl = document.getElementById('smQuotaPagesBuildDesc');
+        if (pctEl) {
+          if (cfBuildsStatus === 'UNAUTHORIZED') {
+            pctEl.textContent = '권한 확인 필요';
+            pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700';
+          } else if (cfBuildsStatus === 'ERROR') {
+            pctEl.textContent = '권한 확인 필요';
+            pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700';
+          } else {
+            pctEl.textContent = '미연동';
+            pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600';
+          }
+        }
+        if (barEl) {
+          barEl.style.width = '0%';
+          barEl.className = 'h-full bg-violet-500 rounded-full transition-all duration-300';
+        }
+        if (descEl) {
+          descEl.textContent = cfBuildsStatus === 'UNAUTHORIZED'
+            ? 'CF_API_TOKEN 권한(Pages Read) 또는 Account ID 확인 필요'
+            : (cfBuildsStatus === 'ERROR'
+              ? 'Cloudflare Pages API 조회 오류 — 잠시 후 다시 확인하세요'
+              : 'CF_API_TOKEN · CF_ACCOUNT_ID 환경변수 미설정');
+        }
+      }
 
       // 임계치 경고 배너 (70% 주의, 85% 이상 유료 전환 추천)
       const metrics = [
         { label: 'D1 저장공간', pct: rawStoragePct },
         { label: '일일 Row Read', pct: rawReadPct },
         { label: '일일 Row Write', pct: rawWritePct },
-        { label: '일일 Functions 요청', pct: rawFnReqPct },
-        { label: 'Pages 월간 빌드', pct: rawPagesBuildPct }
+        { label: '일일 Functions 요청', pct: rawFnReqPct }
       ];
+      if (cfBuildsOk) {
+        metrics.push({ label: 'Pages 월간 빌드', pct: rawPagesBuildPct });
+      }
       const maxPct = Math.max(...metrics.map(m => m.pct));
       const warnItems = metrics.filter(m => m.pct >= 70 && m.pct < 85);
       const critItems = metrics.filter(m => m.pct >= 85);
@@ -6202,7 +6234,7 @@
       if (simDailyReads > freeReadLimit) exceededItems.push(`일 Row Read (${formatCompactCount(simDailyReads)} / 5M)`);
       if (simDailyWrites > freeWriteLimit) exceededItems.push(`일 Row Write (${formatCompactCount(simDailyWrites)} / 100K)`);
       if (simDailyFnReqs > freeFnReqLimit) exceededItems.push(`일 Functions 요청 (${formatCompactCount(simDailyFnReqs)} / 100K)`);
-      if (simMonthlyBuilds > freePagesBuildLimit) exceededItems.push(`Pages 월 빌드 (${Math.round(simMonthlyBuilds)} / 500회)`);
+      if (cfBuildsOk && simMonthlyBuilds > freePagesBuildLimit) exceededItems.push(`Pages 월 빌드 (${Math.round(simMonthlyBuilds)} / 500회)`);
       const exceedsFree = exceededItems.length > 0;
 
       let monthlyCost = 0;

@@ -238,6 +238,105 @@ function buildLast7DaysList(todayKst) {
     return days;
 }
 
+function toKstYearMonth(isoString) {
+    if (!isoString) return null;
+    const ms = Date.parse(isoString);
+    if (!Number.isFinite(ms)) return null;
+    const kstDate = new Date(ms + 9 * 3600 * 1000);
+    const y = kstDate.getUTCFullYear();
+    const m = String(kstDate.getUTCMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+}
+
+async function fetchCloudflareMonthlyPagesBuilds(env, targetYearMonth) {
+    const apiToken = typeof env?.CF_API_TOKEN === 'string' ? env.CF_API_TOKEN.trim() : '';
+    const accountId = typeof env?.CF_ACCOUNT_ID === 'string' ? env.CF_ACCOUNT_ID.trim() : '';
+
+    if (!apiToken || !accountId) {
+        return {
+            status: 'UNCONFIGURED',
+            monthly_builds: null,
+            year_month_kst: targetYearMonth
+        };
+    }
+
+    const projectName = 'sleepingant';
+    const perPage = 25;
+    const maxPages = 25;
+    let monthlyBuilds = 0;
+
+    try {
+        for (let page = 1; page <= maxPages; page++) {
+            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/pages/projects/${encodeURIComponent(projectName)}/deployments?per_page=${perPage}&page=${page}`;
+            const res = await fetch(url, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${apiToken}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (res.status === 401 || res.status === 403) {
+                return {
+                    status: 'UNAUTHORIZED',
+                    monthly_builds: null,
+                    year_month_kst: targetYearMonth
+                };
+            }
+
+            if (!res.ok) {
+                return {
+                    status: 'ERROR',
+                    monthly_builds: null,
+                    year_month_kst: targetYearMonth
+                };
+            }
+
+            const payload = await res.json();
+            if (!payload || payload.success !== true || !Array.isArray(payload.result)) {
+                return {
+                    status: 'ERROR',
+                    monthly_builds: null,
+                    year_month_kst: targetYearMonth
+                };
+            }
+
+            const deployments = payload.result;
+            if (deployments.length === 0) break;
+
+            let reachedOlderMonth = false;
+            for (const dep of deployments) {
+                const depYm = toKstYearMonth(dep?.created_on);
+                if (!depYm) continue;
+                if (depYm === targetYearMonth) {
+                    monthlyBuilds += 1;
+                } else if (depYm < targetYearMonth) {
+                    reachedOlderMonth = true;
+                    break;
+                }
+            }
+
+            if (reachedOlderMonth) break;
+
+            const totalPages = Number(payload?.result_info?.total_pages || 0);
+            if (totalPages > 0 && page >= totalPages) break;
+            if (deployments.length < perPage) break;
+        }
+
+        return {
+            status: 'OK',
+            monthly_builds: monthlyBuilds,
+            year_month_kst: targetYearMonth
+        };
+    } catch (_) {
+        return {
+            status: 'ERROR',
+            monthly_builds: null,
+            year_month_kst: targetYearMonth
+        };
+    }
+}
+
 export async function onRequestGet(context) {
     const { request, env } = context;
     const auth = verifySession(request);
@@ -254,6 +353,8 @@ export async function onRequestGet(context) {
 
         const nowKst = getKstDateTimeString();
         const todayKst = nowKst.slice(0, 10);
+        const currentMonthKst = nowKst.slice(0, 7);
+        const cfBuildsPromise = fetchCloudflareMonthlyPagesBuilds(env, currentMonthKst);
         const last7Days = buildLast7DaysList(todayKst);
         const sevenDaysStartDate = last7Days[0];
         const sevenDaysStartDt = `${sevenDaysStartDate} 00:00:00`;
@@ -564,6 +665,7 @@ export async function onRequestGet(context) {
         });
         const totalSourceFiles = sourceCategories.reduce((sum, c) => sum + c.file_count, 0);
         const totalSourceBytes = sourceCategories.reduce((sum, c) => sum + c.total_bytes, 0);
+        const cfBuilds = await cfBuildsPromise;
 
         return jsonResponse({
             success: true,
@@ -595,7 +697,10 @@ export async function onRequestGet(context) {
                 d1_paid: d1PaidPlan,
                 functions_free: functionsFreeLimits,
                 functions_paid: functionsPaidPlan,
-                pages_free: pagesFreeLimits
+                pages_free: pagesFreeLimits,
+                cf_builds_status: cfBuilds.status,
+                cf_monthly_builds: cfBuilds.monthly_builds,
+                cf_builds_month_kst: cfBuilds.year_month_kst
             },
             structure: {
                 html_page_count: sourceCategories.find(c => c.id === 'pages')?.file_count || 0,

@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-23 (기준 커밋: `b31e418` / `2026-12-23-010`)
+- **최종 갱신일**: 2026-12-24 (기준 커밋: `52c102d` / `2026-12-24-008`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -34,7 +34,7 @@ D:\my-web
 ├── images/village/                      # 개미빌리지 배경(village-bg.png), 남/여 5티어 스프라이트 시트, OLD/ 백업
 ├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
 │   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
-│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리·개미빌리지·#villageAdviceDialog·포트폴리오 조회/다운로드 분리·권한 스코프 연동)
+│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리 4서브탭/무료·유료 플랜 비교/70%·85% 경고 배너/CF Pages 빌드 연동·개미빌리지·#villageAdviceDialog·포폴관리 10줄 페이지네이션/목록 하단 인라인 상세보기/8시트 다운로드)
 │   ├── trend-history.html               # 일별 자산 변동 기록 장부 (1W/1M/3M/ALL, USD/KRW 환산)
 │   ├── policy.html                      # 이용약관·개인정보처리방침·투자 면책 고지 (비로그인 열람 허용)
 │   ├── css/
@@ -123,8 +123,8 @@ D:\my-web
 | `/api/ip-blocks` | `GET` / `POST` / `PATCH` / `DELETE` | 차단 IP 목록 조회, 수동 차단, 12시간↔영구차단 전환, 차단 해제 |
 | `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
 | `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판·포트폴리오 조회 메뉴(`admin_portfolio_enabled`, `admin_portfolio_scope`) 전역 설정 조회/수정(ADMIN) |
-| `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 |
-| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL)·조언(`loadUserAntAdvice` 읽기 전용) 조회, KRX 정규장 전용 1턴 매매(`run_turn`·`auto_turn`, `legend_ant_auto_locks` 원자적 락), 일괄 조언(`batch_advice`, `legend_ant_advice_locks` 장중 1일 1회 하드 잠금), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
+| `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 및 Cloudflare Pages 월간 빌드 수(`cf_builds_diag` 진단정보 포함) |
+| `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL)·조언(`loadUserAntAdvice` 읽기 전용) 조회, KRX 정규장 전용 1턴 매매(`run_turn`·`auto_turn`, `legend_ant_auto_locks` 원자적 락), 일괄 조언(`batch_advice`·`ensure_my_advice`, `legend_ant_advice_locks` 장중 1일 1회 하드 잠금), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
 
 ---
 

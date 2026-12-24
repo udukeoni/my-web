@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-23 (최신 커밋 `b31e418` / `2026-12-23-010` 기준)
+- **문서 기준 시점**: 2026-12-24 (최신 커밋 `52c102d` / `2026-12-24-008` 기준)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
@@ -13,7 +13,7 @@
 
 ---
 
-## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-23)
+## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-24)
 
 1. **인증 및 보안 체계 전환 (ID/PW + 이메일 인증 + IP 자동 차단)**:
    - 2026-12-05 Google OAuth 단일 인증에서 `9ce4dda` / `931d10e`(2026-12-06) 커밋을 거쳐 **ID/PW + 5자리 이메일 인증(`POST /api/register`, `POST /api/email-verify`, `POST /api/auth`)** 체계로 복원 및 단일화(`functions/api/auth/google.js` 제거).
@@ -51,6 +51,11 @@
 7. **사용자관리 포트폴리오 조회 8시트 `.xlsx` 내보내기 및 2단 권한 제어 (2026-12-23)**:
    - **전체 계좌 멀티 시트 `.xlsx` 다운로드 신설 (`efd14ac`, `b720509`)**: `port/js/admin-portfolio-export.js`(SheetJS CDN 폴백, 중복 클릭 방지)를 신설하고, `admin-users.html` 포트폴리오 조회 테이블을 `조회`/`다운로드` 컬럼으로 분리·우측 메뉴 간격을 조정했으며, 8종 시트(`자산요약`, `계좌별`, `종목별`, `자산비중_섹터테마`, `거래내역_전체`, `거래내역_매수매도`, `거래내역_분배배당금`, `거래내역_입금출금이자`) 및 수식/서식을 적용(`?v=1` → `?v=2`).
    - **포트폴리오 메뉴 2단 권한 및 본인(`SELF`) 스코프 허용 (`b31e418`)**: `site_settings`에 `admin_portfolio_enabled`·`admin_portfolio_scope`(`MNG`/`USER`)를 신설해 비관리자 본인(`SELF`) 조회 및 8시트 `.xlsx` 다운로드를 허용하고, 프론트·백엔드(`GET /api/portfolio`)에서 타인 조회 시 `403`을 차단(`admin-portfolio-export.js?v=3`).
+8. **사이트관리 고도화 · Cloudflare Pages 월간 빌드 연동 · 포폴관리 인라인 복원 (2026-12-24)**:
+   - **장중 웹 접속·탭 복귀 보완 연동 (`9b5addd`, `094f93b`)**: 장중 탭 활성화·복귀 시 NPC 자동 턴 보완 호출 및 중복 가드를 적용하고, `ensure_my_advice`로 본인 조언 1회 보완 생성을 연동(`village-ants-ui.js?v=10`).
+   - **사이트관리 4개 서브탭 분리 및 무료/유료(Workers Paid) 플랜 비교 (`29579b9`)**: 사이트관리 화면을 4개 서브탭으로 분리하고, 무료 대비 유료(Workers Paid) 플랜 비교·70%/85% 임계치 경고 배너·10줄 페이지네이션/검색 공통화를 적용.
+   - **Cloudflare Pages 월간 빌드 API 연동 및 진단정보 분리 (`f82745d`, `cf459b1`)**: `/api/admin-site-stats`에 Cloudflare Pages 월간 빌드 수 API를 연동하고 `cf_builds_diag` 진단정보 및 상태별 오류 UI를 분리(운영 반영 후 `2026-12` 기준 `152/500회 (30.40%)` 확인 완료).
+   - **포폴관리 개명 · 10줄 페이지네이션 · 인라인 상세보기 복원 (`1ea122e`, `cb7e37c`, `52c102d`)**: 메뉴를 `포폴관리`로 개명하고 목록/종목잔고/거래내역 검색 및 10줄 페이지네이션을 적용했으며, 이후 서브탭(`목록·내보내기`/`상세 뷰어`) UI·전환 로직을 제거하고 목록 테이블 하단 인라인 상세보기 및 닫기 버튼을 복원(엑셀 다운로드 유지).
 
 ---
 

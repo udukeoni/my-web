@@ -1330,7 +1330,7 @@
       <div id="villageCardsGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- 5. 포폴관리 섹션 (사이트관리형 서브탭: 목록·내보내기 / 상세 뷰어) -->
+    <!-- 5. 포폴관리 섹션 -->
     <section id="sectionAdminPortfolio" role="tabpanel" aria-labelledby="menuBtnAdminPortfolio" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
         <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
@@ -1342,23 +1342,8 @@
           </div>
         </div>
 
-        <!-- 포폴관리 서브탭 네비게이션 -->
-        <div id="adminPortfolioSubNav" role="tablist" aria-label="포폴관리 하위 탭"
-             class="px-3.5 sm:px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center gap-1.5">
-          <button type="button" id="apTabBtnList" role="tab" aria-selected="true" aria-controls="apPanelList"
-                  onclick="switchAdminPortfolioSubTab('list')"
-                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
-            <span>목록·내보내기</span>
-          </button>
-          <button type="button" id="apTabBtnDetail" role="tab" aria-selected="false" aria-controls="apPanelDetail"
-                  onclick="switchAdminPortfolioSubTab('detail')"
-                  class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
-            <span>상세 뷰어</span>
-          </button>
-        </div>
-
-        <!-- 서브탭 1: 목록·내보내기 -->
-        <div id="apPanelList" role="tabpanel" aria-labelledby="apTabBtnList">
+        <!-- 사용자 목록 및 내보내기 -->
+        <div>
           <div id="adminPortfolioSearchControls" class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center gap-1.5 w-full flex-wrap sm:flex-nowrap bg-slate-50/30">
             <select id="adminPortfolioRoleFilter" onchange="onAdminPortfolioFilterChange()"
                     class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -1408,24 +1393,10 @@
           <!-- 10줄 페이지네이션 바 -->
           <div id="adminPortfolioPagination" class="px-3.5 sm:px-4 pb-3"></div>
         </div>
+      </div>
 
-        <!-- 서브탭 2: 상세 뷰어 (선택한 사용자/본인 포트폴리오 읽기 전용 뷰) -->
-        <div id="apPanelDetail" role="tabpanel" aria-labelledby="apTabBtnDetail" class="hidden p-4 sm:p-5 space-y-4 bg-slate-50/30">
-          <div id="adminPortfolioDashboardEmpty" class="bg-white rounded-xl shadow-sm border border-slate-100 p-8 text-center space-y-3">
-            <div class="w-10 h-10 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-            </div>
-            <p class="text-sm font-bold text-slate-700">조회할 사용자를 선택해 주세요</p>
-            <p class="text-xs text-slate-400">목록·내보내기 탭에서 일반 계정 또는 NPC 계정을 선택하면 전체 계좌 종합 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
-            <div>
-              <button type="button" onclick="switchAdminPortfolioSubTab('list')"
-                      class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer">
-                목록·내보내기로 이동
-              </button>
-            </div>
-          </div>
-
-          <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
+      <!-- 인라인 포트폴리오 상세보기 (선택한 사용자/본인 포트폴리오 읽기 전용 뷰) -->
+      <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
             <!-- 선택 사용자 헤더 바 (읽기 전용 안내, 계좌 추가/거래 수정 버튼 없음) -->
             <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-center gap-2.5 flex-wrap">
@@ -1445,9 +1416,9 @@
                         class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition active:scale-95 cursor-pointer">
                   새로고침
                 </button>
-                <button type="button" onclick="switchAdminPortfolioSubTab('list')"
+                <button type="button" onclick="closeAdminPortfolioDetail()"
                         class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer">
-                  목록으로
+                  닫기
                 </button>
               </div>
             </div>
@@ -1569,8 +1540,6 @@
             </table>
           </div>
           <div id="apLogsPagination" class="px-3.5 sm:px-4 pb-3"></div>
-        </div>
-          </div>
         </div>
       </div>
     </section>
@@ -2222,7 +2191,6 @@
         loadSiteManageStats(false);
       }
       if (activeAdminTab === 'adminPortfolio' && canAccessAdminPortfolio) {
-        switchAdminPortfolioSubTab(adminPortfolioActiveTab);
         renderAdminPortfolioUserList();
       }
       if (window.VillageAntsUI) {
@@ -6486,9 +6454,8 @@
       renderSitePaginationBar('smDbPagination', pageInfo, 'setSiteDbPage');
     }
 
-    // === 관리자 전용 포트폴리오 인라인 조회 대시보드 (ADMIN 전용) ===
+    // === 관리자 전용 포트폴리오 인라인 조회 대시보드 ===
     let adminPortfolioSelectedUserId = '';
-    let adminPortfolioActiveTab = 'list';
     let adminPortfolioUserPage = 1;
     let adminPortfolioHoldingsPage = 1;
     let adminPortfolioLogsPage = 1;
@@ -6538,29 +6505,6 @@
       const num = Number(val || 0);
       const prefix = num > 0 ? '+' : '';
       return `${prefix}${formatPortfolioMoney(num, currency)}`;
-    }
-
-    function switchAdminPortfolioSubTab(tab) {
-      const tabs = {
-        list: { btnId: 'apTabBtnList', panelId: 'apPanelList' },
-        detail: { btnId: 'apTabBtnDetail', panelId: 'apPanelDetail' }
-      };
-      adminPortfolioActiveTab = tabs[tab] ? tab : 'list';
-      const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
-      const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
-
-      Object.entries(tabs).forEach(([key, cfg]) => {
-        const isActive = key === adminPortfolioActiveTab;
-        const btn = document.getElementById(cfg.btnId);
-        const panel = document.getElementById(cfg.panelId);
-        if (btn) {
-          btn.className = isActive ? activeCls : inactiveCls;
-          btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-        }
-        if (panel) {
-          panel.classList.toggle('hidden', !isActive);
-        }
-      });
     }
 
     function onAdminPortfolioFilterChange() {
@@ -6702,8 +6646,24 @@
       adminPortfolioLogsPage = 1;
       renderAdminPortfolioUserList();
       updateAdminPortfolioLogFilterButtons();
-      switchAdminPortfolioSubTab('detail');
       await loadAdminPortfolioData();
+    }
+
+    function closeAdminPortfolioDetail() {
+      adminPortfolioSelectedUserId = '';
+      adminPortfolioLastPayload = null;
+      if (adminPortfolioTrendChart) {
+        try { adminPortfolioTrendChart.destroy(); } catch (_) {}
+        adminPortfolioTrendChart = null;
+      }
+      const contentBox = document.getElementById('adminPortfolioDashboardContent');
+      const alertBox = document.getElementById('adminPortfolioStatusAlert');
+      if (contentBox) contentBox.classList.add('hidden');
+      if (alertBox) {
+        alertBox.classList.add('hidden');
+        alertBox.textContent = '';
+      }
+      renderAdminPortfolioUserList();
     }
 
     function handleAdminPortfolioAccountChange() {
@@ -6767,10 +6727,8 @@
       if (!canCurrentUserAccessAdminPortfolio() || !adminPortfolioSelectedUserId) return;
       if (!isCurrentUserAdmin && adminPortfolioSelectedUserId !== currentLoginUserId) return;
 
-      const emptyBox = document.getElementById('adminPortfolioDashboardEmpty');
       const contentBox = document.getElementById('adminPortfolioDashboardContent');
       const alertBox = document.getElementById('adminPortfolioStatusAlert');
-      if (emptyBox) emptyBox.classList.add('hidden');
       if (contentBox) contentBox.classList.remove('hidden');
       if (alertBox) {
         alertBox.classList.add('hidden');

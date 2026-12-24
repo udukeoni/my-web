@@ -1589,6 +1589,7 @@
   const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   const AUTO_TURN_TAB_GUARD_KEY = 'village_ants_auto_turn_guard_v1';
   const AUTO_TURN_PENDING_TTL_MS = 60 * 1000;
+  let isAutoTurnInFlight = false;
 
   function getKstMarketContext(nowMs = Date.now()) {
     const kstDate = new Date(nowMs + KST_OFFSET_MS);
@@ -1637,11 +1638,13 @@
   }
 
   async function maybeTriggerNpcAutoTurn() {
+    if (isAutoTurnInFlight) return;
     const nowMs = Date.now();
     const market = getKstMarketContext(nowMs);
     if (!market.isRegularOpen) return;
     if (!tryAcquireAutoTurnTabGuard(market.dateStr, nowMs)) return;
 
+    isAutoTurnInFlight = true;
     try {
       const res = await fetch('/api/village-ants?action=auto_turn', {
         method: 'POST',
@@ -1651,11 +1654,16 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok && (data.ok || data.success)) {
         writeAutoTurnTabGuard({ date: market.dateStr, status: 'done', ts: Date.now() });
+        if (state.isActive && !data.skipped) {
+          refreshAll({ silent: true });
+        }
       } else {
         writeAutoTurnTabGuard(null);
       }
     } catch (_) {
       writeAutoTurnTabGuard(null);
+    } finally {
+      isAutoTurnInFlight = false;
     }
   }
 
@@ -3294,6 +3302,7 @@
         syncCountdownTargets();
         updateCountdownNodes();
         refreshAll({ silent: true });
+        maybeTriggerNpcAutoTurn();
       }
     });
 
@@ -3346,6 +3355,7 @@
       renderAdminToolbar();
       refreshAll();
       startTimers();
+      maybeTriggerNpcAutoTurn();
     },
     onTabDeactivated() {
       state.isActive = false;

@@ -1589,7 +1589,10 @@
   const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   const AUTO_TURN_TAB_GUARD_KEY = 'village_ants_auto_turn_guard_v1';
   const AUTO_TURN_PENDING_TTL_MS = 60 * 1000;
+  const MY_ADVICE_TAB_GUARD_KEY = 'village_ants_my_advice_guard_v1';
+  const MY_ADVICE_PENDING_TTL_MS = 60 * 1000;
   let isAutoTurnInFlight = false;
+  let isEnsureMyAdviceInFlight = false;
 
   function getKstMarketContext(nowMs = Date.now()) {
     const kstDate = new Date(nowMs + KST_OFFSET_MS);
@@ -1606,35 +1609,43 @@
     };
   }
 
-  function readAutoTurnTabGuard() {
+  function readTabGuard(key) {
     try {
-      const raw = window.localStorage.getItem(AUTO_TURN_TAB_GUARD_KEY);
+      const raw = window.localStorage.getItem(key);
       return raw ? JSON.parse(raw) : null;
     } catch (_) {
       return null;
     }
   }
 
-  function writeAutoTurnTabGuard(payload) {
+  function writeTabGuard(key, payload) {
     try {
       if (!payload) {
-        window.localStorage.removeItem(AUTO_TURN_TAB_GUARD_KEY);
+        window.localStorage.removeItem(key);
       } else {
-        window.localStorage.setItem(AUTO_TURN_TAB_GUARD_KEY, JSON.stringify(payload));
+        window.localStorage.setItem(key, JSON.stringify(payload));
       }
     } catch (_) {}
   }
 
-  function tryAcquireAutoTurnTabGuard(dateStr, nowMs = Date.now()) {
-    const existing = readAutoTurnTabGuard();
+  function tryAcquireTabGuard(key, dateStr, nowMs = Date.now(), pendingTtlMs = AUTO_TURN_PENDING_TTL_MS) {
+    const existing = readTabGuard(key);
     if (existing && existing.date === dateStr) {
       if (existing.status === 'done') return false;
-      if (existing.status === 'pending' && nowMs - Number(existing.ts || 0) < AUTO_TURN_PENDING_TTL_MS) {
+      if (existing.status === 'pending' && nowMs - Number(existing.ts || 0) < pendingTtlMs) {
         return false;
       }
     }
-    writeAutoTurnTabGuard({ date: dateStr, status: 'pending', ts: nowMs });
+    writeTabGuard(key, { date: dateStr, status: 'pending', ts: nowMs });
     return true;
+  }
+
+  function hasTodayMyAdvice(dateStr) {
+    const latest = state.myAdvice?.latest_by_ant;
+    if (!latest) return false;
+    const bfCreated = String(latest.bf_ant?.created_at || '');
+    const cmCreated = String(latest.cm_ant?.created_at || '');
+    return bfCreated.startsWith(dateStr) && cmCreated.startsWith(dateStr);
   }
 
   async function maybeTriggerNpcAutoTurn() {
@@ -1642,7 +1653,7 @@
     const nowMs = Date.now();
     const market = getKstMarketContext(nowMs);
     if (!market.isRegularOpen) return;
-    if (!tryAcquireAutoTurnTabGuard(market.dateStr, nowMs)) return;
+    if (!tryAcquireTabGuard(AUTO_TURN_TAB_GUARD_KEY, market.dateStr, nowMs, AUTO_TURN_PENDING_TTL_MS)) return;
 
     isAutoTurnInFlight = true;
     try {
@@ -1653,17 +1664,60 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && (data.ok || data.success)) {
-        writeAutoTurnTabGuard({ date: market.dateStr, status: 'done', ts: Date.now() });
+        writeTabGuard(AUTO_TURN_TAB_GUARD_KEY, { date: market.dateStr, status: 'done', ts: Date.now() });
         if (state.isActive && !data.skipped) {
           refreshAll({ silent: true });
         }
       } else {
-        writeAutoTurnTabGuard(null);
+        writeTabGuard(AUTO_TURN_TAB_GUARD_KEY, null);
       }
     } catch (_) {
-      writeAutoTurnTabGuard(null);
+      writeTabGuard(AUTO_TURN_TAB_GUARD_KEY, null);
     } finally {
       isAutoTurnInFlight = false;
+    }
+  }
+
+  async function maybeEnsureMyAdvice() {
+    if (isEnsureMyAdviceInFlight) return;
+    const nowMs = Date.now();
+    const market = getKstMarketContext(nowMs);
+    if (!market.isRegularOpen) return;
+    if (hasTodayMyAdvice(market.dateStr)) {
+      writeTabGuard(MY_ADVICE_TAB_GUARD_KEY, { date: market.dateStr, status: 'done', ts: nowMs });
+      return;
+    }
+    if (!tryAcquireTabGuard(MY_ADVICE_TAB_GUARD_KEY, market.dateStr, nowMs, MY_ADVICE_PENDING_TTL_MS)) return;
+
+    isEnsureMyAdviceInFlight = true;
+    try {
+      const res = await fetch('/api/village-ants?action=ensure_my_advice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'ensure_my_advice' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.ok || data.success)) {
+        writeTabGuard(MY_ADVICE_TAB_GUARD_KEY, { date: market.dateStr, status: 'done', ts: Date.now() });
+        if (data.my_advice) {
+          state.myAdvice = data.my_advice;
+          if (state.isActive) {
+            renderParticipantCards();
+            const adviceDialog = document.getElementById('villageAdviceDialog');
+            if (adviceDialog && adviceDialog.open) {
+              renderAdviceModalContent();
+            }
+          }
+        } else if (state.isActive && !data.skipped) {
+          refreshAll({ silent: true });
+        }
+      } else {
+        writeTabGuard(MY_ADVICE_TAB_GUARD_KEY, null);
+      }
+    } catch (_) {
+      writeTabGuard(MY_ADVICE_TAB_GUARD_KEY, null);
+    } finally {
+      isEnsureMyAdviceInFlight = false;
     }
   }
 
@@ -3301,8 +3355,12 @@
       if (!document.hidden && state.isActive) {
         syncCountdownTargets();
         updateCountdownNodes();
-        refreshAll({ silent: true });
         maybeTriggerNpcAutoTurn();
+        refreshAll({ silent: true }).then(() => {
+          if (state.isActive && !document.hidden) {
+            maybeEnsureMyAdvice();
+          }
+        });
       }
     });
 
@@ -3353,8 +3411,12 @@
       loadAvatarPrefsFromStorage();
       bindEventsOnce();
       renderAdminToolbar();
-      refreshAll();
       startTimers();
+      refreshAll().then(() => {
+        if (state.isActive && !document.hidden) {
+          maybeEnsureMyAdvice();
+        }
+      });
       maybeTriggerNpcAutoTurn();
     },
     onTabDeactivated() {

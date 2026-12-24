@@ -2434,6 +2434,100 @@ export async function onRequestPost(context) {
             }
         }
 
+        if (action === 'ensure_my_advice') {
+            const auth = verifySession(request);
+            const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
+            if (!sessionUserId) {
+                return jsonResponse({ success: false, error: '로그인이 필요합니다.' }, 401);
+            }
+
+            const sessionUser = await db.prepare(
+                'SELECT user_id, nickname, role, status FROM users WHERE user_id = ?'
+            ).bind(sessionUserId).first();
+            if (
+                !sessionUser ||
+                sessionUser.status === 'BLOCKED' ||
+                String(sessionUser.role || '').toUpperCase() === 'NPC'
+            ) {
+                return jsonResponse({ success: false, error: '조언 대상 계정이 아닙니다.' }, 403);
+            }
+
+            await ensureVillageAntTables(db);
+            const { dateStr, dateTimeStr } = getKstDateParts();
+            const krxMarketStatus = getKrxMarketStatus();
+            if (!krxMarketStatus.isOpen) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'ensure_my_advice',
+                    skipped: true,
+                    reason: krxMarketStatus.code,
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    message: `조언 보완 생성은 KST 평일 09:00~15:30 정규장 시간 내에만 허용됩니다. (${krxMarketStatus.label})`
+                });
+            }
+
+            const existingTodayRes = await db.prepare(`
+                SELECT ant_id
+                FROM legend_ant_advice_logs
+                WHERE user_id = ? AND created_at LIKE ?
+            `).bind(sessionUserId, `${dateStr}%`).all();
+            const existingAnts = new Set((existingTodayRes.results || []).map(row => row.ant_id));
+
+            if (existingAnts.has('bf_ant') && existingAnts.has('cm_ant')) {
+                return jsonResponse({
+                    ok: true,
+                    success: true,
+                    action: 'ensure_my_advice',
+                    skipped: true,
+                    reason: 'ALREADY_EXISTS_TODAY',
+                    kst_date: dateStr,
+                    kst_now: dateTimeStr,
+                    inserted_logs: 0
+                });
+            }
+
+            const fxInfo = await getEffectiveFxRate(db, context);
+            const universe = await loadMarketUniverse(db);
+            const market = computeMarketSentiment({ universe, fxRate: fxInfo.rate });
+            const portfolio = await loadUserPortfolioForAdvice(db, sessionUserId, fxInfo.rate);
+            const candidates = [
+                buildBfUserAdvice({ portfolio, fxInfo, market }),
+                buildCmUserAdvice({ portfolio, fxInfo, market })
+            ];
+
+            const insertStmts = [];
+            for (const adv of candidates) {
+                if (existingAnts.has(adv.ant_id)) continue;
+                const fingerprint = buildAdviceFingerprint({ dateStr, adv, market });
+                insertStmts.push(
+                    prepareAdviceLogInsert(db, {
+                        userId: sessionUserId,
+                        adv,
+                        fingerprint,
+                        dateTimeStr
+                    })
+                );
+            }
+
+            if (insertStmts.length > 0) {
+                await db.batch(insertStmts);
+            }
+
+            const myAdvice = await loadUserAntAdvice(db, { userId: sessionUserId });
+            return jsonResponse({
+                ok: true,
+                success: true,
+                action: 'ensure_my_advice',
+                skipped: false,
+                kst_date: dateStr,
+                kst_now: dateTimeStr,
+                inserted_logs: insertStmts.length,
+                my_advice: myAdvice
+            });
+        }
+
         if (action === 'leave_presence') {
             const auth = verifySession(request);
             const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';

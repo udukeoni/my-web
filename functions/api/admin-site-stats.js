@@ -248,22 +248,67 @@ function toKstYearMonth(isoString) {
     return `${y}-${m}`;
 }
 
+function extractCfErrorDiag(httpStatus, payload, apiToken, accountId, extra = {}) {
+    const rawErrors = Array.isArray(payload?.errors) ? payload.errors : [];
+    const sanitize = (text) => {
+        let s = String(text ?? '');
+        if (apiToken) s = s.split(apiToken).join('[REDACTED]');
+        if (accountId) s = s.split(accountId).join('[REDACTED]');
+        s = s.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+        return s;
+    };
+    const errors = rawErrors.map(e => ({
+        code: e?.code ?? null,
+        message: sanitize(e?.message || '')
+    }));
+    if (errors.length === 0 && extra.rawText) {
+        errors.push({
+            code: null,
+            message: sanitize(String(extra.rawText).slice(0, 200))
+        });
+    }
+    let category = 'HTTP_ERROR';
+    if (httpStatus === 401) category = '401_UNAUTHORIZED';
+    else if (httpStatus === 403) category = '403_FORBIDDEN';
+    else if (httpStatus === 404) category = '404_NOT_FOUND';
+    else if (httpStatus >= 500) category = '5XX_UPSTREAM_ERROR';
+    return {
+        http_status: httpStatus,
+        category,
+        errors,
+        ...(extra.projectName ? { project_name: extra.projectName } : {}),
+        ...(extra.page ? { page: extra.page } : {})
+    };
+}
+
 async function fetchCloudflareMonthlyPagesBuilds(env, targetYearMonth) {
     const apiToken = typeof env?.CF_API_TOKEN === 'string' ? env.CF_API_TOKEN.trim() : '';
     const accountId = typeof env?.CF_ACCOUNT_ID === 'string' ? env.CF_ACCOUNT_ID.trim() : '';
+    const projectName = (typeof env?.CF_PAGES_PROJECT_NAME === 'string' && env.CF_PAGES_PROJECT_NAME.trim())
+        ? env.CF_PAGES_PROJECT_NAME.trim()
+        : 'sleepingant';
 
     if (!apiToken || !accountId) {
+        const missing = [];
+        if (!apiToken) missing.push('CF_API_TOKEN');
+        if (!accountId) missing.push('CF_ACCOUNT_ID');
         return {
             status: 'UNCONFIGURED',
             monthly_builds: null,
-            year_month_kst: targetYearMonth
+            year_month_kst: targetYearMonth,
+            diag: {
+                http_status: null,
+                category: 'UNCONFIGURED',
+                missing,
+                errors: []
+            }
         };
     }
 
-    const projectName = 'sleepingant';
     const perPage = 25;
     const maxPages = 25;
     let monthlyBuilds = 0;
+    let pagesFetched = 0;
 
     try {
         for (let page = 1; page <= maxPages; page++) {
@@ -276,31 +321,45 @@ async function fetchCloudflareMonthlyPagesBuilds(env, targetYearMonth) {
                 }
             });
 
-            if (res.status === 401 || res.status === 403) {
-                return {
-                    status: 'UNAUTHORIZED',
-                    monthly_builds: null,
-                    year_month_kst: targetYearMonth
-                };
+            const rawText = await res.text().catch(() => '');
+            let payload = null;
+            try {
+                payload = rawText ? JSON.parse(rawText) : null;
+            } catch (_) {
+                payload = null;
             }
 
             if (!res.ok) {
+                const diag = extractCfErrorDiag(res.status, payload, apiToken, accountId, {
+                    projectName,
+                    page,
+                    rawText: payload ? '' : rawText
+                });
+                let status = 'ERROR';
+                if (res.status === 401 || res.status === 403) status = 'UNAUTHORIZED';
+                else if (res.status === 404) status = 'NOT_FOUND';
                 return {
-                    status: 'ERROR',
+                    status,
                     monthly_builds: null,
-                    year_month_kst: targetYearMonth
+                    year_month_kst: targetYearMonth,
+                    diag
                 };
             }
 
-            const payload = await res.json();
             if (!payload || payload.success !== true || !Array.isArray(payload.result)) {
                 return {
                     status: 'ERROR',
                     monthly_builds: null,
-                    year_month_kst: targetYearMonth
+                    year_month_kst: targetYearMonth,
+                    diag: extractCfErrorDiag(res.status, payload, apiToken, accountId, {
+                        projectName,
+                        page,
+                        rawText: payload ? '' : rawText
+                    })
                 };
             }
 
+            pagesFetched += 1;
             const deployments = payload.result;
             if (deployments.length === 0) break;
 
@@ -319,20 +378,37 @@ async function fetchCloudflareMonthlyPagesBuilds(env, targetYearMonth) {
             if (reachedOlderMonth) break;
 
             const totalPages = Number(payload?.result_info?.total_pages || 0);
-            if (totalPages > 0 && page >= totalPages) break;
-            if (deployments.length < perPage) break;
+            const effectivePerPage = Number(payload?.result_info?.per_page || perPage);
+            if (totalPages > 0) {
+                if (page >= totalPages) break;
+            } else if (deployments.length < effectivePerPage) {
+                break;
+            }
         }
 
         return {
             status: 'OK',
             monthly_builds: monthlyBuilds,
-            year_month_kst: targetYearMonth
+            year_month_kst: targetYearMonth,
+            diag: {
+                http_status: 200,
+                category: 'OK',
+                project_name: projectName,
+                pages_fetched: pagesFetched,
+                errors: []
+            }
         };
-    } catch (_) {
+    } catch (err) {
         return {
             status: 'ERROR',
             monthly_builds: null,
-            year_month_kst: targetYearMonth
+            year_month_kst: targetYearMonth,
+            diag: {
+                http_status: null,
+                category: 'NETWORK_OR_PARSE_ERROR',
+                project_name: projectName,
+                errors: err?.message ? [{ code: null, message: String(err.message).slice(0, 200) }] : []
+            }
         };
     }
 }
@@ -700,7 +776,8 @@ export async function onRequestGet(context) {
                 pages_free: pagesFreeLimits,
                 cf_builds_status: cfBuilds.status,
                 cf_monthly_builds: cfBuilds.monthly_builds,
-                cf_builds_month_kst: cfBuilds.year_month_kst
+                cf_builds_month_kst: cfBuilds.year_month_kst,
+                cf_builds_diag: cfBuilds.diag || null
             },
             structure: {
                 html_page_count: sourceCategories.find(c => c.id === 'pages')?.file_count || 0,

@@ -6157,12 +6157,21 @@
         const pctEl = document.getElementById('smQuotaPagesBuildPct');
         const barEl = document.getElementById('smQuotaPagesBuildBar');
         const descEl = document.getElementById('smQuotaPagesBuildDesc');
+        const cfDiag = quota.cf_builds_diag || null;
+        const diagHttp = cfDiag?.http_status ? `HTTP ${cfDiag.http_status}` : '';
+        const firstErrCode = Array.isArray(cfDiag?.errors) && cfDiag.errors.length > 0 && cfDiag.errors[0]?.code != null
+          ? `code ${cfDiag.errors[0].code}`
+          : '';
+        const diagTag = [diagHttp, firstErrCode].filter(Boolean).join(', ');
         if (pctEl) {
           if (cfBuildsStatus === 'UNAUTHORIZED') {
             pctEl.textContent = '권한 확인 필요';
             pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700';
+          } else if (cfBuildsStatus === 'NOT_FOUND') {
+            pctEl.textContent = '대상 없음(404)';
+            pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700';
           } else if (cfBuildsStatus === 'ERROR') {
-            pctEl.textContent = '권한 확인 필요';
+            pctEl.textContent = '조회 오류';
             pctEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700';
           } else {
             pctEl.textContent = '미연동';
@@ -6174,11 +6183,15 @@
           barEl.className = 'h-full bg-violet-500 rounded-full transition-all duration-300';
         }
         if (descEl) {
-          descEl.textContent = cfBuildsStatus === 'UNAUTHORIZED'
-            ? 'CF_API_TOKEN 권한(Pages Read) 또는 Account ID 확인 필요'
-            : (cfBuildsStatus === 'ERROR'
-              ? 'Cloudflare Pages API 조회 오류 — 잠시 후 다시 확인하세요'
-              : 'CF_API_TOKEN · CF_ACCOUNT_ID 환경변수 미설정');
+          if (cfBuildsStatus === 'UNAUTHORIZED') {
+            descEl.textContent = `CF_API_TOKEN 권한(Pages Read) 또는 Account ID 확인 필요${diagTag ? ` (${diagTag})` : ''}`;
+          } else if (cfBuildsStatus === 'NOT_FOUND') {
+            descEl.textContent = `Pages 프로젝트명(sleepingant) 또는 Account ID를 찾을 수 없음${diagTag ? ` (${diagTag})` : ''}`;
+          } else if (cfBuildsStatus === 'ERROR') {
+            descEl.textContent = `Cloudflare Pages API 조회 오류 — 잠시 후 다시 확인하세요${diagTag ? ` (${diagTag})` : ''}`;
+          } else {
+            descEl.textContent = 'CF_API_TOKEN · CF_ACCOUNT_ID 환경변수 미설정';
+          }
         }
       }
 

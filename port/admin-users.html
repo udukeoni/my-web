@@ -1492,12 +1492,17 @@
 
         <!-- 3. 종목 잔고 테이블 (읽기 전용) -->
         <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
-          <div class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+          <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50">
             <div class="flex items-center gap-2">
               <h4 class="font-bold text-slate-800 text-xs sm:text-sm">종목 잔고</h4>
               <span id="apHoldingsCountBadge" class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">0종목</span>
             </div>
-            <span class="text-[11px] text-slate-400">읽기 전용</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <input type="search" id="apHoldingsSearch" oninput="onAdminPortfolioHoldingsSearch()"
+                     placeholder="종목명·티커·계좌 검색"
+                     class="w-44 sm:w-52 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500">
+              <span class="text-[11px] text-slate-400">읽기 전용</span>
+            </div>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
@@ -1520,6 +1525,7 @@
               </tbody>
             </table>
           </div>
+          <div id="apHoldingsPagination" class="px-3.5 sm:px-4 pb-3"></div>
         </div>
 
         <!-- 4. 거래 내역 테이블 (읽기 전용) -->
@@ -1529,16 +1535,21 @@
               <h4 class="font-bold text-slate-800 text-xs sm:text-sm">거래 내역</h4>
               <span id="apLogsCountBadge" class="bg-slate-100 text-slate-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">0건</span>
             </div>
-            <div class="inline-flex items-center bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-bold" role="group" aria-label="거래 내역 필터">
-              <button type="button" id="apLogFilterAll" onclick="setAdminPortfolioLogFilter('ALL')" class="px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm transition cursor-pointer">전체</button>
-              <button type="button" id="apLogFilterTrade" onclick="setAdminPortfolioLogFilter('TRADE')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">매매</button>
-              <button type="button" id="apLogFilterDividend" onclick="setAdminPortfolioLogFilter('DIVIDEND')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">배당/분배</button>
-              <button type="button" id="apLogFilterTransfer" onclick="setAdminPortfolioLogFilter('TRANSFER')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">입출금/이자</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="search" id="apLogsSearch" oninput="onAdminPortfolioLogsSearch()"
+                     placeholder="일시·계좌·구분·종목·메모 검색"
+                     class="w-44 sm:w-52 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500">
+              <div class="inline-flex items-center bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-bold" role="group" aria-label="거래 내역 필터">
+                <button type="button" id="apLogFilterAll" onclick="setAdminPortfolioLogFilter('ALL')" class="px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm transition cursor-pointer">전체</button>
+                <button type="button" id="apLogFilterTrade" onclick="setAdminPortfolioLogFilter('TRADE')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">매매</button>
+                <button type="button" id="apLogFilterDividend" onclick="setAdminPortfolioLogFilter('DIVIDEND')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">배당/분배</button>
+                <button type="button" id="apLogFilterTransfer" onclick="setAdminPortfolioLogFilter('TRANSFER')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">입출금/이자</button>
+              </div>
             </div>
           </div>
-          <div class="overflow-x-auto max-h-96 overflow-y-auto">
+          <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
-              <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
+              <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
                   <th class="py-2.5 px-3 whitespace-nowrap">거래일시</th>
                   <th class="py-2.5 px-3 whitespace-nowrap">계좌</th>
@@ -1557,6 +1568,7 @@
               </tbody>
             </table>
           </div>
+          <div id="apLogsPagination" class="px-3.5 sm:px-4 pb-3"></div>
         </div>
           </div>
         </div>
@@ -6433,6 +6445,8 @@
     let adminPortfolioSelectedUserId = '';
     let adminPortfolioActiveTab = 'list';
     let adminPortfolioUserPage = 1;
+    let adminPortfolioHoldingsPage = 1;
+    let adminPortfolioLogsPage = 1;
     let adminPortfolioAccountFilter = 'ALL';
     let adminPortfolioLogFilter = 'ALL';
     let adminPortfolioTrendChart = null;
@@ -6553,6 +6567,8 @@
         adminPortfolioSelectedUserId = list[0].user_id;
         adminPortfolioAccountFilter = 'ALL';
         adminPortfolioLogFilter = 'ALL';
+        adminPortfolioHoldingsPage = 1;
+        adminPortfolioLogsPage = 1;
         updateAdminPortfolioLogFilterButtons();
         loadAdminPortfolioData();
       }
@@ -6637,6 +6653,8 @@
       adminPortfolioSelectedUserId = userId;
       adminPortfolioAccountFilter = 'ALL';
       adminPortfolioLogFilter = 'ALL';
+      adminPortfolioHoldingsPage = 1;
+      adminPortfolioLogsPage = 1;
       renderAdminPortfolioUserList();
       updateAdminPortfolioLogFilterButtons();
       switchAdminPortfolioSubTab('detail');
@@ -6646,11 +6664,15 @@
     function handleAdminPortfolioAccountChange() {
       const sel = document.getElementById('adminPortfolioAccountSelect');
       adminPortfolioAccountFilter = sel ? sel.value : 'ALL';
+      adminPortfolioHoldingsPage = 1;
+      adminPortfolioLogsPage = 1;
       loadAdminPortfolioData();
     }
 
     function refreshSelectedAdminPortfolio() {
       if (!adminPortfolioSelectedUserId) return;
+      adminPortfolioHoldingsPage = 1;
+      adminPortfolioLogsPage = 1;
       loadAdminPortfolioData();
     }
 
@@ -6671,7 +6693,28 @@
 
     function setAdminPortfolioLogFilter(filter) {
       adminPortfolioLogFilter = filter || 'ALL';
+      adminPortfolioLogsPage = 1;
       updateAdminPortfolioLogFilterButtons();
+      renderAdminPortfolioLogs(adminPortfolioLastPayload ? (adminPortfolioLastPayload.logs || []) : []);
+    }
+
+    function onAdminPortfolioHoldingsSearch() {
+      adminPortfolioHoldingsPage = 1;
+      renderAdminPortfolioHoldings(adminPortfolioLastPayload ? (adminPortfolioLastPayload.holdings || []) : []);
+    }
+
+    function setAdminPortfolioHoldingsPage(page) {
+      adminPortfolioHoldingsPage = Math.max(1, Number(page) || 1);
+      renderAdminPortfolioHoldings(adminPortfolioLastPayload ? (adminPortfolioLastPayload.holdings || []) : []);
+    }
+
+    function onAdminPortfolioLogsSearch() {
+      adminPortfolioLogsPage = 1;
+      renderAdminPortfolioLogs(adminPortfolioLastPayload ? (adminPortfolioLastPayload.logs || []) : []);
+    }
+
+    function setAdminPortfolioLogsPage(page) {
+      adminPortfolioLogsPage = Math.max(1, Number(page) || 1);
       renderAdminPortfolioLogs(adminPortfolioLastPayload ? (adminPortfolioLastPayload.logs || []) : []);
     }
 
@@ -6876,15 +6919,31 @@
     function renderAdminPortfolioHoldings(holdings) {
       const tbody = document.getElementById('apHoldingsTableBody');
       const badge = document.getElementById('apHoldingsCountBadge');
-      if (badge) badge.textContent = `${holdings.length}종목`;
+      const pagEl = document.getElementById('apHoldingsPagination');
+      const query = (document.getElementById('apHoldingsSearch')?.value || '').trim().toLowerCase();
+
+      const allHoldings = holdings || [];
+      const filtered = query
+        ? allHoldings.filter(h =>
+            String(h.asset_name || '').toLowerCase().includes(query)
+            || String(h.ticker || '').toLowerCase().includes(query)
+            || String(h.account_name || '').toLowerCase().includes(query))
+        : allHoldings;
+
+      if (badge) badge.textContent = `${filtered.length}종목`;
       if (!tbody) return;
 
-      if (holdings.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">보유 종목이 없습니다.</td></tr>';
+      if (filtered.length === 0) {
+        const emptyMsg = allHoldings.length === 0 ? '보유 종목이 없습니다.' : '일치하는 보유 종목이 없습니다.';
+        tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">${emptyMsg}</td></tr>`;
+        if (pagEl) pagEl.innerHTML = '';
         return;
       }
 
-      tbody.innerHTML = holdings.map(h => {
+      const pageInfo = paginateSiteList(filtered, adminPortfolioHoldingsPage, SITE_MANAGE_PAGE_SIZE);
+      adminPortfolioHoldingsPage = pageInfo.page;
+
+      tbody.innerHTML = pageInfo.items.map(h => {
         const cur = h.currency || 'KRW';
         const profitAmt = Number(h.profit_amount || 0);
         const profitRate = Number(h.profit_rate || 0);
@@ -6908,24 +6967,38 @@
             <td class="py-2.5 px-3 text-right font-mono text-slate-600 whitespace-nowrap">${Number(h.weight || 0).toFixed(2)}%</td>
           </tr>`;
       }).join('');
+
+      renderSitePaginationBar('apHoldingsPagination', pageInfo, 'setAdminPortfolioHoldingsPage');
     }
 
     function renderAdminPortfolioLogs(allLogs) {
       const tbody = document.getElementById('apLogsTableBody');
       const badge = document.getElementById('apLogsCountBadge');
-      const filtered = (allLogs || []).filter(item => {
+      const pagEl = document.getElementById('apLogsPagination');
+      const query = (document.getElementById('apLogsSearch')?.value || '').trim().toLowerCase();
+
+      const sourceLogs = allLogs || [];
+      const filtered = sourceLogs.filter(item => {
         const t = String(item.trade_type || '');
-        if (adminPortfolioLogFilter === 'TRADE') return t === '매수' || t === '매도';
-        if (adminPortfolioLogFilter === 'DIVIDEND') return t === '분배금' || t === '배당금';
-        if (adminPortfolioLogFilter === 'TRANSFER') return t === '입금' || t === '출금' || t === '이자';
-        return true;
+        if (adminPortfolioLogFilter === 'TRADE' && !(t === '매수' || t === '매도')) return false;
+        if (adminPortfolioLogFilter === 'DIVIDEND' && !(t === '분배금' || t === '배당금')) return false;
+        if (adminPortfolioLogFilter === 'TRANSFER' && !(t === '입금' || t === '출금' || t === '이자')) return false;
+        if (!query) return true;
+        return String(item.trade_date || item.created_at || '').toLowerCase().includes(query)
+          || String(item.account_name || '').toLowerCase().includes(query)
+          || t.toLowerCase().includes(query)
+          || String(item.display_asset_name || '').toLowerCase().includes(query)
+          || String(item.ticker || '').toLowerCase().includes(query)
+          || String(item.memo || item.note || '').toLowerCase().includes(query);
       });
 
       if (badge) badge.textContent = `${filtered.length}건`;
       if (!tbody) return;
 
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">거래 내역이 없습니다.</td></tr>';
+        const emptyMsg = sourceLogs.length === 0 ? '거래 내역이 없습니다.' : '일치하는 거래 내역이 없습니다.';
+        tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">${emptyMsg}</td></tr>`;
+        if (pagEl) pagEl.innerHTML = '';
         return;
       }
 
@@ -6936,7 +7009,10 @@
         return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(t || '-')}</span>`;
       };
 
-      tbody.innerHTML = filtered.map(item => {
+      const pageInfo = paginateSiteList(filtered, adminPortfolioLogsPage, SITE_MANAGE_PAGE_SIZE);
+      adminPortfolioLogsPage = pageInfo.page;
+
+      tbody.innerHTML = pageInfo.items.map(item => {
         const cur = item.currency || 'KRW';
         const qty = Number(item.quantity || 0);
         const unitPrice = item.unit_price ?? item.price ?? 0;
@@ -6953,6 +7029,8 @@
             <td class="py-2.5 px-3 text-slate-500 text-[11px] max-w-[180px] truncate" title="${escapeHtml(item.memo || item.note || '-')}">${escapeHtml(item.memo || item.note || '-')}</td>
           </tr>`;
       }).join('');
+
+      renderSitePaginationBar('apLogsPagination', pageInfo, 'setAdminPortfolioLogsPage');
     }
   </script>
 </body>

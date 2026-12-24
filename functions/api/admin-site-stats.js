@@ -445,7 +445,7 @@ export async function onRequestGet(context) {
                 SELECT log_id, user_id, ip_address, login_status, attempt_time
                 FROM login_logs
                 ORDER BY log_id DESC
-                LIMIT 8
+                LIMIT 30
             `).all();
 
             traffic = {
@@ -540,8 +540,17 @@ export async function onRequestGet(context) {
         };
 
         const functionsPaidPlan = {
+            base_monthly_usd: 5.0,
             included_monthly_requests: 10_000_000, // Workers Paid($5/월) 기본 포함 월 1,000만건
-            overage_requests_per_1m_usd: 0.30
+            included_monthly_cpu_ms: 30_000_000, // 월 3,000만 CPU ms 포함
+            overage_requests_per_1m_usd: 0.30,
+            overage_cpu_ms_per_1m_usd: 0.02
+        };
+
+        const pagesFreeLimits = {
+            monthly_builds: 500,
+            max_files: 20_000,
+            max_file_bytes: 25 * 1024 * 1024
         };
 
         // 소스 트리 요약 계산
@@ -585,7 +594,8 @@ export async function onRequestGet(context) {
                 d1_free: d1FreeLimits,
                 d1_paid: d1PaidPlan,
                 functions_free: functionsFreeLimits,
-                functions_paid: functionsPaidPlan
+                functions_paid: functionsPaidPlan,
+                pages_free: pagesFreeLimits
             },
             structure: {
                 html_page_count: sourceCategories.find(c => c.id === 'pages')?.file_count || 0,

@@ -821,7 +821,7 @@
       </div>
     </section>
 
-    <!-- 4-2. 사이트 관리 섹션 (ADMIN 전용: 트래픽/활동, DB 용량/증가 추이, 무료·유료 종량제 예측, 소스·DB 구조도 트리) -->
+    <!-- 4-2. 사이트 관리 섹션 (ADMIN 전용: 4개 서브탭 + 무료·유료 플랜/경고 + 10줄 페이지네이션·검색) -->
     <section id="sectionSiteManage" role="tabpanel" aria-labelledby="menuBtnSiteManage" class="hidden space-y-4">
       <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
         <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
@@ -838,10 +838,38 @@
           </button>
         </div>
 
+        <!-- 사이트 관리 서브탭 네비게이션 -->
+        <div id="siteManageSubNav" role="tablist" aria-label="사이트 관리 하위 탭"
+             class="px-3.5 sm:px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center gap-1.5">
+          <button type="button" id="smTabBtnOverview" role="tab" aria-selected="true" aria-controls="smPanelOverview"
+                  onclick="switchSiteManageTab('overview')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap">
+            개요·계기판
+          </button>
+          <button type="button" id="smTabBtnUsage" role="tab" aria-selected="false" aria-controls="smPanelUsage"
+                  onclick="switchSiteManageTab('usage')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
+            <span>사용량·플랜·경고</span>
+            <span id="smTabUsageWarnBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold"></span>
+          </button>
+          <button type="button" id="smTabBtnSource" role="tab" aria-selected="false" aria-controls="smPanelSource"
+                  onclick="switchSiteManageTab('source')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
+            <span>소스 구조</span>
+            <span id="smTabSourceBadge" class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 tabular-nums">-</span>
+          </button>
+          <button type="button" id="smTabBtnDb" role="tab" aria-selected="false" aria-controls="smPanelDb"
+                  onclick="switchSiteManageTab('db')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
+            <span>DB 테이블</span>
+            <span id="smTabDbBadge" class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 tabular-nums">-</span>
+          </button>
+        </div>
+
         <div id="siteManageStatusMsg" class="hidden mx-4 mt-3 text-xs font-medium px-3 py-2 rounded-lg"></div>
 
-        <!-- 1) 트래픽 / 활동 계기판 -->
-        <div class="p-4 sm:p-5 space-y-4">
+        <!-- 서브탭 1: 개요·계기판 -->
+        <div id="smPanelOverview" role="tabpanel" aria-labelledby="smTabBtnOverview" class="p-4 sm:p-5 space-y-4">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-blue-500 inline-block"></span>
@@ -887,7 +915,7 @@
               </div>
             </div>
 
-            <!-- 주요 테이블 활동 건수 + 최근 접속 로그 -->
+            <!-- 주요 테이블 활동 건수 + 최근 접속 로그 (검색 + 10줄 페이지네이션) -->
             <div class="rounded-xl border border-slate-200 p-3.5 space-y-3">
               <span class="text-xs font-bold text-slate-700 block">주요 테이블 활동 건수</span>
               <div class="overflow-x-auto">
@@ -903,187 +931,324 @@
                   <tbody id="smActivitySummaryBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
                 </table>
               </div>
-              <div class="pt-2 border-t border-slate-100">
-                <p class="text-[11px] font-semibold text-slate-600 mb-1.5">최근 접속 로그 (최신 8건)</p>
-                <div id="smRecentLoginsList" class="space-y-1 max-h-36 overflow-y-auto text-[11px]"></div>
+              <div class="pt-2 border-t border-slate-100 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-[11px] font-semibold text-slate-600">최근 접속 로그 (최신 30건)</p>
+                  <input type="search" id="smRecentLoginsSearch" oninput="onSiteRecentLoginsSearch()"
+                         placeholder="아이디·IP·상태 검색"
+                         class="w-44 sm:w-48 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div id="smRecentLoginsList" class="space-y-1 text-[11px]"></div>
+                <div id="smRecentLoginsPagination"></div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 2) DB 용량 및 증가 추이 계기판 -->
-      <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-4 sm:p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-            DB 용량 및 증가 추이 계기판 (Cloudflare D1 <code class="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded">portfolio-db</code>)
-          </h3>
-          <span id="smDbSizeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">계산 중...</span>
+        <!-- 서브탭 2: 사용량·플랜·경고 -->
+        <div id="smPanelUsage" role="tabpanel" aria-labelledby="smTabBtnUsage" class="hidden p-4 sm:p-5 space-y-4">
+          <!-- 임계치 경고 배너 (70% 주의, 85% 이상 유료 전환 추천) -->
+          <div id="smQuotaAlertBanner" class="hidden rounded-xl border px-3.5 py-3 text-xs"></div>
+
+          <!-- D1 용량 요약 -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-semibold text-slate-700">D1 무료 저장공간 한도 대비 사용량 (<code class="text-[11px] bg-white px-1.5 py-0.5 rounded border border-slate-200">portfolio-db</code> · 한도 5 GB)</span>
+              <div class="flex items-center gap-2">
+                <span id="smDbSizeBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">-</span>
+                <span id="smDbStorageText" class="font-bold text-slate-800 tabular-nums">-</span>
+              </div>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div id="smDbStorageBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <p id="smDbStorageSub" class="text-[11px] text-slate-500 tabular-nums">-</p>
+          </div>
+
+          <!-- 성장 배수 & 무료 한도 게이지 -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>
+                무료 한도 대비 사용률 &amp; 성장 배수 시뮬레이션
+              </h3>
+              <div class="flex items-center gap-1.5 flex-wrap" role="group" aria-label="트래픽 성장 배수 선택">
+                <span class="text-[11px] text-slate-500 mr-1">예상 성장 배수:</span>
+                <button type="button" data-sim-mult="1" onclick="setSiteSimMultiplier(1)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white cursor-pointer">1x</button>
+                <button type="button" data-sim-mult="5" onclick="setSiteSimMultiplier(5)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">5x</button>
+                <button type="button" data-sim-mult="10" onclick="setSiteSimMultiplier(10)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">10x</button>
+                <button type="button" data-sim-mult="25" onclick="setSiteSimMultiplier(25)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">25x</button>
+                <button type="button" data-sim-mult="50" onclick="setSiteSimMultiplier(50)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">50x</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-600">D1 저장공간 (5 GB)</span>
+                  <span id="smQuotaStoragePct" class="font-bold text-slate-800 tabular-nums">-</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div id="smQuotaStorageBar" class="h-full bg-blue-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="smQuotaStorageDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-600">일일 Row Read (5M)</span>
+                  <span id="smQuotaReadPct" class="font-bold text-slate-800 tabular-nums">-</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div id="smQuotaReadBar" class="h-full bg-indigo-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="smQuotaReadDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-600">일일 Row Write (100K)</span>
+                  <span id="smQuotaWritePct" class="font-bold text-slate-800 tabular-nums">-</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div id="smQuotaWriteBar" class="h-full bg-amber-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="smQuotaWriteDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-600">일일 Functions (100K)</span>
+                  <span id="smQuotaFnReqPct" class="font-bold text-slate-800 tabular-nums">-</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div id="smQuotaFnReqBar" class="h-full bg-emerald-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="smQuotaFnReqDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+              </div>
+
+              <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-600">Pages 월간 빌드 (500회)</span>
+                  <span id="smQuotaPagesBuildPct" class="font-bold text-slate-800 tabular-nums">-</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div id="smQuotaPagesBuildBar" class="h-full bg-violet-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <p id="smQuotaPagesBuildDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 월간 예상 비용 시뮬레이션 -->
+          <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <p class="text-xs font-bold text-slate-800">
+                성장 배수 <span id="smSimMultLabel" class="text-blue-600">1x</span> 적용 시 월간 예상 비용 시뮬레이션
+              </p>
+              <p id="smSimDetailText" class="text-[11px] text-slate-600 tabular-nums">-</p>
+              <p id="smSimExceededText" class="hidden text-[11px] font-semibold text-rose-600 tabular-nums"></p>
+            </div>
+            <div class="shrink-0 text-left sm:text-right">
+              <span id="smSimPlanBadge" class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 mb-1">무료 플랜 범위</span>
+              <p id="smSimMonthlyCost" class="text-xl font-extrabold text-slate-900 tabular-nums">$0.00 / 월</p>
+            </div>
+          </div>
+
+          <!-- Workers Paid ($5/월) 플랜 비교표 -->
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <div class="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-xs font-bold text-slate-800">Cloudflare 무료 플랜 vs Workers Paid ($5/월) 비교표</h4>
+              <span class="text-[11px] text-slate-500">임계치: 70% 이상 주의 · 85% 이상 유료 전환 추천</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50/60 text-slate-500 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th class="py-2 px-3 whitespace-nowrap">항목</th>
+                    <th class="py-2 px-3 whitespace-nowrap">무료 플랜 (Free)</th>
+                    <th class="py-2 px-3 whitespace-nowrap">Workers Paid ($5/월 기본)</th>
+                    <th class="py-2 px-3 whitespace-nowrap">초과 단가 (Paid)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-[11px] sm:text-xs">
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">월 기본 요금</td>
+                    <td class="py-2 px-3 text-emerald-700 font-bold">$0 / 월</td>
+                    <td class="py-2 px-3 text-blue-700 font-bold">$5.00 / 월</td>
+                    <td class="py-2 px-3 text-slate-500">-</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">Functions / Workers 요청</td>
+                    <td class="py-2 px-3 text-slate-700">일 100,000건 (00:00 UTC 리셋)</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">월 10M건 포함</td>
+                    <td class="py-2 px-3 text-slate-600">$0.30 / 1M 요청</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">CPU 실행 시간</td>
+                    <td class="py-2 px-3 text-slate-700">호출당 10 ms</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">월 30M CPU ms 포함</td>
+                    <td class="py-2 px-3 text-slate-600">$0.02 / 1M CPU ms</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">D1 저장공간</td>
+                    <td class="py-2 px-3 text-slate-700">5 GB</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">5 GB 포함</td>
+                    <td class="py-2 px-3 text-slate-600">$0.75 / GB</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">D1 Row Read</td>
+                    <td class="py-2 px-3 text-slate-700">일 5M</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">월 25B 포함</td>
+                    <td class="py-2 px-3 text-slate-600">$0.001 / 1M Read</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">D1 Row Write</td>
+                    <td class="py-2 px-3 text-slate-700">일 100K</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">월 50M 포함</td>
+                    <td class="py-2 px-3 text-slate-600">$1.00 / 1M Write</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-700">Pages 정적 빌드·전송</td>
+                    <td class="py-2 px-3 text-slate-700">월 500회 (정적 전송 무제한)</td>
+                    <td class="py-2 px-3 text-slate-800 font-semibold">월 5,000회 (정적 전송 무제한)</td>
+                    <td class="py-2 px-3 text-slate-500">동시 빌드 5개</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Cloudflare 대시보드 수치 참고용 입력·저장 경량 카드 (선택) -->
+          <details id="smCfDashboardRefDetails" class="rounded-xl border border-slate-200 bg-slate-50/50">
+            <summary class="cursor-pointer select-none px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 hover:bg-slate-100/60 rounded-xl">
+              <span>Cloudflare 대시보드 실측 수치 참고용 입력·저장 (선택 · 브라우저 저장)</span>
+              <span id="smCfRefStatus" class="text-[11px] font-medium text-slate-400">미입력 (서버 추정치 사용 중)</span>
+            </summary>
+            <div class="p-3.5 pt-2 border-t border-slate-200/70 space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">일일 Functions 요청</span>
+                  <input type="number" min="0" id="smCfInputFnReqs" placeholder="예: 1200"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">일일 D1 Read</span>
+                  <input type="number" min="0" id="smCfInputReads" placeholder="예: 25000"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">일일 D1 Write</span>
+                  <input type="number" min="0" id="smCfInputWrites" placeholder="예: 400"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">D1 용량 (MB)</span>
+                  <input type="number" min="0" step="0.1" id="smCfInputStorageMb" placeholder="예: 12.5"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">Pages 월간 빌드 수</span>
+                  <input type="number" min="0" id="smCfInputBuilds" placeholder="예: 45"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-slate-600 font-medium">기준일·메모</span>
+                  <input type="text" id="smCfInputNote" placeholder="예: 12/24 대시보드"
+                         class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-700 font-medium cursor-pointer">
+                  <input type="checkbox" id="smCfUseForQuota" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                  <span>입력한 실측 수치를 게이지·경고 계산에 우선 반영</span>
+                </label>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="resetSiteCfDashboardRef()"
+                          class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                    초기화
+                  </button>
+                  <button type="button" onclick="saveSiteCfDashboardRef()"
+                          class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer">
+                    저장 및 적용
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
 
-        <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span class="font-semibold text-slate-700">D1 무료 저장공간 한도 대비 사용량 (한도 5 GB)</span>
-            <span id="smDbStorageText" class="font-bold text-slate-800 tabular-nums">-</span>
+        <!-- 서브탭 3: 소스 구조 (55개 모듈 탐색기) -->
+        <div id="smPanelSource" role="tabpanel" aria-labelledby="smTabBtnSource" class="hidden p-4 sm:p-5 space-y-4">
+          <div class="grid grid-cols-3 gap-2.5 text-xs">
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">HTML 페이지</span>
+              <strong id="smSumHtmlCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">API 엔드포인트</span>
+              <strong id="smSumApiCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">총 소스 모듈 / 규모</span>
+              <strong id="smSumSourceSize" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
           </div>
-          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-            <div id="smDbStorageBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <input type="search" id="smSourceSearch" oninput="onSiteSourceSearch()"
+                     placeholder="모듈명, 경로, 역할 검색..."
+                     class="w-full sm:w-64 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+              <select id="smSourceCategoryFilter" onchange="onSiteSourceSearch()"
+                      class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                <option value="all">전체 카테고리</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="toggleSiteManageTabTreeAll('source', true)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 펼치기</button>
+              <button type="button" onclick="toggleSiteManageTabTreeAll('source', false)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 접기</button>
+            </div>
           </div>
-          <p id="smDbStorageSub" class="text-[11px] text-slate-500 tabular-nums">-</p>
+
+          <div id="smSourceTreeContainer" class="space-y-2 text-xs"></div>
+          <div id="smSourcePagination"></div>
         </div>
 
-        <div class="overflow-x-auto border border-slate-200 rounded-xl">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-              <tr>
-                <th class="py-2.5 px-3 whitespace-nowrap">테이블명</th>
-                <th class="py-2.5 px-3 whitespace-nowrap hidden md:table-cell">용도</th>
-                <th class="py-2.5 px-3 text-right whitespace-nowrap">행 수</th>
-                <th class="py-2.5 px-3 text-right whitespace-nowrap">오늘 신규</th>
-                <th class="py-2.5 px-3 text-right whitespace-nowrap">7일 신규</th>
-                <th class="py-2.5 px-3 text-right whitespace-nowrap">추정 용량</th>
-                <th class="py-2.5 px-3 text-right whitespace-nowrap">비중</th>
-              </tr>
-            </thead>
-            <tbody id="smDbTablesBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
-          </table>
+        <!-- 서브탭 4: DB 테이블 (26개 D1 테이블) -->
+        <div id="smPanelDb" role="tabpanel" aria-labelledby="smTabBtnDb" class="hidden p-4 sm:p-5 space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">D1 테이블</span>
+              <strong id="smSumDbTableCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">총 컬럼 수</span>
+              <strong id="smSumDbColCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">총 누적 행 수</span>
+              <strong id="smSumDbRowCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+              <span class="text-[11px] text-slate-500 block">추정 / 실측 용량</span>
+              <strong id="smSumDbEstBytes" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <input type="search" id="smDbSearch" oninput="onSiteDbSearch()"
+                   placeholder="테이블명, 용도, 컬럼명 검색..."
+                   class="w-full sm:w-72 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="toggleSiteManageTabTreeAll('db', true)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 펼치기</button>
+              <button type="button" onclick="toggleSiteManageTabTreeAll('db', false)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 접기</button>
+            </div>
+          </div>
+
+          <div id="smDbTreeContainer" class="space-y-2 text-xs"></div>
+          <div id="smDbPagination"></div>
         </div>
-      </div>
-
-      <!-- 3) 무료 한도 및 유료 종량제 예측 카드 -->
-      <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-4 sm:p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>
-            무료 한도 및 유료 종량제 예측
-          </h3>
-          <div class="flex items-center gap-1.5 flex-wrap" role="group" aria-label="트래픽 성장 배수 선택">
-            <span class="text-[11px] text-slate-500 mr-1">예상 성장 배수:</span>
-            <button type="button" data-sim-mult="1" onclick="setSiteSimMultiplier(1)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white cursor-pointer">1x</button>
-            <button type="button" data-sim-mult="5" onclick="setSiteSimMultiplier(5)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">5x</button>
-            <button type="button" data-sim-mult="10" onclick="setSiteSimMultiplier(10)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">10x</button>
-            <button type="button" data-sim-mult="25" onclick="setSiteSimMultiplier(25)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">25x</button>
-            <button type="button" data-sim-mult="50" onclick="setSiteSimMultiplier(50)" class="sim-mult-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">50x</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-600">D1 저장공간 (무료 5 GB)</span>
-              <span id="smQuotaStoragePct" class="font-bold text-slate-800 tabular-nums">-</span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div id="smQuotaStorageBar" class="h-full bg-blue-500 rounded-full" style="width: 0%"></div>
-            </div>
-            <p id="smQuotaStorageDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
-          </div>
-
-          <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-600">추정 일일 Row Read (무료 500만)</span>
-              <span id="smQuotaReadPct" class="font-bold text-slate-800 tabular-nums">-</span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div id="smQuotaReadBar" class="h-full bg-indigo-500 rounded-full" style="width: 0%"></div>
-            </div>
-            <p id="smQuotaReadDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
-          </div>
-
-          <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-600">추정 일일 Row Write (무료 10만)</span>
-              <span id="smQuotaWritePct" class="font-bold text-slate-800 tabular-nums">-</span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div id="smQuotaWriteBar" class="h-full bg-amber-500 rounded-full" style="width: 0%"></div>
-            </div>
-            <p id="smQuotaWriteDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
-          </div>
-
-          <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-slate-600">추정 일일 Functions 요청 (무료 10만)</span>
-              <span id="smQuotaFnReqPct" class="font-bold text-slate-800 tabular-nums">-</span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div id="smQuotaFnReqBar" class="h-full bg-emerald-500 rounded-full" style="width: 0%"></div>
-            </div>
-            <p id="smQuotaFnReqDesc" class="text-[11px] text-slate-500 tabular-nums">-</p>
-          </div>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5 text-[11px] text-slate-600">
-          <p class="font-bold text-slate-700">무료 플랜 한도 안내 (Cloudflare Pages · Workers / Functions)</p>
-          <ul class="space-y-1 list-disc list-inside">
-            <li>
-              <span class="font-semibold text-slate-700">정적 파일(HTML/CSS/JS/이미지) 전송량:</span>
-              Cloudflare Pages 정적 에셋 요청 및 대역폭 <span class="font-bold text-emerald-700">무제한</span> (배포 월 500회, 파일 수 20,000개, 파일당 최대 25 MiB 제한).
-            </li>
-            <li>
-              <span class="font-semibold text-slate-700">서버리스 API / Pages Functions 호출량:</span>
-              Workers 무료 기준 <span class="font-bold text-slate-800">일 100,000건</span>(호출당 CPU 시간 10 ms) 한도이며, 초과 시 다음 <span class="font-semibold text-slate-800">UTC 자정(00:00 UTC)</span> 리셋 전까지 요청이 제한될 수 있습니다.
-            </li>
-          </ul>
-        </div>
-
-        <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="space-y-1">
-            <p class="text-xs font-bold text-slate-800">
-              성장 배수 <span id="smSimMultLabel" class="text-blue-600">1x</span> 적용 시 월간 예상 비용 시뮬레이션
-            </p>
-            <p id="smSimDetailText" class="text-[11px] text-slate-600 tabular-nums">-</p>
-            <p id="smSimExceededText" class="hidden text-[11px] font-semibold text-rose-600 tabular-nums"></p>
-            <p class="text-[11px] text-slate-400">
-              기준: Cloudflare D1 Free(5GB, 일 500만 Read / 10만 Write) · Pages Functions Free(일 10만 건, CPU 10ms) vs Workers Paid($5/월 기본 포함: D1 5GB·월 250억 Read·5천만 Write + 요청 월 1천만 건, 초과 $0.75/GB · $0.001/1M Read · $1.00/1M Write · $0.30/1M 요청)
-            </p>
-          </div>
-          <div class="shrink-0 text-left sm:text-right">
-            <span id="smSimPlanBadge" class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 mb-1">무료 플랜 범위</span>
-            <p id="smSimMonthlyCost" class="text-xl font-extrabold text-slate-900 tabular-nums">$0.00 / 월</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4) 소스 용량 · 페이지 수 · 구조도 탐색기 (트리 UI) -->
-      <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-4 sm:p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-indigo-500 inline-block"></span>
-            소스 용량 · 페이지 수 · 구조도 탐색기
-          </h3>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold" role="group" aria-label="트리 필터">
-              <button type="button" data-tree-filter="all" onclick="filterStructureTree('all')" class="tree-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm cursor-pointer">전체</button>
-              <button type="button" data-tree-filter="source" onclick="filterStructureTree('source')" class="tree-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">소스 구조</button>
-              <button type="button" data-tree-filter="db" onclick="filterStructureTree('db')" class="tree-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">DB 테이블</button>
-            </div>
-            <button type="button" onclick="toggleStructureTreeAll(true)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 펼치기</button>
-            <button type="button" onclick="toggleStructureTreeAll(false)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 cursor-pointer">모두 접기</button>
-          </div>
-        </div>
-
-        <div id="smStructureSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-          <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-            <span class="text-[11px] text-slate-500 block">HTML 페이지</span>
-            <strong id="smSumHtmlCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
-          </div>
-          <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-            <span class="text-[11px] text-slate-500 block">API 엔드포인트</span>
-            <strong id="smSumApiCount" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
-          </div>
-          <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-            <span class="text-[11px] text-slate-500 block">총 소스 모듈 / 규모</span>
-            <strong id="smSumSourceSize" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
-          </div>
-          <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-            <span class="text-[11px] text-slate-500 block">D1 테이블 / 컬럼</span>
-            <strong id="smSumDbSchema" class="text-sm font-bold text-slate-800 tabular-nums">-</strong>
-          </div>
-        </div>
-
-        <div id="smStructureTreeContainer" class="space-y-2 text-xs"></div>
       </div>
     </section>
 
@@ -5448,10 +5613,15 @@
         }
       }
     }
-    // === 사이트 관리 계기판 (ADMIN 전용) ===
+    // === 사이트 관리 계기판 (ADMIN 전용: 4개 서브탭 + 무료·유료 플랜/경고 + 10줄 페이지네이션·검색) ===
+    const SITE_MANAGE_PAGE_SIZE = 10;
+    const SITE_CF_REF_STORAGE_KEY = 'sm_cf_dashboard_ref_v1';
     let siteManageCache = null;
+    let siteManageActiveTab = 'overview';
     let siteSimMultiplier = 1;
-    let siteTreeFilterMode = 'all';
+    let siteRecentLoginsPage = 1;
+    let siteSourcePage = 1;
+    let siteDbPage = 1;
 
     function formatBytesReadable(bytes) {
       const n = Number(bytes || 0);
@@ -5484,11 +5654,181 @@
       el.classList.remove('hidden');
     }
 
+    function switchSiteManageTab(tab) {
+      const tabs = {
+        overview: { btnId: 'smTabBtnOverview', panelId: 'smPanelOverview' },
+        usage: { btnId: 'smTabBtnUsage', panelId: 'smPanelUsage' },
+        source: { btnId: 'smTabBtnSource', panelId: 'smPanelSource' },
+        db: { btnId: 'smTabBtnDb', panelId: 'smPanelDb' }
+      };
+      siteManageActiveTab = tabs[tab] ? tab : 'overview';
+      const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
+      const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
+
+      Object.entries(tabs).forEach(([key, cfg]) => {
+        const isActive = key === siteManageActiveTab;
+        const btn = document.getElementById(cfg.btnId);
+        const panel = document.getElementById(cfg.panelId);
+        if (btn) {
+          btn.className = isActive ? activeCls : inactiveCls;
+          btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+        if (panel) {
+          panel.classList.toggle('hidden', !isActive);
+        }
+      });
+    }
+
+    function paginateSiteList(items, requestedPage, pageSize = SITE_MANAGE_PAGE_SIZE) {
+      const total = items.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.min(Math.max(1, Number(requestedPage) || 1), totalPages);
+      const startIdx = (page - 1) * pageSize;
+      const endIdx = Math.min(startIdx + pageSize, total);
+      return {
+        items: items.slice(startIdx, endIdx),
+        total,
+        page,
+        totalPages,
+        startIdx,
+        endIdx
+      };
+    }
+
+    function renderSitePaginationBar(containerId, pageInfo, onPageFnName) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      const { total, page, totalPages, startIdx, endIdx } = pageInfo;
+      if (total === 0) {
+        container.innerHTML = '';
+        return;
+      }
+
+      // 표시할 페이지 번호 목록 (최대 5개 윈도우)
+      const pages = [];
+      let winStart = Math.max(1, page - 2);
+      let winEnd = Math.min(totalPages, winStart + 4);
+      if (winEnd - winStart < 4) {
+        winStart = Math.max(1, winEnd - 4);
+      }
+      if (winStart > 1) {
+        pages.push(1);
+        if (winStart > 2) pages.push('...');
+      }
+      for (let p = winStart; p <= winEnd; p++) pages.push(p);
+      if (winEnd < totalPages) {
+        if (winEnd < totalPages - 1) pages.push('...');
+        pages.push(totalPages);
+      }
+
+      const pageButtonsHtml = pages.map(p => {
+        if (p === '...') {
+          return '<span class="px-1 text-slate-400 select-none">…</span>';
+        }
+        const isCurrent = p === page;
+        const cls = isCurrent
+          ? 'min-w-[26px] h-6 px-1.5 rounded-md bg-blue-600 text-white font-bold text-[11px] cursor-default'
+          : 'min-w-[26px] h-6 px-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium text-[11px] cursor-pointer';
+        return `<button type="button" ${isCurrent ? 'aria-current="page" disabled' : `onclick="${onPageFnName}(${p})"`} class="${cls}">${p}</button>`;
+      }).join('');
+
+      container.innerHTML = `
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span class="tabular-nums">총 <b>${total.toLocaleString('ko-KR')}</b>건 중 ${startIdx + 1}~${endIdx} (${page}/${totalPages} 페이지)</span>
+          <div class="flex items-center gap-1 flex-wrap">
+            <button type="button" ${page <= 1 ? 'disabled' : `onclick="${onPageFnName}(${page - 1})"`}
+                    class="px-2 h-6 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-700 cursor-pointer">
+              이전
+            </button>
+            ${pageButtonsHtml}
+            <button type="button" ${page >= totalPages ? 'disabled' : `onclick="${onPageFnName}(${page + 1})"`}
+                    class="px-2 h-6 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium text-slate-700 cursor-pointer">
+              다음
+            </button>
+          </div>
+        </div>`;
+    }
+
+    function loadSiteCfDashboardRef() {
+      try {
+        const raw = localStorage.getItem(SITE_CF_REF_STORAGE_KEY);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function syncSiteCfRefInputs() {
+      const ref = loadSiteCfDashboardRef();
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v !== undefined && v !== null && v !== '' ? String(v) : '';
+      };
+      setVal('smCfInputFnReqs', ref?.daily_fn_reqs);
+      setVal('smCfInputReads', ref?.daily_reads);
+      setVal('smCfInputWrites', ref?.daily_writes);
+      setVal('smCfInputStorageMb', ref?.storage_mb);
+      setVal('smCfInputBuilds', ref?.monthly_builds);
+      setVal('smCfInputNote', ref?.note);
+      const chk = document.getElementById('smCfUseForQuota');
+      if (chk) chk.checked = Boolean(ref?.use_for_quota);
+
+      const statusEl = document.getElementById('smCfRefStatus');
+      if (statusEl) {
+        if (ref && (ref.daily_fn_reqs || ref.daily_reads || ref.daily_writes || ref.storage_mb || ref.monthly_builds)) {
+          const modeLabel = ref.use_for_quota ? '실측치 반영 중' : '참고용 저장됨';
+          statusEl.textContent = `${modeLabel}${ref.note ? ` · ${ref.note}` : ''}`;
+          statusEl.className = ref.use_for_quota ? 'text-[11px] font-bold text-blue-600' : 'text-[11px] font-semibold text-emerald-700';
+        } else {
+          statusEl.textContent = '미입력 (서버 추정치 사용 중)';
+          statusEl.className = 'text-[11px] font-medium text-slate-400';
+        }
+      }
+    }
+
+    function saveSiteCfDashboardRef() {
+      const numOrNull = (id) => {
+        const raw = document.getElementById(id)?.value;
+        if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+        const n = Number(raw);
+        return Number.isFinite(n) && n >= 0 ? n : null;
+      };
+      const payload = {
+        daily_fn_reqs: numOrNull('smCfInputFnReqs'),
+        daily_reads: numOrNull('smCfInputReads'),
+        daily_writes: numOrNull('smCfInputWrites'),
+        storage_mb: numOrNull('smCfInputStorageMb'),
+        monthly_builds: numOrNull('smCfInputBuilds'),
+        note: String(document.getElementById('smCfInputNote')?.value || '').trim().slice(0, 80),
+        use_for_quota: Boolean(document.getElementById('smCfUseForQuota')?.checked),
+        saved_at: new Date().toISOString()
+      };
+      try {
+        localStorage.setItem(SITE_CF_REF_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_) {}
+      syncSiteCfRefInputs();
+      if (siteManageCache) {
+        renderSiteManageQuotaAndSimulation(siteManageCache);
+      }
+    }
+
+    function resetSiteCfDashboardRef() {
+      try {
+        localStorage.removeItem(SITE_CF_REF_STORAGE_KEY);
+      } catch (_) {}
+      syncSiteCfRefInputs();
+      if (siteManageCache) {
+        renderSiteManageQuotaAndSimulation(siteManageCache);
+      }
+    }
+
     async function loadSiteManageStats(force = false) {
       if (!isCurrentUserAdmin) {
         showSiteManageStatus('관리자(ADMIN) 권한이 필요합니다.', true);
         return;
       }
+      syncSiteCfRefInputs();
       if (!force && siteManageCache) {
         renderSiteManageDashboard(siteManageCache);
         return;
@@ -5522,8 +5862,15 @@
 
       const traffic = data.traffic || {};
       const db = data.db || {};
+      const structure = data.structure || {};
 
-      // 1) 상단 요약 카드
+      // 서브탭 배지 갱신
+      const srcBadge = document.getElementById('smTabSourceBadge');
+      const dbBadgeTab = document.getElementById('smTabDbBadge');
+      if (srcBadge) srcBadge.textContent = `${Number(structure.total_source_files || 0)}`;
+      if (dbBadgeTab) dbBadgeTab.textContent = `${Number(db.table_count || 0)}`;
+
+      // 1) 개요·계기판 상단 요약 카드
       const elTodayLogins = document.getElementById('smTodayLogins');
       const elTodaySub = document.getElementById('smTodayLoginSub');
       const elWeekLogins = document.getElementById('smWeekLogins');
@@ -5597,27 +5944,10 @@
           </tr>`).join('');
       }
 
-      // 최근 접속 로그 8건
-      const recentList = document.getElementById('smRecentLoginsList');
-      if (recentList) {
-        const logs = traffic.recent_logins || [];
-        recentList.innerHTML = logs.length
-          ? logs.map(l => {
-              const isOk = l.login_status === 'SUCCESS';
-              const badgeCls = isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700';
-              return `
-                <div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-50 border border-slate-100">
-                  <span class="truncate font-medium text-slate-700">${escapeHtml(l.user_id || '-')} <span class="text-slate-400">(${escapeHtml(l.ip_address || '-')})</span></span>
-                  <span class="flex items-center gap-1.5 shrink-0 tabular-nums">
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${escapeHtml(l.login_status || '-')}</span>
-                    <span class="text-slate-400">${escapeHtml(String(l.attempt_time || '').slice(5, 16))}</span>
-                  </span>
-                </div>`;
-            }).join('')
-          : '<p class="text-slate-400">접속 로그가 없습니다.</p>';
-      }
+      // 최근 접속 로그 (검색 + 10줄 페이지네이션)
+      renderSiteRecentLogins(data);
 
-      // 2) DB 용량 및 증가 추이 계기판
+      // 2) 사용량·플랜·경고 탭
       const freeStorageBytes = data.quota?.d1_free?.storage_bytes || (5 * 1024 * 1024 * 1024);
       const effectiveBytes = Number(db.effective_bytes || db.estimated_bytes || 0);
       const storagePct = Math.min(100, (effectiveBytes / freeStorageBytes) * 100);
@@ -5635,32 +5965,58 @@
         dbStorageSub.textContent = `레코드 합산 추정 ${formatBytesReadable(db.estimated_bytes || 0)} · ${actualInfo}`;
       }
 
-      const dbTablesBody = document.getElementById('smDbTablesBody');
-      if (dbTablesBody) {
-        const tables = db.tables || [];
-        const totalEst = Math.max(1, Number(db.estimated_bytes || 0));
-        dbTablesBody.innerHTML = tables.map(t => {
-          const sharePct = ((Number(t.estimated_bytes || 0) / totalEst) * 100).toFixed(1);
-          const todayStr = t.today_new === null ? '-' : (t.today_new > 0 ? `+${t.today_new.toLocaleString('ko-KR')}` : '0');
-          const weekStr = t.recent_7d_new === null ? '-' : (t.recent_7d_new > 0 ? `+${t.recent_7d_new.toLocaleString('ko-KR')}` : '0');
-          return `
-            <tr class="hover:bg-slate-50/70">
-              <td class="py-2 px-3 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(t.name)}</td>
-              <td class="py-2 px-3 text-slate-500 hidden md:table-cell">${escapeHtml(t.description || '')}</td>
-              <td class="py-2 px-3 text-right font-semibold text-slate-800">${Number(t.row_count || 0).toLocaleString('ko-KR')}</td>
-              <td class="py-2 px-3 text-right ${t.today_new > 0 ? 'text-blue-600 font-bold' : 'text-slate-400'}">${todayStr}</td>
-              <td class="py-2 px-3 text-right ${t.recent_7d_new > 0 ? 'text-emerald-600 font-semibold' : 'text-slate-400'}">${weekStr}</td>
-              <td class="py-2 px-3 text-right text-slate-700">${formatBytesReadable(t.estimated_bytes)}</td>
-              <td class="py-2 px-3 text-right text-slate-500">${sharePct}%</td>
-            </tr>`;
-        }).join('');
-      }
-
-      // 3) 무료 한도 & 시뮬레이션
       renderSiteManageQuotaAndSimulation(data);
 
-      // 4) 구조도 탐색기 트리
-      renderSiteStructureTree(data);
+      // 3) 소스 구조 탭 (카테고리 옵션 갱신 + 검색 + 10줄 페이지네이션)
+      populateSiteSourceCategoryOptions(data);
+      renderSiteSourceTab(data);
+
+      // 4) DB 테이블 탭 (검색 + 10줄 페이지네이션)
+      renderSiteDbTab(data);
+    }
+
+    function onSiteRecentLoginsSearch() {
+      siteRecentLoginsPage = 1;
+      if (siteManageCache) renderSiteRecentLogins(siteManageCache);
+    }
+
+    function setSiteRecentLoginsPage(page) {
+      siteRecentLoginsPage = page;
+      if (siteManageCache) renderSiteRecentLogins(siteManageCache);
+    }
+
+    function renderSiteRecentLogins(data) {
+      const recentList = document.getElementById('smRecentLoginsList');
+      if (!recentList) return;
+      const query = (document.getElementById('smRecentLoginsSearch')?.value || '').trim().toLowerCase();
+      const allLogs = data.traffic?.recent_logins || [];
+      const filtered = query
+        ? allLogs.filter(l =>
+            String(l.user_id || '').toLowerCase().includes(query)
+            || String(l.ip_address || '').toLowerCase().includes(query)
+            || String(l.login_status || '').toLowerCase().includes(query)
+            || String(l.attempt_time || '').toLowerCase().includes(query))
+        : allLogs;
+
+      const pageInfo = paginateSiteList(filtered, siteRecentLoginsPage, SITE_MANAGE_PAGE_SIZE);
+      siteRecentLoginsPage = pageInfo.page;
+
+      recentList.innerHTML = pageInfo.items.length
+        ? pageInfo.items.map(l => {
+            const isOk = l.login_status === 'SUCCESS';
+            const badgeCls = isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700';
+            return `
+              <div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-50 border border-slate-100">
+                <span class="truncate font-medium text-slate-700">${escapeHtml(l.user_id || '-')} <span class="text-slate-400">(${escapeHtml(l.ip_address || '-')})</span></span>
+                <span class="flex items-center gap-1.5 shrink-0 tabular-nums">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${escapeHtml(l.login_status || '-')}</span>
+                  <span class="text-slate-400">${escapeHtml(String(l.attempt_time || '').slice(5, 16))}</span>
+                </span>
+              </div>`;
+          }).join('')
+        : '<p class="py-3 text-center text-slate-400">일치하는 접속 로그가 없습니다.</p>';
+
+      renderSitePaginationBar('smRecentLoginsPagination', pageInfo, 'setSiteRecentLoginsPage');
     }
 
     function setSiteSimMultiplier(mult) {
@@ -5682,90 +6038,125 @@
       const d1Paid = quota.d1_paid || {};
       const fnFree = quota.functions_free || {};
       const fnPaid = quota.functions_paid || {};
+      const pagesFree = quota.pages_free || {};
       const db = data.db || {};
+      const cfRef = loadSiteCfDashboardRef();
+      const useRef = Boolean(cfRef && cfRef.use_for_quota);
 
-      const curBytes = Number(db.effective_bytes || db.estimated_bytes || 0);
-      const curDailyReads = Number(quota.estimated_daily_reads || 0);
-      const curDailyWrites = Number(quota.estimated_daily_writes || 0);
-      const curDailyFnReqs = Number(quota.estimated_daily_functions_requests || 0);
+      const curBytes = (useRef && cfRef.storage_mb !== null)
+        ? cfRef.storage_mb * 1024 * 1024
+        : Number(db.effective_bytes || db.estimated_bytes || 0);
+      const curDailyReads = (useRef && cfRef.daily_reads !== null)
+        ? cfRef.daily_reads
+        : Number(quota.estimated_daily_reads || 0);
+      const curDailyWrites = (useRef && cfRef.daily_writes !== null)
+        ? cfRef.daily_writes
+        : Number(quota.estimated_daily_writes || 0);
+      const curDailyFnReqs = (useRef && cfRef.daily_fn_reqs !== null)
+        ? cfRef.daily_fn_reqs
+        : Number(quota.estimated_daily_functions_requests || 0);
+      const curMonthlyBuilds = (cfRef && cfRef.monthly_builds !== null)
+        ? cfRef.monthly_builds
+        : 0;
 
       const freeStorageLimit = Number(d1Free.storage_bytes || (5 * 1024 * 1024 * 1024));
       const freeReadLimit = Number(d1Free.daily_reads || 5_000_000);
       const freeWriteLimit = Number(d1Free.daily_writes || 100_000);
       const freeFnReqLimit = Number(fnFree.daily_requests || 100_000);
+      const freePagesBuildLimit = Number(pagesFree.monthly_builds || 500);
 
       const mult = siteSimMultiplier;
       const simBytes = curBytes * mult;
       const simDailyReads = curDailyReads * mult;
       const simDailyWrites = curDailyWrites * mult;
       const simDailyFnReqs = curDailyFnReqs * mult;
+      const simMonthlyBuilds = curMonthlyBuilds * mult;
       const simMonthlyReads = simDailyReads * 30;
       const simMonthlyWrites = simDailyWrites * 30;
       const simMonthlyFnReqs = simDailyFnReqs * 30;
 
-      const freeStoragePct = Math.min(100, (simBytes / (freeStorageLimit || 1)) * 100);
-      const freeReadPct = Math.min(100, (simDailyReads / (freeReadLimit || 1)) * 100);
-      const freeWritePct = Math.min(100, (simDailyWrites / (freeWriteLimit || 1)) * 100);
-      const freeFnReqPct = Math.min(100, (simDailyFnReqs / (freeFnReqLimit || 1)) * 100);
+      const rawStoragePct = (simBytes / (freeStorageLimit || 1)) * 100;
+      const rawReadPct = (simDailyReads / (freeReadLimit || 1)) * 100;
+      const rawWritePct = (simDailyWrites / (freeWriteLimit || 1)) * 100;
+      const rawFnReqPct = (simDailyFnReqs / (freeFnReqLimit || 1)) * 100;
+      const rawPagesBuildPct = (simMonthlyBuilds / (freePagesBuildLimit || 1)) * 100;
 
-      const setBar = (pctId, barId, descId, pct, descText, baseColor) => {
+      const setBar = (pctId, barId, descId, rawPct, descText, baseColor) => {
+        const clampedPct = Math.min(100, rawPct);
         const pctEl = document.getElementById(pctId);
         const barEl = document.getElementById(barId);
         const descEl = document.getElementById(descId);
-        if (pctEl) pctEl.textContent = `${pct.toFixed(2)}%`;
+        if (pctEl) {
+          pctEl.textContent = `${rawPct.toFixed(2)}%`;
+          pctEl.className = rawPct >= 85
+            ? 'font-bold text-rose-600 tabular-nums'
+            : (rawPct >= 70 ? 'font-bold text-amber-600 tabular-nums' : 'font-bold text-slate-800 tabular-nums');
+        }
         if (barEl) {
-          barEl.style.width = `${Math.max(pct > 0 ? 0.8 : 0, pct).toFixed(2)}%`;
-          barEl.className = `h-full rounded-full ${pct >= 90 ? 'bg-rose-500' : baseColor}`;
+          barEl.style.width = `${Math.max(clampedPct > 0 ? 0.8 : 0, clampedPct).toFixed(2)}%`;
+          const barColor = rawPct >= 85 ? 'bg-rose-500' : (rawPct >= 70 ? 'bg-amber-500' : baseColor);
+          barEl.className = `h-full rounded-full transition-all duration-300 ${barColor}`;
         }
         if (descEl) descEl.textContent = descText;
       };
 
-      setBar(
-        'smQuotaStoragePct',
-        'smQuotaStorageBar',
-        'smQuotaStorageDesc',
-        freeStoragePct,
-        `예상 ${formatBytesReadable(simBytes)} / 무료 5.00 GB`,
-        'bg-blue-500'
-      );
-      setBar(
-        'smQuotaReadPct',
-        'smQuotaReadBar',
-        'smQuotaReadDesc',
-        freeReadPct,
-        `일 ${formatCompactCount(simDailyReads)} (월 ${formatCompactCount(simMonthlyReads)}) / 무료 일 5M`,
-        'bg-indigo-500'
-      );
-      setBar(
-        'smQuotaWritePct',
-        'smQuotaWriteBar',
-        'smQuotaWriteDesc',
-        freeWritePct,
-        `일 ${formatCompactCount(simDailyWrites)} (월 ${formatCompactCount(simMonthlyWrites)}) / 무료 일 100K`,
-        'bg-amber-500'
-      );
-      setBar(
-        'smQuotaFnReqPct',
-        'smQuotaFnReqBar',
-        'smQuotaFnReqDesc',
-        freeFnReqPct,
-        `일 ${formatCompactCount(simDailyFnReqs)} (월 ${formatCompactCount(simMonthlyFnReqs)}) / 무료 일 100K`,
-        'bg-emerald-500'
-      );
+      setBar('smQuotaStoragePct', 'smQuotaStorageBar', 'smQuotaStorageDesc', rawStoragePct, `예상 ${formatBytesReadable(simBytes)} / 무료 5.00 GB`, 'bg-blue-500');
+      setBar('smQuotaReadPct', 'smQuotaReadBar', 'smQuotaReadDesc', rawReadPct, `일 ${formatCompactCount(simDailyReads)} (월 ${formatCompactCount(simMonthlyReads)}) / 무료 일 5M`, 'bg-indigo-500');
+      setBar('smQuotaWritePct', 'smQuotaWriteBar', 'smQuotaWriteDesc', rawWritePct, `일 ${formatCompactCount(simDailyWrites)} (월 ${formatCompactCount(simMonthlyWrites)}) / 무료 일 100K`, 'bg-amber-500');
+      setBar('smQuotaFnReqPct', 'smQuotaFnReqBar', 'smQuotaFnReqDesc', rawFnReqPct, `일 ${formatCompactCount(simDailyFnReqs)} (월 ${formatCompactCount(simMonthlyFnReqs)}) / 무료 일 100K`, 'bg-emerald-500');
+      setBar('smQuotaPagesBuildPct', 'smQuotaPagesBuildBar', 'smQuotaPagesBuildDesc', rawPagesBuildPct, `월 ${Math.round(simMonthlyBuilds).toLocaleString('ko-KR')}회 / 무료 월 500회`, 'bg-violet-500');
+
+      // 임계치 경고 배너 (70% 주의, 85% 이상 유료 전환 추천)
+      const metrics = [
+        { label: 'D1 저장공간', pct: rawStoragePct },
+        { label: '일일 Row Read', pct: rawReadPct },
+        { label: '일일 Row Write', pct: rawWritePct },
+        { label: '일일 Functions 요청', pct: rawFnReqPct },
+        { label: 'Pages 월간 빌드', pct: rawPagesBuildPct }
+      ];
+      const maxPct = Math.max(...metrics.map(m => m.pct));
+      const warnItems = metrics.filter(m => m.pct >= 70 && m.pct < 85);
+      const critItems = metrics.filter(m => m.pct >= 85);
+
+      const alertBanner = document.getElementById('smQuotaAlertBanner');
+      const tabWarnBadge = document.getElementById('smTabUsageWarnBadge');
+
+      if (alertBanner) {
+        if (critItems.length > 0) {
+          const detail = critItems.map(i => `${i.label} (${i.pct.toFixed(1)}%)`).join(', ');
+          alertBanner.className = 'rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2';
+          alertBanner.innerHTML = `<div><strong class="font-bold">유료 전환 추천 (85% 이상 도달 · ${mult}x 기준):</strong> ${escapeHtml(detail)} — Workers Paid($5/월) 전환을 권장합니다.</div>`;
+          alertBanner.classList.remove('hidden');
+        } else if (warnItems.length > 0) {
+          const detail = warnItems.map(i => `${i.label} (${i.pct.toFixed(1)}%)`).join(', ');
+          alertBanner.className = 'rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2';
+          alertBanner.innerHTML = `<div><strong class="font-bold">주의 (70% 이상 도달 · ${mult}x 기준):</strong> ${escapeHtml(detail)} — 무료 한도 임계치에 근접했습니다.</div>`;
+          alertBanner.classList.remove('hidden');
+        } else {
+          alertBanner.className = 'rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-800';
+          alertBanner.innerHTML = `<strong class="font-bold">무료 한도 여유 (${mult}x 기준):</strong> 모든 항목이 임계치(70%) 미만입니다. (최고 사용률 ${maxPct.toFixed(2)}%)`;
+          alertBanner.classList.remove('hidden');
+        }
+      }
+
+      if (tabWarnBadge) {
+        if (critItems.length > 0) {
+          tabWarnBadge.textContent = '전환추천';
+          tabWarnBadge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700';
+        } else if (warnItems.length > 0) {
+          tabWarnBadge.textContent = '주의';
+          tabWarnBadge.className = 'px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700';
+        } else {
+          tabWarnBadge.className = 'hidden';
+        }
+      }
 
       const exceededItems = [];
-      if (simBytes > freeStorageLimit) {
-        exceededItems.push(`저장공간 (${formatBytesReadable(simBytes)} / 5 GB)`);
-      }
-      if (simDailyReads > freeReadLimit) {
-        exceededItems.push(`일 Row Read (${formatCompactCount(simDailyReads)} / 5M)`);
-      }
-      if (simDailyWrites > freeWriteLimit) {
-        exceededItems.push(`일 Row Write (${formatCompactCount(simDailyWrites)} / 100K)`);
-      }
-      if (simDailyFnReqs > freeFnReqLimit) {
-        exceededItems.push(`일 Functions 요청 (${formatCompactCount(simDailyFnReqs)} / 100K)`);
-      }
+      if (simBytes > freeStorageLimit) exceededItems.push(`저장공간 (${formatBytesReadable(simBytes)} / 5 GB)`);
+      if (simDailyReads > freeReadLimit) exceededItems.push(`일 Row Read (${formatCompactCount(simDailyReads)} / 5M)`);
+      if (simDailyWrites > freeWriteLimit) exceededItems.push(`일 Row Write (${formatCompactCount(simDailyWrites)} / 100K)`);
+      if (simDailyFnReqs > freeFnReqLimit) exceededItems.push(`일 Functions 요청 (${formatCompactCount(simDailyFnReqs)} / 100K)`);
+      if (simMonthlyBuilds > freePagesBuildLimit) exceededItems.push(`Pages 월 빌드 (${Math.round(simMonthlyBuilds)} / 500회)`);
       const exceedsFree = exceededItems.length > 0;
 
       let monthlyCost = 0;
@@ -5803,7 +6194,7 @@
       }
       if (simPlanBadge) {
         if (exceedsFree) {
-          simPlanBadge.textContent = '유료 플랜 전환 필요';
+          simPlanBadge.textContent = 'Workers Paid 전환 필요';
           simPlanBadge.className = 'inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 mb-1';
         } else {
           simPlanBadge.textContent = '무료 플랜 범위';
@@ -5815,114 +6206,193 @@
       }
     }
 
-    function filterStructureTree(mode) {
-      siteTreeFilterMode = mode || 'all';
-      document.querySelectorAll('.tree-filter-btn').forEach(btn => {
-        const active = btn.dataset.treeFilter === siteTreeFilterMode;
-        btn.className = active
-          ? 'tree-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm cursor-pointer'
-          : 'tree-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
-      });
-      if (siteManageCache) {
-        renderSiteStructureTree(siteManageCache);
-      }
-    }
-
-    function toggleStructureTreeAll(expand) {
-      const container = document.getElementById('smStructureTreeContainer');
+    function toggleSiteManageTabTreeAll(tabKey, expand) {
+      const containerId = tabKey === 'db' ? 'smDbTreeContainer' : 'smSourceTreeContainer';
+      const container = document.getElementById(containerId);
       if (!container) return;
       container.querySelectorAll('details').forEach(d => {
         d.open = Boolean(expand);
       });
     }
 
-    function renderSiteStructureTree(data) {
-      const structure = data.structure || {};
-      const db = data.db || {};
-      const tables = db.tables || [];
-      const totalCols = tables.reduce((s, t) => s + Number(t.column_count || 0), 0);
+    function populateSiteSourceCategoryOptions(data) {
+      const select = document.getElementById('smSourceCategoryFilter');
+      if (!select) return;
+      const currentVal = select.value || 'all';
+      const categories = data.structure?.source_categories || [];
+      select.innerHTML = '<option value="all">전체 카테고리</option>' + categories.map(cat =>
+        `<option value="${escapeHtml(cat.id)}">${escapeHtml(cat.name)} (${cat.file_count})</option>`
+      ).join('');
+      if ([...select.options].some(o => o.value === currentVal)) {
+        select.value = currentVal;
+      }
+    }
 
+    function onSiteSourceSearch() {
+      siteSourcePage = 1;
+      if (siteManageCache) renderSiteSourceTab(siteManageCache);
+    }
+
+    function setSiteSourcePage(page) {
+      siteSourcePage = page;
+      if (siteManageCache) renderSiteSourceTab(siteManageCache);
+    }
+
+    function renderSiteSourceTab(data) {
+      const structure = data.structure || {};
       const elHtml = document.getElementById('smSumHtmlCount');
       const elApi = document.getElementById('smSumApiCount');
       const elSrc = document.getElementById('smSumSourceSize');
-      const elDb = document.getElementById('smSumDbSchema');
-
       if (elHtml) elHtml.textContent = `${Number(structure.html_page_count || 0)}개 페이지`;
       if (elApi) elApi.textContent = `${Number(structure.api_endpoint_count || 0)}개 API`;
       if (elSrc) elSrc.textContent = `${Number(structure.total_source_files || 0)}개 · ${formatBytesReadable(structure.total_source_bytes || 0)}`;
-      if (elDb) elDb.textContent = `${tables.length}개 테이블 · ${totalCols}개 컬럼`;
 
-      const container = document.getElementById('smStructureTreeContainer');
+      const container = document.getElementById('smSourceTreeContainer');
       if (!container) return;
 
-      const showSource = siteTreeFilterMode === 'all' || siteTreeFilterMode === 'source';
-      const showDb = siteTreeFilterMode === 'all' || siteTreeFilterMode === 'db';
-      const parts = [];
+      const query = (document.getElementById('smSourceSearch')?.value || '').trim().toLowerCase();
+      const catFilter = document.getElementById('smSourceCategoryFilter')?.value || 'all';
 
-      if (showSource) {
-        const categoriesHtml = (structure.source_categories || []).map(cat => {
-          const itemsHtml = (cat.items || []).map(item => `
-            <li class="flex flex-wrap items-center justify-between gap-2 py-1 px-2.5 rounded hover:bg-slate-50 border-l-2 border-slate-200">
+      const flatItems = [];
+      (structure.source_categories || []).forEach(cat => {
+        if (catFilter !== 'all' && cat.id !== catFilter) return;
+        (cat.items || []).forEach(item => {
+          const hay = `${cat.name} ${item.name} ${item.path} ${item.role || ''}`.toLowerCase();
+          if (!query || hay.includes(query)) {
+            flatItems.push({
+              catId: cat.id,
+              catName: cat.name,
+              catPath: cat.path,
+              ...item
+            });
+          }
+        });
+      });
+
+      const pageInfo = paginateSiteList(flatItems, siteSourcePage, SITE_MANAGE_PAGE_SIZE);
+      siteSourcePage = pageInfo.page;
+
+      if (pageInfo.items.length === 0) {
+        container.innerHTML = '<div class="py-8 text-center text-slate-400 border border-slate-200 rounded-xl">일치하는 소스 모듈이 없습니다.</div>';
+        renderSitePaginationBar('smSourcePagination', pageInfo, 'setSiteSourcePage');
+        return;
+      }
+
+      // 현재 페이지(최대 10건)를 카테고리별 <details>로 묶어 표시
+      const grouped = new Map();
+      pageInfo.items.forEach(item => {
+        if (!grouped.has(item.catId)) {
+          grouped.set(item.catId, { name: item.catName, path: item.catPath, items: [] });
+        }
+        grouped.get(item.catId).items.push(item);
+      });
+
+      container.innerHTML = Array.from(grouped.values()).map(grp => {
+        const groupBytes = grp.items.reduce((s, it) => s + Number(it.bytes || 0), 0);
+        const itemsHtml = grp.items.map(item => `
+          <li class="flex flex-wrap items-center justify-between gap-2 py-1.5 px-2.5 rounded hover:bg-slate-50 border-l-2 border-blue-200">
+            <div class="flex items-center gap-2 min-w-0">
+              <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(item.path)}</code>
+              <span class="text-[11px] text-slate-500 truncate">${escapeHtml(item.role || '')}</span>
+            </div>
+            <span class="text-[11px] font-medium text-slate-600 tabular-nums shrink-0">${formatBytesReadable(item.bytes)}</span>
+          </li>`).join('');
+
+        return `
+          <details class="rounded-lg border border-slate-200 bg-white" open>
+            <summary class="cursor-pointer select-none px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 font-semibold text-slate-700">
+              <span>${escapeHtml(grp.name)} <span class="text-[11px] font-normal text-slate-400">(${escapeHtml(grp.path)})</span></span>
+              <span class="text-[11px] text-blue-600 font-bold tabular-nums shrink-0">${grp.items.length}개 · ${formatBytesReadable(groupBytes)}</span>
+            </summary>
+            <ul class="px-3 pb-2.5 pt-1 space-y-1">${itemsHtml}</ul>
+          </details>`;
+      }).join('');
+
+      renderSitePaginationBar('smSourcePagination', pageInfo, 'setSiteSourcePage');
+    }
+
+    function onSiteDbSearch() {
+      siteDbPage = 1;
+      if (siteManageCache) renderSiteDbTab(siteManageCache);
+    }
+
+    function setSiteDbPage(page) {
+      siteDbPage = page;
+      if (siteManageCache) renderSiteDbTab(siteManageCache);
+    }
+
+    function renderSiteDbTab(data) {
+      const db = data.db || {};
+      const tables = db.tables || [];
+      const totalCols = tables.reduce((s, t) => s + Number(t.column_count || 0), 0);
+      const totalEst = Math.max(1, Number(db.estimated_bytes || 0));
+
+      const elTblCnt = document.getElementById('smSumDbTableCount');
+      const elColCnt = document.getElementById('smSumDbColCount');
+      const elRowCnt = document.getElementById('smSumDbRowCount');
+      const elEstBytes = document.getElementById('smSumDbEstBytes');
+
+      if (elTblCnt) elTblCnt.textContent = `${tables.length}개`;
+      if (elColCnt) elColCnt.textContent = `${totalCols}개`;
+      if (elRowCnt) elRowCnt.textContent = `${Number(db.total_rows || 0).toLocaleString('ko-KR')}행`;
+      if (elEstBytes) elEstBytes.textContent = formatBytesReadable(db.effective_bytes || db.estimated_bytes || 0);
+
+      const container = document.getElementById('smDbTreeContainer');
+      if (!container) return;
+
+      const query = (document.getElementById('smDbSearch')?.value || '').trim().toLowerCase();
+      const filtered = query
+        ? tables.filter(t => {
+            const colMatch = (t.columns || []).some(c => String(c.name || '').toLowerCase().includes(query));
+            return String(t.name || '').toLowerCase().includes(query)
+              || String(t.description || '').toLowerCase().includes(query)
+              || colMatch;
+          })
+        : tables;
+
+      const pageInfo = paginateSiteList(filtered, siteDbPage, SITE_MANAGE_PAGE_SIZE);
+      siteDbPage = pageInfo.page;
+
+      if (pageInfo.items.length === 0) {
+        container.innerHTML = '<div class="py-8 text-center text-slate-400 border border-slate-200 rounded-xl">일치하는 DB 테이블이 없습니다.</div>';
+        renderSitePaginationBar('smDbPagination', pageInfo, 'setSiteDbPage');
+        return;
+      }
+
+      container.innerHTML = pageInfo.items.map(t => {
+        const sharePct = ((Number(t.estimated_bytes || 0) / totalEst) * 100).toFixed(1);
+        const todayStr = t.today_new === null ? '-' : (t.today_new > 0 ? `+${t.today_new.toLocaleString('ko-KR')}` : '0');
+        const weekStr = t.recent_7d_new === null ? '-' : (t.recent_7d_new > 0 ? `+${t.recent_7d_new.toLocaleString('ko-KR')}` : '0');
+        const colsHtml = (t.columns || []).map(c => `
+          <li class="flex items-center justify-between gap-2 py-0.5 px-2 rounded hover:bg-slate-50 border-l-2 border-emerald-200">
+            <span class="flex items-center gap-1.5">
+              <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(c.name)}</code>
+              ${c.pk ? '<span class="text-[10px] font-bold px-1 rounded bg-amber-100 text-amber-800">PK</span>' : ''}
+              ${c.notnull && !c.pk ? '<span class="text-[10px] px-1 rounded bg-slate-100 text-slate-600">NOT NULL</span>' : ''}
+            </span>
+            <span class="text-[11px] text-slate-500 font-mono">${escapeHtml(c.type || 'TEXT')}</span>
+          </li>`).join('');
+
+        return `
+          <details class="rounded-lg border border-slate-200 bg-white">
+            <summary class="cursor-pointer select-none px-3 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50">
               <div class="flex items-center gap-2 min-w-0">
-                <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(item.path)}</code>
-                <span class="text-[11px] text-slate-500 truncate">${escapeHtml(item.role || '')}</span>
+                <span class="font-bold text-slate-800">${escapeHtml(t.name)}</span>
+                <span class="text-[11px] text-slate-500 truncate">${escapeHtml(t.description || '')}</span>
               </div>
-              <span class="text-[11px] font-medium text-slate-600 tabular-nums shrink-0">${formatBytesReadable(item.bytes)}</span>
-            </li>`).join('');
-
-          return `
-            <details class="rounded-lg border border-slate-200 bg-white" open>
-              <summary class="cursor-pointer select-none px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 font-semibold text-slate-700">
-                <span>${escapeHtml(cat.name)} <span class="text-[11px] font-normal text-slate-400">(${escapeHtml(cat.path)})</span></span>
-                <span class="text-[11px] text-blue-600 font-bold tabular-nums shrink-0">${cat.file_count}개 · ${formatBytesReadable(cat.total_bytes)}</span>
-              </summary>
-              <ul class="px-3 pb-2.5 pt-1 space-y-1">${itemsHtml}</ul>
-            </details>`;
-        }).join('');
-
-        parts.push(`
-          <details class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5" open>
-            <summary class="cursor-pointer select-none px-1.5 py-1 flex items-center justify-between gap-2 font-bold text-slate-800">
-              <span>웹 소스 구조 (sleepingant / my-web)</span>
-              <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 tabular-nums">${Number(structure.total_source_files || 0)}개 · ${formatBytesReadable(structure.total_source_bytes || 0)}</span>
+              <div class="flex items-center gap-2.5 text-[11px] tabular-nums shrink-0">
+                <span class="text-slate-700 font-semibold">${Number(t.row_count || 0).toLocaleString('ko-KR')}행</span>
+                <span class="${t.today_new > 0 ? 'text-blue-600 font-bold' : 'text-slate-400'}">오늘 ${todayStr}</span>
+                <span class="${t.recent_7d_new > 0 ? 'text-emerald-600 font-semibold' : 'text-slate-400'}">7일 ${weekStr}</span>
+                <span class="text-emerald-700 font-bold">${formatBytesReadable(t.estimated_bytes)} (${sharePct}%)</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">${t.column_count}컬럼</span>
+              </div>
             </summary>
-            <div class="mt-2 space-y-2">${categoriesHtml}</div>
-          </details>`);
-      }
+            <ul class="px-3 pb-2.5 pt-1 space-y-0.5 border-t border-slate-100">${colsHtml}</ul>
+          </details>`;
+      }).join('');
 
-      if (showDb) {
-        const dbTablesHtml = tables.map(t => {
-          const colsHtml = (t.columns || []).map(c => `
-            <li class="flex items-center justify-between gap-2 py-0.5 px-2 rounded hover:bg-slate-50 border-l-2 border-emerald-200">
-              <span class="flex items-center gap-1.5">
-                <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(c.name)}</code>
-                ${c.pk ? '<span class="text-[10px] font-bold px-1 rounded bg-amber-100 text-amber-800">PK</span>' : ''}
-                ${c.notnull && !c.pk ? '<span class="text-[10px] px-1 rounded bg-slate-100 text-slate-600">NOT NULL</span>' : ''}
-              </span>
-              <span class="text-[11px] text-slate-500 font-mono">${escapeHtml(c.type || 'TEXT')}</span>
-            </li>`).join('');
-
-          return `
-            <details class="rounded-lg border border-slate-200 bg-white">
-              <summary class="cursor-pointer select-none px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 font-semibold text-slate-700">
-                <span>${escapeHtml(t.name)} <span class="text-[11px] font-normal text-slate-400">(${escapeHtml(t.description || '')})</span></span>
-                <span class="text-[11px] text-emerald-700 font-bold tabular-nums shrink-0">${Number(t.row_count || 0).toLocaleString('ko-KR')}행 · ${t.column_count}컬럼 · ${formatBytesReadable(t.estimated_bytes)}</span>
-              </summary>
-              <ul class="px-3 pb-2.5 pt-1 space-y-0.5">${colsHtml}</ul>
-            </details>`;
-        }).join('');
-
-        parts.push(`
-          <details class="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5" open>
-            <summary class="cursor-pointer select-none px-1.5 py-1 flex items-center justify-between gap-2 font-bold text-slate-800">
-              <span>D1 데이터베이스 구조 (portfolio-db)</span>
-              <span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">${tables.length}개 테이블 · ${Number(db.total_rows || 0).toLocaleString('ko-KR')}행</span>
-            </summary>
-            <div class="mt-2 space-y-1.5">${dbTablesHtml}</div>
-          </details>`);
-      }
-
-      container.innerHTML = parts.join('');
+      renderSitePaginationBar('smDbPagination', pageInfo, 'setSiteDbPage');
     }
 
     // === 관리자 전용 포트폴리오 인라인 조회 대시보드 (ADMIN 전용) ===

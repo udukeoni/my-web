@@ -109,7 +109,7 @@
                   onclick="switchAdminSection('adminPortfolio')"
                   class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-            <span>포트폴리오</span>
+            <span>포폴관리</span>
           </button>
           <button type="button" id="menuBtnLogs" role="tab" aria-selected="false" aria-hidden="true" aria-controls="loginManageSubNav sectionLoginLogs sectionIpBlocks"
                   onclick="switchAdminSection('logs')"
@@ -777,17 +777,17 @@
           </div>
         </div>
 
-        <!-- 사용자관리 포트폴리오 메뉴 노출 및 본인 조회·다운로드 범위 제어 -->
+        <!-- 사용자관리 포폴관리 메뉴 노출 및 본인 조회·다운로드 범위 제어 -->
         <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-xs sm:text-sm font-bold text-slate-800">포트폴리오 조회 · 내보내기 범위</span>
+              <span class="text-xs sm:text-sm font-bold text-slate-800">포폴관리 조회 · 내보내기 범위</span>
               <span id="permAdminPortfolioStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 일반 유저까지 본인 조회 (ADMIN 전체 / MNG·USER 본인)
               </span>
             </div>
             <p class="text-xs text-slate-500 leading-relaxed">
-              사용자관리 좌측 <strong class="text-slate-700">포트폴리오</strong> 메뉴 노출 및 본인 포트폴리오 조회·멀티 시트(.xlsx) 다운로드를 제어합니다. <strong class="text-slate-700">관리자(ADMIN)</strong>는 설정과 무관하게 전체 계정에 접근할 수 있습니다.
+              사용자관리 좌측 <strong class="text-slate-700">포폴관리</strong> 메뉴 노출 및 본인 포트폴리오 조회·멀티 시트(.xlsx) 다운로드를 제어합니다. <strong class="text-slate-700">관리자(ADMIN)</strong>는 설정과 무관하게 전체 계정에 접근할 수 있습니다.
             </p>
             <p id="permAdminPortfolioUpdatedMeta" class="text-[11px] text-slate-400 hidden"></p>
           </div>
@@ -1330,26 +1330,44 @@
       <div id="villageCardsGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- 5. 관리자 전용 포트폴리오 조회 섹션 (ADMIN 전용: 사용자 목록 + 인라인 읽기 전용 대시보드) -->
+    <!-- 5. 포폴관리 섹션 (사이트관리형 서브탭: 목록·내보내기 / 상세 뷰어) -->
     <section id="sectionAdminPortfolio" role="tabpanel" aria-labelledby="menuBtnAdminPortfolio" class="hidden space-y-4">
-      <!-- 상단: 회원관리 스타일의 사용자 목록 (일반 계정 + bf_ant/cm_ant NPC 계정) -->
       <div class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
-        <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/50">
+        <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
           <div class="flex items-center gap-2 flex-wrap">
             <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-            <h2 class="font-bold text-slate-800 text-sm sm:text-base">포트폴리오 조회</h2>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">포폴관리</h2>
             <span id="adminPortfolioModeBadge" class="bg-blue-50 text-blue-600 text-[11px] font-semibold px-2 py-0.5 rounded-full">ADMIN 전용</span>
             <span id="adminPortfolioUserCountBadge" class="bg-slate-100 text-slate-600 text-xs font-semibold px-2 py-0.5 rounded-full">0명</span>
           </div>
-          <div id="adminPortfolioSearchControls" class="flex items-center gap-1.5 w-full md:w-auto flex-wrap sm:flex-nowrap">
-            <select id="adminPortfolioRoleFilter" onchange="renderAdminPortfolioUserList()"
+        </div>
+
+        <!-- 포폴관리 서브탭 네비게이션 -->
+        <div id="adminPortfolioSubNav" role="tablist" aria-label="포폴관리 하위 탭"
+             class="px-3.5 sm:px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center gap-1.5">
+          <button type="button" id="apTabBtnList" role="tab" aria-selected="true" aria-controls="apPanelList"
+                  onclick="switchAdminPortfolioSubTab('list')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
+            <span>목록·내보내기</span>
+          </button>
+          <button type="button" id="apTabBtnDetail" role="tab" aria-selected="false" aria-controls="apPanelDetail"
+                  onclick="switchAdminPortfolioSubTab('detail')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5">
+            <span>상세 뷰어</span>
+          </button>
+        </div>
+
+        <!-- 서브탭 1: 목록·내보내기 -->
+        <div id="apPanelList" role="tabpanel" aria-labelledby="apTabBtnList">
+          <div id="adminPortfolioSearchControls" class="p-3.5 sm:p-4 border-b border-slate-100 flex items-center gap-1.5 w-full flex-wrap sm:flex-nowrap bg-slate-50/30">
+            <select id="adminPortfolioRoleFilter" onchange="onAdminPortfolioFilterChange()"
                     class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="ALL">전체 권한</option>
               <option value="HUMAN">일반/관리자</option>
               <option value="NPC">NPC 개미</option>
             </select>
-            <div class="relative flex-grow md:w-60">
-              <input type="text" id="adminPortfolioUserSearch" oninput="renderAdminPortfolioUserList()" placeholder="닉네임, 이메일 검색..."
+            <div class="relative flex-grow md:max-w-xs">
+              <input type="text" id="adminPortfolioUserSearch" oninput="onAdminPortfolioFilterChange()" placeholder="닉네임, 이메일 검색..."
                      class="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
               <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </div>
@@ -1358,68 +1376,81 @@
               초기화
             </button>
           </div>
-        </div>
 
-        <!-- 데스크톱 사용자 목록 테이블 -->
-        <div class="hidden md:block overflow-x-auto max-h-72 overflow-y-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0 z-10">
-              <tr>
-                <th class="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">번호</th>
-                <th class="py-2.5 px-3 w-32 whitespace-nowrap">닉네임</th>
-                <th class="py-2.5 px-3 w-48 max-w-[192px] whitespace-nowrap">이메일</th>
-                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
-                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">계정 상태</th>
-                <th class="py-2.5 px-2.5 text-center w-24 whitespace-nowrap">개설 계좌 수</th>
-                <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">조회</th>
-                <th class="py-2.5 px-3 text-center w-24 whitespace-nowrap">다운로드</th>
-              </tr>
-            </thead>
-            <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
-              <tr>
-                <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- 모바일 사용자 카드 목록 -->
-        <div id="adminPortfolioUserMobileList" class="block md:hidden divide-y divide-slate-100 p-2 max-h-72 overflow-y-auto">
-          <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
-        </div>
-      </div>
-
-      <!-- 하단: 선택된 사용자 인라인 자산 대시보드 (읽기 전용, {user_id}_ALL 기준) -->
-      <div id="adminPortfolioDashboardEmpty" class="bg-white rounded-xl shadow-sm border border-slate-100 p-8 text-center space-y-2">
-        <div class="w-10 h-10 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-        </div>
-        <p class="text-sm font-bold text-slate-700">조회할 사용자를 선택해 주세요</p>
-        <p class="text-xs text-slate-400">위 목록에서 일반 계정 또는 NPC 계정을 클릭하면 별도 페이지 이동 없이 전체 계좌 종합 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
-      </div>
-
-      <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
-        <!-- 선택 사용자 헤더 바 (읽기 전용 안내, 계좌 추가/거래 수정 버튼 없음) -->
-        <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-800 text-white">읽기 전용</span>
-            <h3 id="adminPortfolioTargetTitle" class="font-bold text-slate-900 text-sm sm:text-base">-</h3>
-            <span id="adminPortfolioTargetRoleBadge"></span>
-            <span id="adminPortfolioScopeBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">전체 계좌 종합</span>
+          <!-- 데스크톱 사용자 목록 테이블 -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">번호</th>
+                  <th class="py-2.5 px-3 w-32 whitespace-nowrap">닉네임</th>
+                  <th class="py-2.5 px-3 w-48 max-w-[192px] whitespace-nowrap">이메일</th>
+                  <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">권한</th>
+                  <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">계정 상태</th>
+                  <th class="py-2.5 px-2.5 text-center w-24 whitespace-nowrap">개설 계좌 수</th>
+                  <th class="py-2.5 px-2.5 text-center w-20 whitespace-nowrap">조회</th>
+                  <th class="py-2.5 px-3 text-center w-24 whitespace-nowrap">다운로드</th>
+                </tr>
+              </thead>
+              <tbody id="adminPortfolioUserTableBody" class="divide-y divide-slate-100 font-medium">
+                <tr>
+                  <td colspan="8" class="py-8 text-center text-slate-400">데이터를 불러오는 중입니다...</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span id="adminPortfolioSyncTime" class="text-[11px] text-slate-400 font-medium tabular-nums"></span>
-            <select id="adminPortfolioAccountSelect" onchange="handleAdminPortfolioAccountChange()"
-                    aria-label="조회 계좌 선택"
-                    class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="ALL">전체 계좌 종합</option>
-            </select>
-            <button type="button" onclick="refreshSelectedAdminPortfolio()"
-                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition active:scale-95 cursor-pointer">
-              새로고침
-            </button>
+
+          <!-- 모바일 사용자 카드 목록 -->
+          <div id="adminPortfolioUserMobileList" class="block md:hidden divide-y divide-slate-100 p-2">
+            <div class="py-8 text-center text-slate-400 text-xs">데이터를 불러오는 중입니다...</div>
           </div>
+
+          <!-- 10줄 페이지네이션 바 -->
+          <div id="adminPortfolioPagination" class="px-3.5 sm:px-4 pb-3"></div>
         </div>
+
+        <!-- 서브탭 2: 상세 뷰어 (선택한 사용자/본인 포트폴리오 읽기 전용 뷰) -->
+        <div id="apPanelDetail" role="tabpanel" aria-labelledby="apTabBtnDetail" class="hidden p-4 sm:p-5 space-y-4 bg-slate-50/30">
+          <div id="adminPortfolioDashboardEmpty" class="bg-white rounded-xl shadow-sm border border-slate-100 p-8 text-center space-y-3">
+            <div class="w-10 h-10 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+            </div>
+            <p class="text-sm font-bold text-slate-700">조회할 사용자를 선택해 주세요</p>
+            <p class="text-xs text-slate-400">목록·내보내기 탭에서 일반 계정 또는 NPC 계정을 선택하면 전체 계좌 종합 기준 포트폴리오가 읽기 전용으로 표시됩니다.</p>
+            <div>
+              <button type="button" onclick="switchAdminPortfolioSubTab('list')"
+                      class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition active:scale-95 cursor-pointer">
+                목록·내보내기로 이동
+              </button>
+            </div>
+          </div>
+
+          <div id="adminPortfolioDashboardContent" class="hidden space-y-4">
+            <!-- 선택 사용자 헤더 바 (읽기 전용 안내, 계좌 추가/거래 수정 버튼 없음) -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-100 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-800 text-white">읽기 전용</span>
+                <h3 id="adminPortfolioTargetTitle" class="font-bold text-slate-900 text-sm sm:text-base">-</h3>
+                <span id="adminPortfolioTargetRoleBadge"></span>
+                <span id="adminPortfolioScopeBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">전체 계좌 종합</span>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="adminPortfolioSyncTime" class="text-[11px] text-slate-400 font-medium tabular-nums"></span>
+                <select id="adminPortfolioAccountSelect" onchange="handleAdminPortfolioAccountChange()"
+                        aria-label="조회 계좌 선택"
+                        class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="ALL">전체 계좌 종합</option>
+                </select>
+                <button type="button" onclick="refreshSelectedAdminPortfolio()"
+                        class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition active:scale-95 cursor-pointer">
+                  새로고침
+                </button>
+                <button type="button" onclick="switchAdminPortfolioSubTab('list')"
+                        class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition active:scale-95 cursor-pointer">
+                  목록으로
+                </button>
+              </div>
+            </div>
 
         <div id="adminPortfolioStatusAlert" class="hidden bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium px-4 py-3 rounded-xl"></div>
 
@@ -1525,6 +1556,8 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
           </div>
         </div>
       </div>
@@ -2177,6 +2210,7 @@
         loadSiteManageStats(false);
       }
       if (activeAdminTab === 'adminPortfolio' && canAccessAdminPortfolio) {
+        switchAdminPortfolioSubTab(adminPortfolioActiveTab);
         renderAdminPortfolioUserList();
       }
       if (window.VillageAntsUI) {
@@ -6397,6 +6431,8 @@
 
     // === 관리자 전용 포트폴리오 인라인 조회 대시보드 (ADMIN 전용) ===
     let adminPortfolioSelectedUserId = '';
+    let adminPortfolioActiveTab = 'list';
+    let adminPortfolioUserPage = 1;
     let adminPortfolioAccountFilter = 'ALL';
     let adminPortfolioLogFilter = 'ALL';
     let adminPortfolioTrendChart = null;
@@ -6445,11 +6481,45 @@
       return `${prefix}${formatPortfolioMoney(num, currency)}`;
     }
 
+    function switchAdminPortfolioSubTab(tab) {
+      const tabs = {
+        list: { btnId: 'apTabBtnList', panelId: 'apPanelList' },
+        detail: { btnId: 'apTabBtnDetail', panelId: 'apPanelDetail' }
+      };
+      adminPortfolioActiveTab = tabs[tab] ? tab : 'list';
+      const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 border border-blue-200 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
+      const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5';
+
+      Object.entries(tabs).forEach(([key, cfg]) => {
+        const isActive = key === adminPortfolioActiveTab;
+        const btn = document.getElementById(cfg.btnId);
+        const panel = document.getElementById(cfg.panelId);
+        if (btn) {
+          btn.className = isActive ? activeCls : inactiveCls;
+          btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+        if (panel) {
+          panel.classList.toggle('hidden', !isActive);
+        }
+      });
+    }
+
+    function onAdminPortfolioFilterChange() {
+      adminPortfolioUserPage = 1;
+      renderAdminPortfolioUserList();
+    }
+
+    function setAdminPortfolioUserPage(page) {
+      adminPortfolioUserPage = Math.max(1, Number(page) || 1);
+      renderAdminPortfolioUserList();
+    }
+
     function clearAdminPortfolioUserSearch() {
       const searchInput = document.getElementById('adminPortfolioUserSearch');
       const roleFilter = document.getElementById('adminPortfolioRoleFilter');
       if (searchInput) searchInput.value = '';
       if (roleFilter) roleFilter.value = 'ALL';
+      adminPortfolioUserPage = 1;
       renderAdminPortfolioUserList();
     }
 
@@ -6492,11 +6562,16 @@
       if (list.length === 0) {
         if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400">일치하는 사용자가 없습니다.</td></tr>';
         if (mobileList) mobileList.innerHTML = '<div class="py-8 text-center text-slate-400 text-xs">일치하는 사용자가 없습니다.</div>';
+        const pagEl = document.getElementById('adminPortfolioPagination');
+        if (pagEl) pagEl.innerHTML = '';
         return;
       }
 
+      const pageInfo = paginateSiteList(list, adminPortfolioUserPage, SITE_MANAGE_PAGE_SIZE);
+      adminPortfolioUserPage = pageInfo.page;
+
       if (tbody) {
-        tbody.innerHTML = list.map(u => {
+        tbody.innerHTML = pageInfo.items.map(u => {
           const isSelected = adminPortfolioSelectedUserId === u.user_id;
           const canDownload = isCurrentUserAdmin || (canAccess && u.user_id === currentLoginUserId);
           const rowCls = isSelected
@@ -6524,7 +6599,7 @@
       }
 
       if (mobileList) {
-        mobileList.innerHTML = list.map(u => {
+        mobileList.innerHTML = pageInfo.items.map(u => {
           const isSelected = adminPortfolioSelectedUserId === u.user_id;
           const canDownload = isCurrentUserAdmin || (canAccess && u.user_id === currentLoginUserId);
           const cardCls = isSelected
@@ -6552,6 +6627,8 @@
             </div>`;
         }).join('');
       }
+
+      renderSitePaginationBar('adminPortfolioPagination', pageInfo, 'setAdminPortfolioUserPage');
     }
 
     async function selectAdminPortfolioUser(userId) {
@@ -6562,6 +6639,7 @@
       adminPortfolioLogFilter = 'ALL';
       renderAdminPortfolioUserList();
       updateAdminPortfolioLogFilterButtons();
+      switchAdminPortfolioSubTab('detail');
       await loadAdminPortfolioData();
     }
 

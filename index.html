@@ -42,7 +42,7 @@
           </div>
         </div>
 
-        <button id="btn-portfolio-gate" onclick="handlePortfolioClick(event)" class="p-2 opacity-50 hover:opacity-100 hover:bg-slate-100 rounded-lg transition flex items-center justify-center" title="포트폴리오">
+        <button id="btn-portfolio-gate" onclick="handlePortfolioClick(event)" class="hidden p-2 opacity-50 hover:opacity-100 hover:bg-slate-100 rounded-lg transition flex items-center justify-center" title="포트폴리오" aria-hidden="true">
           <svg class="w-4 h-4 text-slate-500 hover:text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
         </button>
       </div>
@@ -92,7 +92,7 @@
     </div>
 
     <!-- 2-1. 익명 게시판 섹션 (일반 방문자 전용 콤팩트 뷰) -->
-    <section aria-labelledby="anon-board-heading" class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 mb-6">
+    <section id="anon-board-section" aria-labelledby="anon-board-heading" class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 mb-6">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
         <div class="flex items-center gap-2">
           <h2 id="anon-board-heading" class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">익명 게시판</h2>
@@ -557,6 +557,7 @@
     let isEmailVerified = false;
     let verifiedEmailValue = '';
     let isSignupEnabled = true;
+    let isAnonBoardEnabled = true;
 
     function applySignupAvailability(enabled) {
       isSignupEnabled = enabled !== false;
@@ -578,16 +579,50 @@
       }
     }
 
+    function applyAnonBoardAvailability(enabled) {
+      isAnonBoardEnabled = enabled !== false;
+      const section = document.getElementById('anon-board-section');
+      if (section) {
+        section.classList.toggle('hidden', !isAnonBoardEnabled);
+        if (isAnonBoardEnabled) {
+          section.removeAttribute('aria-hidden');
+        } else {
+          section.setAttribute('aria-hidden', 'true');
+        }
+      }
+    }
+
+    function applyPortfolioIconVisibility(canShow) {
+      const btn = document.getElementById('btn-portfolio-gate');
+      if (!btn) return;
+      if (canShow === true) {
+        btn.classList.remove('hidden');
+        btn.removeAttribute('aria-hidden');
+      } else {
+        btn.remove();
+      }
+    }
+
     async function syncSiteSettings() {
       try {
-        const res = await fetch(`/api/site-settings?t=${Date.now()}`);
-        if (!res.ok) return;
+        const res = await fetch(`/api/site-settings?t=${Date.now()}`, {
+          credentials: 'same-origin'
+        });
+        if (!res.ok) {
+          applyPortfolioIconVisibility(false);
+          return;
+        }
         const data = await res.json();
         if (data && data.success && data.settings) {
           applySignupAvailability(data.settings.signup_enabled !== false);
+          applyAnonBoardAvailability(data.settings.anon_board_enabled !== false);
+          applyPortfolioIconVisibility(data.canShowPortfolioIcon === true);
+        } else {
+          applyPortfolioIconVisibility(false);
         }
       } catch (_) {
-        // 설정 조회 실패 시 기본값(표시) 유지
+        // 설정 조회 실패 시 회원가입·익명게시판은 기본값 유지, 포트폴리오 아이콘은 비노출
+        applyPortfolioIconVisibility(false);
       }
     }
 
@@ -1436,15 +1471,18 @@
       if (anonBoardPage < anonBoardTotalPages) loadAnonBoard(anonBoardPage + 1);
     });
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       fetchData();
-      loadAnonBoard(1);
-      syncSiteSettings();
       setupPasswordAutoConverter();
 
       const params = new URLSearchParams(window.location.search);
       if (params.get('login') === '1') {
         openLoginModal();
+      }
+
+      await syncSiteSettings();
+      if (isAnonBoardEnabled) {
+        loadAnonBoard(1);
       }
     });
   </script>

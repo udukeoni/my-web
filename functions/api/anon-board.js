@@ -208,6 +208,21 @@ function getCooldownRemainingSec(lastPostTs) {
     return Math.ceil((COOLDOWN_MS - elapsed) / 1000);
 }
 
+async function isAnonBoardEnabled(db) {
+    try {
+        const row = await db.prepare(
+            "SELECT setting_value FROM site_settings WHERE setting_key = 'anon_board_enabled' LIMIT 1"
+        ).first();
+        if (!row || row.setting_value === undefined || row.setting_value === null) {
+            return true;
+        }
+        const normalized = String(row.setting_value).trim().toLowerCase();
+        return !(normalized === 'false' || normalized === '0' || normalized === 'off');
+    } catch (_) {
+        return true;
+    }
+}
+
 // 1. 익명 게시판 목록 조회 및 비회원 익명 세션 발급 (GET /api/anon-board)
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -275,6 +290,15 @@ export async function onRequestPost(context) {
 
     try {
         const db = env.DB;
+        const boardEnabled = await isAnonBoardEnabled(db);
+        if (!boardEnabled) {
+            return jsonResponse({
+                success: false,
+                disabled: true,
+                error: '현재 익명 게시판 사용이 중지되어 글을 작성할 수 없습니다.'
+            }, 403);
+        }
+
         await ensureAnonBoardTables(db);
 
         const { session, setCookieHeader } = await resolveOrCreateAnonSession(db, request, env);

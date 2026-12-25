@@ -843,6 +843,35 @@
           </div>
         </div>
 
+        <!-- 익명게시판 노출·사용 제어 -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs sm:text-sm font-bold text-slate-800">익명게시판 노출·사용</span>
+              <span id="permAnonBoardStatusBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                정상화 (표시)
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              홈페이지(<code class="text-[11px] bg-slate-100 px-1 py-0.5 rounded">index.html</code>)의 <strong class="text-slate-700">익명 게시판</strong> 섹션 노출 및 비회원 글 작성 가능 여부를 제어합니다.
+            </p>
+            <p id="permAnonBoardUpdatedMeta" class="text-[11px] text-slate-400 hidden"></p>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="inline-flex items-center bg-slate-200/80 p-1 rounded-xl text-xs font-bold" role="group" aria-label="익명게시판 노출·사용 상태">
+              <button type="button" id="btnPermAnonBoardNormal" onclick="setDraftAnonBoardEnabled(true)"
+                      class="px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer">
+                정상화
+              </button>
+              <button type="button" id="btnPermAnonBoardStop" onclick="setDraftAnonBoardEnabled(false)"
+                      class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+                중지
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- 건의 게시판 메뉴 노출 및 공개 범위 제어 -->
         <div class="rounded-xl border border-slate-200 bg-slate-50/40 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="space-y-1">
@@ -2166,12 +2195,14 @@
     let activeAdminTab = 'suggestions';
     let activeLoginSubTab = 'logs';
     let draftSignupEnabled = true;
+    let draftAnonBoardEnabled = true;
     let draftSuggestionsEnabled = true;
     let draftSuggestionsScope = 'USER';
     let draftAdminPortfolioEnabled = true;
     let draftAdminPortfolioScope = 'USER';
     let sitePermissions = {
       signup_enabled: true,
+      anon_board_enabled: true,
       suggestions_enabled: true,
       suggestions_scope: 'USER',
       admin_portfolio_enabled: true,
@@ -2401,6 +2432,33 @@
       }
     }
 
+    function setDraftAnonBoardEnabled(enabled) {
+      draftAnonBoardEnabled = Boolean(enabled);
+      const btnNormal = document.getElementById('btnPermAnonBoardNormal');
+      const btnStop = document.getElementById('btnPermAnonBoardStop');
+      const badge = document.getElementById('permAnonBoardStatusBadge');
+
+      if (btnNormal && btnStop) {
+        if (draftAnonBoardEnabled) {
+          btnNormal.className = 'px-3 py-1.5 rounded-lg bg-white text-emerald-700 shadow-sm transition cursor-pointer';
+          btnStop.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+        } else {
+          btnNormal.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+          btnStop.className = 'px-3 py-1.5 rounded-lg bg-white text-red-600 shadow-sm transition cursor-pointer';
+        }
+      }
+
+      if (badge) {
+        if (draftAnonBoardEnabled) {
+          badge.textContent = '정상화 (표시)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        } else {
+          badge.textContent = '중지 (숨김)';
+          badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200';
+        }
+      }
+    }
+
     function renderSuggestionsPermissionUI() {
       const btnEnabled = document.getElementById('btnPermSuggestionsEnabled');
       const btnDisabled = document.getElementById('btnPermSuggestionsDisabled');
@@ -2545,6 +2603,18 @@
         }
       }
 
+      const anonMetaEl = document.getElementById('permAnonBoardUpdatedMeta');
+      if (anonMetaEl) {
+        const anonMeta = meta && meta.anon_board_enabled;
+        if (anonMeta && anonMeta.updated_at) {
+          const who = anonMeta.updated_by ? `${anonMeta.updated_by} · ` : '';
+          anonMetaEl.textContent = `최근 변경: ${who}${anonMeta.updated_at} KST`;
+          anonMetaEl.classList.remove('hidden');
+        } else {
+          anonMetaEl.classList.add('hidden');
+        }
+      }
+
       const sugMetaEl = document.getElementById('permSuggestionsUpdatedMeta');
       if (sugMetaEl) {
         const sugMeta = (meta && (meta.suggestions_scope || meta.suggestions_enabled)) || null;
@@ -2572,6 +2642,7 @@
 
     function applySitePermissions(settings, meta) {
       const signupEnabled = settings ? settings.signup_enabled !== false : true;
+      const anonBoardEnabled = settings ? settings.anon_board_enabled !== false : true;
       const suggestionsEnabled = settings ? settings.suggestions_enabled !== false : true;
       const suggestionsScope = settings && String(settings.suggestions_scope || '').toUpperCase() === 'MNG' ? 'MNG' : 'USER';
       const adminPortfolioEnabled = settings ? settings.admin_portfolio_enabled !== false : true;
@@ -2579,6 +2650,7 @@
 
       sitePermissions = {
         signup_enabled: signupEnabled,
+        anon_board_enabled: anonBoardEnabled,
         suggestions_enabled: suggestionsEnabled,
         suggestions_scope: suggestionsScope,
         admin_portfolio_enabled: adminPortfolioEnabled,
@@ -2586,6 +2658,7 @@
       };
 
       setDraftSignupEnabled(signupEnabled);
+      setDraftAnonBoardEnabled(anonBoardEnabled);
       setDraftSuggestionsEnabled(suggestionsEnabled);
       setDraftSuggestionsScope(suggestionsScope);
       setDraftAdminPortfolioEnabled(adminPortfolioEnabled);
@@ -2618,6 +2691,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             signup_enabled: draftSignupEnabled,
+            anon_board_enabled: draftAnonBoardEnabled,
             suggestions_enabled: draftSuggestionsEnabled,
             suggestions_scope: draftSuggestionsScope,
             admin_portfolio_enabled: draftAdminPortfolioEnabled,

@@ -4,11 +4,14 @@ import { getKstDateTimeString } from '../_utils/mail.js';
 
 const DEFAULT_SETTINGS = {
     signup_enabled: true,
+    anon_board_enabled: true,
     suggestions_enabled: true,
     suggestions_scope: 'USER',
     admin_portfolio_enabled: true,
     admin_portfolio_scope: 'USER'
 };
+
+const PORTFOLIO_ICON_OWNER_ID = 'antmaster84';
 
 const ALLOWED_ROLE_SCOPES = new Set(['MNG', 'USER']);
 
@@ -102,6 +105,8 @@ async function readAllSettings(db) {
     (result.results || []).forEach(row => {
         if (row.setting_key === 'signup_enabled') {
             settings.signup_enabled = parseBoolSetting(row.setting_value, true);
+        } else if (row.setting_key === 'anon_board_enabled') {
+            settings.anon_board_enabled = parseBoolSetting(row.setting_value, true);
         } else if (row.setting_key === 'suggestions_enabled') {
             settings.suggestions_enabled = parseBoolSetting(row.setting_value, true);
         } else if (row.setting_key === 'suggestions_scope') {
@@ -120,14 +125,54 @@ async function readAllSettings(db) {
     return { settings, meta };
 }
 
+function getClientIP(request) {
+    return (request.headers.get('CF-Connecting-IP') || request.headers.get('x-real-ip') || '127.0.0.1').trim();
+}
+
+async function resolveCanShowPortfolioIcon(db, request) {
+    try {
+        // 1) 안전장치: 이미 ADMIN 세션으로 로그인된 경우 IP와 무관하게 허용
+        const auth = verifySession(request);
+        if (auth.valid) {
+            const adminCheck = await resolveAdminUser(db, auth.session);
+            if (adminCheck.ok) {
+                return true;
+            }
+        }
+
+        // 2) 관리자 로그인 성공 이력이 있는 IP와 현재 요청 IP가 일치하는지 확인
+        const clientIP = getClientIP(request);
+        if (!clientIP || clientIP === '-') {
+            return false;
+        }
+
+        const matchedLog = await db.prepare(`
+            SELECT 1 AS matched
+            FROM login_logs
+            WHERE user_id = ?
+              AND login_status = 'SUCCESS'
+              AND ip_address = ?
+            LIMIT 1
+        `).bind(PORTFOLIO_ICON_OWNER_ID, clientIP).first();
+
+        return Boolean(matchedLog && matchedLog.matched);
+    } catch (_) {
+        return false;
+    }
+}
+
 export async function onRequestGet(context) {
     try {
         const db = context.env.DB;
-        const { settings, meta } = await readAllSettings(db);
+        const [{ settings, meta }, canShowPortfolioIcon] = await Promise.all([
+            readAllSettings(db),
+            resolveCanShowPortfolioIcon(db, context.request)
+        ]);
         return jsonResponse({
             success: true,
             settings,
-            meta
+            meta,
+            canShowPortfolioIcon
         });
     } catch (err) {
         return jsonResponse({
@@ -162,6 +207,16 @@ export async function onRequestPut(context) {
                 }, 400);
             }
             updates.push(['signup_enabled', body.signup_enabled ? 'true' : 'false']);
+        }
+
+        if (body.anon_board_enabled !== undefined) {
+            if (typeof body.anon_board_enabled !== 'boolean') {
+                return jsonResponse({
+                    success: false,
+                    error: 'anon_board_enabled(boolean) 값이 올바르지 않습니다.'
+                }, 400);
+            }
+            updates.push(['anon_board_enabled', body.anon_board_enabled ? 'true' : 'false']);
         }
 
         if (body.suggestions_enabled !== undefined) {

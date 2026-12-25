@@ -255,10 +255,11 @@ function computeLivePortfolio() {
     const activeFx = getActiveUsdKrwRate() || (data.fxRate && Number(data.fxRate.rate)) || 1350;
 
     const accountNativeMap = new Map();
-    const addAccountNative = (accountId, cur, evalVal, buyVal, dailyVal) => {
-        const entry = accountNativeMap.get(accountId) || { currency: cur, stockEval: 0, invested: 0, dailyProfit: 0 };
+    const addAccountNative = (accountId, cur, evalVal, buyVal, buyKrwVal, dailyVal) => {
+        const entry = accountNativeMap.get(accountId) || { currency: cur, stockEval: 0, invested: 0, investedKrw: 0, dailyProfit: 0 };
         entry.stockEval += evalVal;
         entry.invested += buyVal;
+        entry.investedKrw += buyKrwVal;
         entry.dailyProfit += dailyVal;
         accountNativeMap.set(accountId, entry);
     };
@@ -269,6 +270,9 @@ function computeLivePortfolio() {
         const nativePrice = (q && Number(q.price) > 0) ? Number(q.price) : (Number(h.current_price) || 0);
         const hCur = h.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(h.account_id) : viewCur);
         const nativeBuyAmount = roundCurrencyValue(Number(h.buy_amount) || 0, hCur);
+        const nativeBuyAmountKrw = (h.buy_amount_krw !== undefined && h.buy_amount_krw !== null && Number.isFinite(Number(h.buy_amount_krw)))
+            ? Math.round(Number(h.buy_amount_krw))
+            : convertCurrencyToKrw(nativeBuyAmount, hCur, activeFx);
         const nativeAvgPrice = Number(h.avg_buy_price) || 0;
         const nativeEval = roundCurrencyValue(qty * nativePrice, hCur);
 
@@ -285,18 +289,22 @@ function computeLivePortfolio() {
             ? roundCurrencyValue(qty * (nativePrice - prevClose), hCur)
             : 0;
 
-        addAccountNative(h.account_id, hCur, nativeEval, nativeBuyAmount, nativeDailyProfit);
+        addAccountNative(h.account_id, hCur, nativeEval, nativeBuyAmount, nativeBuyAmountKrw, nativeDailyProfit);
 
         const convertToKrw = isAllView && hCur === 'USD';
         const displayCur = convertToKrw ? 'KRW' : hCur;
         const roundH = (v) => roundCurrencyValue(v, displayCur);
 
         const price = convertToKrw ? Math.round(nativePrice * activeFx) : nativePrice;
-        const avgBuyPrice = convertToKrw ? Math.round(nativeAvgPrice * activeFx) : nativeAvgPrice;
-        const buyAmount = convertToKrw ? convertCurrencyToKrw(nativeBuyAmount, 'USD', activeFx) : nativeBuyAmount;
+        const avgBuyPrice = convertToKrw
+            ? (qty > 0 ? Math.round(nativeBuyAmountKrw / qty) : Math.round(nativeAvgPrice * activeFx))
+            : nativeAvgPrice;
+        const buyAmount = convertToKrw ? nativeBuyAmountKrw : nativeBuyAmount;
         const evalAmount = convertToKrw ? convertCurrencyToKrw(nativeEval, 'USD', activeFx) : nativeEval;
         const profitAmount = roundH(evalAmount - buyAmount);
-        const profitRate = nativeBuyAmount > 0 ? Number((((nativeEval - nativeBuyAmount) * 100) / nativeBuyAmount).toFixed(2)) : 0;
+        const profitRate = convertToKrw
+            ? (buyAmount > 0 ? Number((((evalAmount - buyAmount) * 100) / buyAmount).toFixed(2)) : 0)
+            : (nativeBuyAmount > 0 ? Number((((nativeEval - nativeBuyAmount) * 100) / nativeBuyAmount).toFixed(2)) : 0);
         const dailyProfit = convertToKrw ? convertCurrencyToKrw(nativeDailyProfit, 'USD', activeFx) : nativeDailyProfit;
 
         return {
@@ -304,6 +312,7 @@ function computeLivePortfolio() {
             currency: displayCur,
             avg_buy_price: avgBuyPrice,
             buy_amount: buyAmount,
+            buy_amount_krw: nativeBuyAmountKrw,
             current_price: price,
             eval_amount: evalAmount,
             profit_amount: profitAmount,
@@ -329,14 +338,16 @@ function computeLivePortfolio() {
         for (const acc of accountList) {
             seenAccIds.add(acc.account_id);
             const accCur = acc.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(acc.account_id) : 'KRW');
-            const nativeAgg = accountNativeMap.get(acc.account_id) || { stockEval: 0, invested: 0, dailyProfit: 0 };
+            const nativeAgg = accountNativeMap.get(acc.account_id) || { stockEval: 0, invested: 0, investedKrw: 0, dailyProfit: 0 };
             const accStockEvalNative = roundCurrencyValue(nativeAgg.stockEval, accCur);
             const accInvestedNative = roundCurrencyValue(nativeAgg.invested, accCur);
             const accCashNative = roundCurrencyValue(acc.cash_balance || 0, accCur);
             const accDailyNative = roundCurrencyValue(nativeAgg.dailyProfit, accCur);
 
             totalStockEval += convertCurrencyToKrw(accStockEvalNative, accCur, activeFx);
-            invested += convertCurrencyToKrw(accInvestedNative, accCur, activeFx);
+            invested += accCur === 'USD'
+                ? Math.round(nativeAgg.investedKrw)
+                : convertCurrencyToKrw(accInvestedNative, accCur, activeFx);
             cashBalance += convertCurrencyToKrw(accCashNative, accCur, activeFx);
             dailyProfit += convertCurrencyToKrw(accDailyNative, accCur, activeFx);
         }
@@ -346,15 +357,28 @@ function computeLivePortfolio() {
             if (seenAccIds.has(accId)) continue;
             const accCur = nativeAgg.currency || 'KRW';
             totalStockEval += convertCurrencyToKrw(roundCurrencyValue(nativeAgg.stockEval, accCur), accCur, activeFx);
-            invested += convertCurrencyToKrw(roundCurrencyValue(nativeAgg.invested, accCur), accCur, activeFx);
+            invested += accCur === 'USD'
+                ? Math.round(nativeAgg.investedKrw)
+                : convertCurrencyToKrw(roundCurrencyValue(nativeAgg.invested, accCur), accCur, activeFx);
             dailyProfit += convertCurrencyToKrw(roundCurrencyValue(nativeAgg.dailyProfit, accCur), accCur, activeFx);
         }
 
         profitAmount = totalStockEval - invested;
         netWorth = totalStockEval + cashBalance;
-        krwSummary = { netWorth, totalStockEval, cashBalance, invested, profitAmount, dailyProfit };
+        const stockProfitRateKrw = invested > 0 ? Number(((profitAmount / invested) * 100).toFixed(2)) : 0;
+        const netProfitRateKrw = (invested + cashBalance) > 0 ? Number(((profitAmount / (invested + cashBalance)) * 100).toFixed(2)) : 0;
+        krwSummary = {
+            netWorth,
+            totalStockEval,
+            cashBalance,
+            invested,
+            profitAmount,
+            dailyProfit,
+            stockProfitRate: stockProfitRateKrw,
+            netProfitRate: netProfitRateKrw
+        };
     } else {
-        const nativeAgg = accountNativeMap.get(currentAccount) || { stockEval: 0, invested: 0, dailyProfit: 0 };
+        const nativeAgg = accountNativeMap.get(currentAccount) || { stockEval: 0, invested: 0, investedKrw: 0, dailyProfit: 0 };
         cashBalance = roundView(baseSummary.cashBalance || 0);
         totalStockEval = roundView(nativeAgg.stockEval);
         invested = roundView(nativeAgg.invested);
@@ -363,16 +387,24 @@ function computeLivePortfolio() {
         dailyProfit = roundView(nativeAgg.dailyProfit);
 
         const stockEvalKrw = convertCurrencyToKrw(totalStockEval, viewCur, activeFx);
-        const investedKrw = convertCurrencyToKrw(invested, viewCur, activeFx);
+        const investedKrw = viewCur === 'USD'
+            ? Math.round(nativeAgg.investedKrw)
+            : convertCurrencyToKrw(invested, viewCur, activeFx);
         const cashKrw = convertCurrencyToKrw(cashBalance, viewCur, activeFx);
         const dailyProfitKrw = convertCurrencyToKrw(dailyProfit, viewCur, activeFx);
+        const profitKrw = stockEvalKrw - investedKrw;
+        const netWorthKrw = stockEvalKrw + cashKrw;
+        const stockProfitRateKrw = investedKrw > 0 ? Number(((profitKrw / investedKrw) * 100).toFixed(2)) : 0;
+        const netProfitRateKrw = (investedKrw + cashKrw) > 0 ? Number(((profitKrw / (investedKrw + cashKrw)) * 100).toFixed(2)) : 0;
         krwSummary = {
             totalStockEval: stockEvalKrw,
             invested: investedKrw,
             cashBalance: cashKrw,
-            profitAmount: stockEvalKrw - investedKrw,
-            netWorth: stockEvalKrw + cashKrw,
-            dailyProfit: dailyProfitKrw
+            profitAmount: profitKrw,
+            netWorth: netWorthKrw,
+            dailyProfit: dailyProfitKrw,
+            stockProfitRate: stockProfitRateKrw,
+            netProfitRate: netProfitRateKrw
         };
     }
 

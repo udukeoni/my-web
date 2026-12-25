@@ -4,6 +4,7 @@ import {
     normalizeAccountType,
     roundCurrency,
     getKstDateParts,
+    attachBuyAmountKrwToHoldings,
     computeSummaryValuation,
     upsertUserTodayAllSnapshot
 } from '../_utils/valuation.js';
@@ -378,6 +379,13 @@ export async function onRequestGet(context) {
                     fxRate = Number(fxRateObj.rate);
                 }
             } catch (_) {}
+        }
+
+        if (holdings.length > 0) {
+            holdings = await attachBuyAmountKrwToHoldings(db, holdings, {
+                accounts,
+                fxRate
+            });
         }
 
         const toViewMoney = (val, cur) => {

@@ -57,11 +57,123 @@ export function getKstDateParts(date = new Date()) {
 }
 
 /**
+ * 거래 원장(trade_logs)의 fx_rate를 반영한 이동평균 기준 원화 매입원가(buy_amount_krw) 누적 상태 계산
+ * - 매수 시: 달러 정산금액(settle_amount > 0 ? settle_amount : quantity * unit_price) * (fx_rate > 0 ? fx_rate : fallbackFxRate) 누적
+ * - 매도 시: 보유 수량 비율만큼 누적 원화 원가 차감
+ */
+export function buildUsdBuyAmountKrwMap(tradeLogs = [], fallbackFxRate = DEFAULT_FALLBACK_USD_KRW) {
+    const safeFallback = Number(fallbackFxRate) > 0 ? Number(fallbackFxRate) : DEFAULT_FALLBACK_USD_KRW;
+    const stateMap = new Map();
+
+    for (const log of tradeLogs) {
+        const accountId = log?.account_id;
+        const ticker = log?.ticker;
+        if (!accountId || !ticker || ticker === 'CASH') continue;
+
+        const key = `${accountId}::${ticker}`;
+        const state = stateMap.get(key) || { qty: 0, costKrw: 0 };
+        const tradeType = String(log.trade_type || '').trim();
+        const q = Number(log.quantity) || 0;
+
+        if (tradeType === '매수') {
+            if (q > 0) {
+                const settle = Number(log.settle_amount);
+                const unitPrice = Number(log.unit_price) || 0;
+                const usdAmount = (Number.isFinite(settle) && settle > 0) ? settle : (q * unitPrice);
+                const rawFx = Number(log.fx_rate);
+                const rate = (Number.isFinite(rawFx) && rawFx > 0) ? rawFx : safeFallback;
+                state.qty += q;
+                state.costKrw += usdAmount * rate;
+            }
+        } else if (tradeType === '매도') {
+            if (state.qty > 0 && q > 0) {
+                const sellRatio = Math.min(1, q / state.qty);
+                state.costKrw = Math.max(0, state.costKrw * (1 - sellRatio));
+                state.qty = Math.max(0, state.qty - q);
+                if (state.qty <= 1e-9) {
+                    state.qty = 0;
+                    state.costKrw = 0;
+                }
+            }
+        }
+
+        stateMap.set(key, state);
+    }
+
+    return stateMap;
+}
+
+/**
+ * 보유 종목 목록에 종목별 원화 매입원가(buy_amount_krw)를 부여한다.
+ * - 해외주식(USD) 계좌는 trade_logs.fx_rate 기반 이동평균 원화 원가를 적용하고,
+ *   과거 거래에 fx_rate가 없거나 거래 이력이 없는 경우 fallback 환율(fxRate)로 보완한다.
+ */
+export async function attachBuyAmountKrwToHoldings(db, holdings = [], { accounts = [], fxRate = DEFAULT_FALLBACK_USD_KRW } = {}) {
+    if (!Array.isArray(holdings) || holdings.length === 0) return holdings;
+
+    const accCurrencyMap = new Map();
+    for (const acc of accounts) {
+        if (acc?.account_id) {
+            accCurrencyMap.set(acc.account_id, acc.currency || getAccountCurrencyFromType(acc.account_type));
+        }
+    }
+
+    const usdAccountIds = [...new Set(
+        holdings
+            .map(h => h.account_id)
+            .filter(id => id && accCurrencyMap.get(id) === 'USD')
+    )];
+
+    let stateMap = new Map();
+    if (db && usdAccountIds.length > 0) {
+        try {
+            const placeholders = usdAccountIds.map(() => '?').join(',');
+            const logsRes = await db.prepare(`
+                SELECT account_id, ticker, trade_type, quantity, unit_price, settle_amount, fx_rate
+                FROM trade_logs
+                WHERE account_id IN (${placeholders})
+                  AND trade_type IN ('매수', '매도')
+                  AND ticker != 'CASH'
+                ORDER BY trade_date ASC, trade_id ASC
+            `).bind(...usdAccountIds).all();
+            stateMap = buildUsdBuyAmountKrwMap(logsRes.results || [], fxRate);
+        } catch (err) {
+            console.error('buy_amount_krw trade_logs 조회 예외:', err.message);
+        }
+    }
+
+    return holdings.map(h => {
+        const cur = h.currency || accCurrencyMap.get(h.account_id) || 'KRW';
+        if (cur !== 'USD') {
+            return {
+                ...h,
+                buy_amount_krw: Math.round(Number(h.buy_amount || 0))
+            };
+        }
+
+        const key = `${h.account_id}::${h.ticker}`;
+        const state = stateMap.get(key);
+        const holdingQty = Number(h.quantity) || 0;
+        let buyAmountKrw;
+
+        if (state && state.qty > 0 && state.costKrw > 0 && holdingQty > 0) {
+            buyAmountKrw = Math.round((state.costKrw / state.qty) * holdingQty);
+        } else {
+            buyAmountKrw = convertToKrw(h.buy_amount || 0, 'USD', fxRate);
+        }
+
+        return {
+            ...h,
+            buy_amount_krw: buyAmountKrw
+        };
+    });
+}
+
+/**
  * 단일 계좌의 원통화(native) 및 원화 환산(krw) 평가 요약 계산
- * - 해외주식(USD) 계좌는 종목별 native 금액(소수점 2자리) 합산 후
- *   주식 평가금 / 총 매입원가 / 예수금을 각각 1원 단위 반올림 환산하고,
- *   순자산 = 주식 평가금(KRW) + 예수금(KRW)으로 정의하여
- *   단일 계좌 화면과 전체 계좌 종합(ALL) 간 1원 오차도 발생하지 않도록 통일한다.
+ * - 해외주식(USD) 계좌의 원화 매입원가(investedKrw)는 종목별 buy_amount_krw(거래 시점 fx_rate 누적) 합계를 우선 사용한다.
+ * - 주식 평가금 / 예수금은 현재 환율(fxRate)로 1원 단위 반올림 환산하고,
+ *   순자산 = 주식 평가금(KRW) + 예수금(KRW), 원화 평가손익 = 주식 평가금(KRW) - 원화 매입원가(KRW)로 정의한다.
  */
 export function computeAccountValuation({ account, holdings = [], fxRate = DEFAULT_FALLBACK_USD_KRW }) {
     const currency = account?.currency || getAccountCurrencyFromType(account?.account_type);
@@ -79,11 +191,20 @@ export function computeAccountValuation({ account, holdings = [], fxRate = DEFAU
     const totalAssetInvestedNative = roundCurrency(investedNative + cashNative, currency);
 
     const stockEvalKrw = convertToKrw(stockEvalNative, currency, fxRate);
-    const investedKrw = convertToKrw(investedNative, currency, fxRate);
+    const investedKrw = currency === 'USD'
+        ? Math.round(holdings.reduce((sum, h) => {
+            if (h.buy_amount_krw !== undefined && h.buy_amount_krw !== null && Number.isFinite(Number(h.buy_amount_krw))) {
+                return sum + Number(h.buy_amount_krw);
+            }
+            return sum + convertToKrw(h.buy_amount || 0, currency, fxRate);
+        }, 0))
+        : convertToKrw(investedNative, currency, fxRate);
     const cashKrw = convertToKrw(cashNative, currency, fxRate);
     const profitKrw = stockEvalKrw - investedKrw;
     const netWorthKrw = stockEvalKrw + cashKrw;
     const totalAssetInvestedKrw = investedKrw + cashKrw;
+    const stockProfitRateKrw = investedKrw > 0 ? Number(((profitKrw / investedKrw) * 100).toFixed(2)) : 0;
+    const netProfitRateKrw = totalAssetInvestedKrw > 0 ? Number(((profitKrw / totalAssetInvestedKrw) * 100).toFixed(2)) : 0;
 
     return {
         account_id: account?.account_id,
@@ -102,7 +223,9 @@ export function computeAccountValuation({ account, holdings = [], fxRate = DEFAU
             cashBalance: cashKrw,
             profitAmount: profitKrw,
             netWorth: netWorthKrw,
-            totalAssetInvested: totalAssetInvestedKrw
+            totalAssetInvested: totalAssetInvestedKrw,
+            stockProfitRate: stockProfitRateKrw,
+            netProfitRate: netProfitRateKrw
         }
     };
 }
@@ -158,7 +281,9 @@ export function computeSummaryValuation({ accounts = [], holdings = [], accountF
                 cashBalance,
                 invested,
                 profitAmount,
-                totalAssetInvested
+                totalAssetInvested,
+                stockProfitRate,
+                netProfitRate
             }
         };
     }
@@ -259,6 +384,8 @@ export async function refreshUserTodayAllSnapshot(db, userId, { fxRate = null, c
     const holdingsRes = await db.prepare(`
         SELECT
             h.account_id,
+            h.ticker,
+            h.quantity,
             CASE
                 WHEN h.total_buy_amount > 0 THEN h.total_buy_amount
                 ELSE (
@@ -278,7 +405,7 @@ export async function refreshUserTodayAllSnapshot(db, userId, { fxRate = null, c
         WHERE h.account_id IN (${placeholders})
     `).bind(...accIds).all();
 
-    const holdings = holdingsRes.results || [];
+    let holdings = holdingsRes.results || [];
     const hasUsd = accounts.some(a => a.currency === 'USD');
 
     let effectiveFxRate = Number(fxRate) > 0 ? Number(fxRate) : DEFAULT_FALLBACK_USD_KRW;
@@ -289,6 +416,13 @@ export async function refreshUserTodayAllSnapshot(db, userId, { fxRate = null, c
                 effectiveFxRate = Number(fxObj.rate);
             }
         } catch (_) {}
+    }
+
+    if (holdings.length > 0) {
+        holdings = await attachBuyAmountKrwToHoldings(db, holdings, {
+            accounts,
+            fxRate: effectiveFxRate
+        });
     }
 
     const summary = computeSummaryValuation({

@@ -610,19 +610,23 @@
         });
         if (!res.ok) {
           applyPortfolioIconVisibility(false);
-          return;
+          return { canShowPortfolioIcon: false };
         }
         const data = await res.json();
         if (data && data.success && data.settings) {
           applySignupAvailability(data.settings.signup_enabled !== false);
           applyAnonBoardAvailability(data.settings.anon_board_enabled !== false);
-          applyPortfolioIconVisibility(data.canShowPortfolioIcon === true);
+          const canShowPortfolioIcon = data.canShowPortfolioIcon === true;
+          applyPortfolioIconVisibility(canShowPortfolioIcon);
+          return { canShowPortfolioIcon };
         } else {
           applyPortfolioIconVisibility(false);
+          return { canShowPortfolioIcon: false };
         }
       } catch (_) {
         // 설정 조회 실패 시 회원가입·익명게시판은 기본값 유지, 포트폴리오 아이콘은 비노출
         applyPortfolioIconVisibility(false);
+        return { canShowPortfolioIcon: false };
       }
     }
 
@@ -703,12 +707,14 @@
 
     let loginModalMouseDownOnBackdrop = false;
 
-    function openLoginModal() {
+    function openLoginModal(options = {}) {
       const modal = document.getElementById('login-modal');
       loginModalMouseDownOnBackdrop = false;
       if (modal) {
         applySignupAvailability(isSignupEnabled);
-        syncSiteSettings();
+        if (!options.skipSync) {
+          syncSiteSettings();
+        }
         setLoginLockedMode(false);
         modal.classList.remove('hidden');
         switchAuthTab('LOGIN');
@@ -1471,16 +1477,32 @@
       if (anonBoardPage < anonBoardTotalPages) loadAnonBoard(anonBoardPage + 1);
     });
 
+    function clearLoginQueryParam() {
+      try {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has('login')) return;
+        url.searchParams.delete('login');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      } catch (_) {}
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
       fetchData();
       setupPasswordAutoConverter();
 
       const params = new URLSearchParams(window.location.search);
-      if (params.get('login') === '1') {
-        openLoginModal();
+      const wantsLoginModal = params.get('login') === '1';
+
+      const siteState = await syncSiteSettings();
+      if (wantsLoginModal) {
+        if (siteState.canShowPortfolioIcon) {
+          openLoginModal({ skipSync: true });
+        } else {
+          clearLoginQueryParam();
+        }
       }
 
-      await syncSiteSettings();
       if (isAnonBoardEnabled) {
         loadAnonBoard(1);
       }

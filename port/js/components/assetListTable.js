@@ -588,6 +588,47 @@ function renderPaginatedRows() {
         const selectedAcc = (typeof currentAccount !== 'undefined') ? currentAccount : 'ALL';
         const isSupported = isRebalanceSupportedAccount(selectedAcc);
 
+        const resolveHoldingDisplay = (item, itemCur) => {
+            const fmtCur = (v, cur = itemCur, showSign = false, convertUsd = true) => (typeof formatMoney === 'function')
+                ? formatMoney(v, cur, { showSign, convertUsd })
+                : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
+
+            const mode = (typeof getUsdDisplayMode === 'function') ? getUsdDisplayMode() : 'USD';
+            const fx = (typeof getActiveUsdKrwRate === 'function') ? Number(getActiveUsdKrwRate() || 0) : 0;
+            const hasBuyKrw = item.buy_amount_krw !== undefined && item.buy_amount_krw !== null && Number.isFinite(Number(item.buy_amount_krw));
+            const useBuyKrw = !item.isCash && itemCur === 'USD' && mode === 'KRW' && hasBuyKrw && fx > 0;
+
+            if (!useBuyKrw) {
+                const profitAmount = Number(item.profit_amount || 0);
+                return {
+                    buyText: fmtCur(item.buy_amount || 0),
+                    avgText: fmtCur(item.avg_buy_price || 0),
+                    priceText: fmtCur(item.current_price),
+                    evalText: fmtCur(item.eval_amount),
+                    profitText: item.isCash ? fmtCur(0) : fmtCur(profitAmount, itemCur, true),
+                    profitRate: item.profit_rate,
+                    isPositive: profitAmount >= 0
+                };
+            }
+
+            const qty = Number(item.quantity) || 0;
+            const buyKrw = Math.round(Number(item.buy_amount_krw));
+            const avgKrw = qty > 0 ? Math.round(buyKrw / qty) : Math.round((Number(item.avg_buy_price) || 0) * fx);
+            const evalKrw = Math.round((Number(item.eval_amount) || 0) * fx);
+            const profitKrw = evalKrw - buyKrw;
+            const profitRateKrw = buyKrw > 0 ? Number(((profitKrw * 100) / buyKrw).toFixed(2)) : 0;
+
+            return {
+                buyText: fmtCur(buyKrw, 'KRW', false, false),
+                avgText: fmtCur(avgKrw, 'KRW', false, false),
+                priceText: fmtCur(item.current_price),
+                evalText: fmtCur(evalKrw, 'KRW', false, false),
+                profitText: fmtCur(profitKrw, 'KRW', true, false),
+                profitRate: profitRateKrw,
+                isPositive: profitKrw >= 0
+            };
+        };
+
         if (isSupported && isRebalanceExpanded) {
             calculateSmartRebalance(currentDataList);
 
@@ -598,9 +639,9 @@ function renderPaginatedRows() {
                     ? formatMoney(v, itemCur, { showSign })
                     : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
 
-                const isPositive = Number(item.profit_amount || 0) >= 0;
-                const profitColor = isPositive ? 'text-red-600' : 'text-blue-600';
-                const sign = isPositive ? '+' : '';
+                const disp = resolveHoldingDisplay(item, itemCur);
+                const profitColor = disp.isPositive ? 'text-red-600' : 'text-blue-600';
+                const sign = disp.isPositive ? '+' : '';
 
                 const hasTarget = (item.target_weight !== null && item.target_weight !== undefined && !isNaN(item.target_weight) && Number(item.target_weight) > 0);
                 const targetW = hasTarget ? Number(item.target_weight) : null;
@@ -664,13 +705,13 @@ function renderPaginatedRows() {
                     <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-xs leading-snug whitespace-nowrap">
                       <td class="py-2 px-3 font-semibold text-slate-900">${item.asset_name}</td>
                       <td class="py-2 px-2 text-center font-mono tabular-nums text-[10px] text-slate-400">${item.ticker}</td>
-                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600 bg-slate-50/50">${fmt(item.buy_amount || 0)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600">${fmt(item.avg_buy_price || 0)}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600 bg-slate-50/50">${disp.buyText}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-600">${disp.avgText}</td>
                       <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
-                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-slate-800">${fmt(item.current_price)}</td>
-                      <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 bg-slate-50/70">${fmt(item.eval_amount)}</td>
-                      <td class="py-2 px-3 text-right font-mono tabular-nums font-semibold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
-                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-medium text-slate-800">${disp.priceText}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 bg-slate-50/70">${disp.evalText}</td>
+                      <td class="py-2 px-3 text-right font-mono tabular-nums font-semibold ${profitColor}">${disp.profitText}</td>
+                      <td class="py-2 px-2.5 text-right font-mono tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${disp.profitRate}%`}</td>
                       <td class="py-2 px-2.5 text-right font-mono tabular-nums font-bold text-slate-800 bg-slate-50/40 border-l border-slate-200/60">${item.weight}%</td>
                       <td class="py-2 px-2 text-right font-mono tabular-nums font-bold text-emerald-700 bg-emerald-50/30">${targetWeightDisplay}</td>
                       <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-500">${displayBandMinText}</td>
@@ -822,25 +863,21 @@ function renderPaginatedRows() {
         } else {
             tbody.innerHTML = pageItems.map(item => {
                 const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
-                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
-                    ? formatMoney(v, itemCur, { showSign })
-                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
-
-                const isPositive = Number(item.profit_amount || 0) >= 0;
-                const profitColor = isPositive ? 'text-red-600' : 'text-blue-600';
-                const sign = isPositive ? '+' : '';
+                const disp = resolveHoldingDisplay(item, itemCur);
+                const profitColor = disp.isPositive ? 'text-red-600' : 'text-blue-600';
+                const sign = disp.isPositive ? '+' : '';
 
                 return `
                     <tr ${!item.isCash ? `data-live-ticker="${item.ticker}"` : ''} class="hover:bg-blue-50/40 transition-colors border-b border-slate-100 text-xs leading-snug whitespace-nowrap">
                       <td class="py-2.5 pl-4 pr-2 font-bold text-slate-900">${item.asset_name}</td>
                       <td class="py-2.5 px-2 text-center font-mono tabular-nums text-[11px] font-medium text-slate-400">${item.ticker}</td>
-                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700 bg-slate-50/40">${fmt(item.buy_amount || 0)}</td>
-                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700">${fmt(item.avg_buy_price || 0)}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700 bg-slate-50/40">${disp.buyText}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-medium text-slate-700">${disp.avgText}</td>
                       <td class="py-2.5 px-2 text-right tabular-nums font-medium text-slate-700">${item.isCash ? '1' : (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }))}</td>
-                      <td class="py-2.5 px-2.5 text-right tabular-nums font-semibold text-slate-800">${fmt(item.current_price)}</td>
-                      <td class="py-2.5 px-3 text-right tabular-nums font-bold text-slate-900 bg-slate-50/60">${fmt(item.eval_amount)}</td>
-                      <td class="py-2.5 px-3 text-right tabular-nums font-bold ${profitColor}">${item.isCash ? fmt(0) : fmt(item.profit_amount, true)}</td>
-                      <td class="py-2.5 px-2.5 text-right tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${item.profit_rate}%`}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-semibold text-slate-800">${disp.priceText}</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums font-bold text-slate-900 bg-slate-50/60">${disp.evalText}</td>
+                      <td class="py-2.5 px-3 text-right tabular-nums font-bold ${profitColor}">${disp.profitText}</td>
+                      <td class="py-2.5 px-2.5 text-right tabular-nums font-bold ${profitColor}">${item.isCash ? '0.00%' : `${sign}${disp.profitRate}%`}</td>
                       <td class="py-2.5 pl-2.5 pr-4 text-right tabular-nums font-bold text-slate-800">${item.weight}%</td>
                     </tr>
                 `;
@@ -848,32 +885,26 @@ function renderPaginatedRows() {
 
             mobileList.innerHTML = pageItems.map(item => {
                 const itemCur = item.currency || ((typeof getAccountCurrency === 'function') ? getAccountCurrency(item.account_id) : 'KRW');
-                const fmt = (v, showSign = false) => (typeof formatMoney === 'function')
-                    ? formatMoney(v, itemCur, { showSign })
-                    : ((showSign && v >= 0 ? '+' : '') + '₩' + Number(v || 0).toLocaleString());
-
-                const isPositive = Number(item.profit_amount || 0) >= 0;
-                const profitColor = isPositive ? 'text-red-500' : 'text-blue-500';
-                const sign = isPositive ? '+' : '';
+                const disp = resolveHoldingDisplay(item, itemCur);
+                const profitColor = disp.isPositive ? 'text-red-500' : 'text-blue-500';
+                const sign = disp.isPositive ? '+' : '';
 
                 let priceHtml = '';
                 if (!isMobileDetailAltMode) {
-                    priceHtml = `<span>매입 ${fmt(item.buy_amount || 0)} · 평가 ${fmt(item.eval_amount)}</span>`;
+                    priceHtml = `<span>매입 ${disp.buyText} · 평가 ${disp.evalText}</span>`;
                 } else {
-                    const avgPriceStr = fmt(item.avg_buy_price || 0);
-                    const curPriceStr = fmt(item.current_price);
                     const qtyFmt = typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 });
                     const qtyStr = item.isCash ? '1주' : `${qtyFmt}주`;
-                    priceHtml = `<span>평균단가: ${avgPriceStr} · 현재가: ${curPriceStr} (${qtyStr})</span>`;
+                    priceHtml = `<span>평균단가: ${disp.avgText} · 현재가: ${disp.priceText} (${qtyStr})</span>`;
                 }
 
                 let profitHtml = '';
                 if (item.isCash) {
                     profitHtml = `<span class="font-bold ${profitColor}">+0%</span>`;
                 } else if (!isMobileDetailAltMode) {
-                    profitHtml = `<span class="font-bold ${profitColor}">${sign}${item.profit_rate}%</span>`;
+                    profitHtml = `<span class="font-bold ${profitColor}">${sign}${disp.profitRate}%</span>`;
                 } else {
-                    profitHtml = `<span class="font-bold ${profitColor}">${fmt(item.profit_amount, true)}</span>`;
+                    profitHtml = `<span class="font-bold ${profitColor}">${disp.profitText}</span>`;
                 }
 
                 return `

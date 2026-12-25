@@ -78,6 +78,12 @@
       <!-- 좌측 메뉴바 -->
       <aside aria-label="사용자 관리 메뉴" class="w-full md:w-48 shrink-0 bg-white rounded-xl shadow-sm border border-slate-100 p-2">
         <nav class="flex flex-wrap md:flex-col gap-1" role="tablist" aria-orientation="vertical">
+          <button type="button" id="menuBtnAnonBoard" role="tab" aria-selected="false" aria-hidden="true" aria-controls="sectionAnonBoard"
+                  onclick="switchAdminSection('anonBoard')"
+                  class="hidden flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H5.17L4 17.17V4z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
+            <span>익명 게시판 관리</span>
+          </button>
           <button type="button" id="menuBtnSuggestions" role="tab" aria-selected="false" aria-controls="sectionSuggestions"
                   onclick="switchAdminSection('suggestions')"
                   class="flex-1 md:flex-none md:w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-transparent transition text-left cursor-pointer whitespace-nowrap">
@@ -483,6 +489,106 @@
             </div>
           </form>
         </div>
+      </div>
+    </section>
+
+    <!-- 2-9. 익명 게시판 관리 섹션 (ADMIN 전용) -->
+    <section id="sectionAnonBoard" role="tabpanel" aria-labelledby="menuBtnAnonBoard" class="hidden w-full min-w-0 bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/50">
+        <div class="flex items-center gap-2 flex-wrap">
+          <svg class="w-4 h-4 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H5.17L4 17.17V4z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
+          <h2 class="font-bold text-slate-800 text-sm sm:text-base">익명 게시판 관리</h2>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">ADMIN 전용</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+          <span id="anonAdminStatTotal" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">전체 글 0</span>
+          <span id="anonAdminStatBlinded" class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">블라인드 0</span>
+          <span id="anonAdminStatBlocked" class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">차단 세션 0</span>
+        </div>
+      </div>
+
+      <div class="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div class="inline-flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold self-start">
+          <button type="button" id="btnAnonModePosts" onclick="switchAdminAnonMode('posts')"
+                  class="px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer">
+            게시물 관리
+          </button>
+          <button type="button" id="btnAnonModeSessions" onclick="switchAdminAnonMode('sessions')"
+                  class="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer">
+            익명 세션 관리
+          </button>
+        </div>
+
+        <search class="w-full md:w-auto">
+          <form id="anonAdminSearchForm" action="/api/admin-anon-board" method="GET" onsubmit="event.preventDefault(); loadAdminAnonBoard(1);" class="flex items-center gap-1.5 w-full md:w-auto">
+            <label for="anonAdminFilterSelect" class="sr-only">상태 필터</label>
+            <select id="anonAdminFilterSelect" name="filter" onchange="loadAdminAnonBoard(1)"
+                    class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="all">전체</option>
+              <option value="active">정상</option>
+              <option value="blinded">블라인드</option>
+            </select>
+            <label for="anonAdminSearchInput" class="sr-only">검색어</label>
+            <input type="search" id="anonAdminSearchInput" name="q" placeholder="내용·닉네임·세션ID 검색"
+                   class="flex-1 md:w-48 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition cursor-pointer whitespace-nowrap">
+              검색
+            </button>
+          </form>
+        </search>
+      </div>
+
+      <div id="anonAdminNotice" role="status" aria-live="polite" class="hidden mx-4 mt-3 px-3 py-2 rounded-lg text-xs font-medium"></div>
+
+      <div id="anonAdminPostsWrap" class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <caption class="sr-only">익명 게시판 게시물 관리 목록</caption>
+          <thead class="bg-slate-50 text-slate-500 font-bold border-b border-slate-100">
+            <tr>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">ID</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">작성자 / 세션</th>
+              <th scope="col" class="py-2.5 px-3">내용</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">작성일시(KST)</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">상태</th>
+              <th scope="col" class="py-2.5 px-3 text-right whitespace-nowrap">관리</th>
+            </tr>
+          </thead>
+          <tbody id="anonAdminPostsTbody" class="divide-y divide-slate-100 text-slate-700">
+            <tr><td colspan="6" class="py-10 text-center text-slate-400">익명 게시물을 불러오는 중입니다...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="anonAdminSessionsWrap" class="hidden overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <caption class="sr-only">익명 게시판 세션 관리 목록</caption>
+          <thead class="bg-slate-50 text-slate-500 font-bold border-b border-slate-100">
+            <tr>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">익명 닉네임</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">세션 ID</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">IP</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">글 수</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">최근 작성(KST)</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">상태</th>
+              <th scope="col" class="py-2.5 px-3 text-right whitespace-nowrap">관리</th>
+            </tr>
+          </thead>
+          <tbody id="anonAdminSessionsTbody" class="divide-y divide-slate-100 text-slate-700">
+            <tr><td colspan="7" class="py-10 text-center text-slate-400">익명 세션을 불러오는 중입니다...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 bg-slate-50/40">
+        <button type="button" id="btnAnonAdminPrev" onclick="if (adminAnonPage > 1) loadAdminAnonBoard(adminAnonPage - 1)"
+                class="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+          이전
+        </button>
+        <span id="anonAdminPageInfo" class="font-medium">1 / 1</span>
+        <button type="button" id="btnAnonAdminNext" onclick="if (adminAnonPage < adminAnonTotalPages) loadAdminAnonBoard(adminAnonPage + 1)"
+                class="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition cursor-pointer">
+          다음
+        </button>
       </div>
     </section>
 
@@ -2079,6 +2185,7 @@
       villageAnts: { sectionId: 'sectionVillageAnts', btnId: 'menuBtnVillageAnts', adminOnly: false },
       adminPortfolio: { sectionId: 'sectionAdminPortfolio', btnId: 'menuBtnAdminPortfolio', adminOnly: false },
       messages: { sectionId: 'sectionMyMessages', btnId: 'menuBtnMessages', adminOnly: false },
+      anonBoard: { sectionId: 'sectionAnonBoard', btnId: 'menuBtnAnonBoard', adminOnly: true },
       suggestions: { sectionId: 'sectionSuggestions', btnId: 'menuBtnSuggestions', adminOnly: false },
       permissions: { sectionId: 'sectionPermissions', btnId: 'menuBtnPermissions', adminOnly: true }
     };
@@ -2180,6 +2287,9 @@
 
       if (showLoginManage && activeLoginSubTab === 'ipBlocks') {
         loadIpBlocks();
+      }
+      if (isCurrentUserAdmin && activeAdminTab === 'anonBoard') {
+        loadAdminAnonBoard(adminAnonPage || 1);
       }
       if (activeAdminTab === 'suggestions') {
         loadSuggestions();
@@ -7034,6 +7144,342 @@
       }).join('');
 
       renderSitePaginationBar('apLogsPagination', pageInfo, 'setAdminPortfolioLogsPage');
+    }
+
+    // === 관리자 전용 익명 게시판 관리 로직 ===
+    let adminAnonMode = 'posts';
+    let adminAnonPage = 1;
+    let adminAnonTotalPages = 1;
+
+    function showAdminAnonNotice(msg, isOk) {
+      const el = document.getElementById('anonAdminNotice');
+      if (!el) return;
+      if (!msg) {
+        el.textContent = '';
+        el.className = 'hidden mx-4 mt-3 px-3 py-2 rounded-lg text-xs font-medium';
+        return;
+      }
+      el.textContent = msg;
+      el.className = isOk
+        ? 'mx-4 mt-3 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200'
+        : 'mx-4 mt-3 px-3 py-2 rounded-lg text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+    }
+
+    function switchAdminAnonMode(mode) {
+      adminAnonMode = mode === 'sessions' ? 'sessions' : 'posts';
+      const btnPosts = document.getElementById('btnAnonModePosts');
+      const btnSessions = document.getElementById('btnAnonModeSessions');
+      const postsWrap = document.getElementById('anonAdminPostsWrap');
+      const sessionsWrap = document.getElementById('anonAdminSessionsWrap');
+      const filterSelect = document.getElementById('anonAdminFilterSelect');
+
+      const activeBtnCls = 'px-3 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition cursor-pointer';
+      const inactiveBtnCls = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 transition cursor-pointer';
+      if (btnPosts) btnPosts.className = adminAnonMode === 'posts' ? activeBtnCls : inactiveBtnCls;
+      if (btnSessions) btnSessions.className = adminAnonMode === 'sessions' ? activeBtnCls : inactiveBtnCls;
+
+      if (postsWrap) postsWrap.classList.toggle('hidden', adminAnonMode !== 'posts');
+      if (sessionsWrap) sessionsWrap.classList.toggle('hidden', adminAnonMode !== 'sessions');
+
+      if (filterSelect) {
+        filterSelect.textContent = '';
+        const opts = adminAnonMode === 'posts'
+          ? [['all', '전체'], ['active', '정상'], ['blinded', '블라인드']]
+          : [['all', '전체'], ['active', '정상'], ['blocked', '차단됨']];
+        opts.forEach(([val, label]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          filterSelect.appendChild(opt);
+        });
+      }
+
+      loadAdminAnonBoard(1);
+    }
+
+    async function loadAdminAnonBoard(page = 1) {
+      if (!isCurrentUserAdmin) return;
+      const filter = document.getElementById('anonAdminFilterSelect')?.value || 'all';
+      const q = (document.getElementById('anonAdminSearchInput')?.value || '').trim();
+
+      try {
+        const params = new URLSearchParams({
+          mode: adminAnonMode,
+          filter,
+          q,
+          page: String(page),
+          limit: '15',
+          t: String(Date.now())
+        });
+        const res = await fetch(`/api/admin-anon-board?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '익명 게시판 관리 데이터 조회에 실패했습니다.');
+        }
+
+        const stats = data.stats || {};
+        const elTotal = document.getElementById('anonAdminStatTotal');
+        const elBlinded = document.getElementById('anonAdminStatBlinded');
+        const elBlocked = document.getElementById('anonAdminStatBlocked');
+        if (elTotal) elTotal.textContent = `전체 글 ${Number(stats.total_posts || 0)}`;
+        if (elBlinded) elBlinded.textContent = `블라인드 ${Number(stats.blinded_posts || 0)}`;
+        if (elBlocked) elBlocked.textContent = `차단 세션 ${Number(stats.blocked_sessions || 0)}`;
+
+        const pag = data.pagination || {};
+        adminAnonPage = Number(pag.page || 1);
+        adminAnonTotalPages = Math.max(1, Number(pag.total_pages || 1));
+
+        const infoEl = document.getElementById('anonAdminPageInfo');
+        const prevBtn = document.getElementById('btnAnonAdminPrev');
+        const nextBtn = document.getElementById('btnAnonAdminNext');
+        if (infoEl) infoEl.textContent = `${adminAnonPage} / ${adminAnonTotalPages}`;
+        if (prevBtn) prevBtn.disabled = adminAnonPage <= 1;
+        if (nextBtn) nextBtn.disabled = adminAnonPage >= adminAnonTotalPages;
+
+        if (adminAnonMode === 'sessions') {
+          renderAdminAnonSessions(data.sessions || []);
+        } else {
+          renderAdminAnonPosts(data.posts || []);
+        }
+      } catch (err) {
+        showAdminAnonNotice(err.message || '조회 오류', false);
+      }
+    }
+
+    function renderAdminAnonPosts(posts) {
+      const tbody = document.getElementById('anonAdminPostsTbody');
+      if (!tbody) return;
+      tbody.textContent = '';
+
+      if (!posts.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'py-10 text-center text-slate-400';
+        td.textContent = '조건에 맞는 익명 게시물이 없습니다.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      posts.forEach((post) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50/80 transition align-top';
+
+        const tdId = document.createElement('td');
+        tdId.className = 'py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap';
+        tdId.textContent = `#${post.post_id}`;
+
+        const tdAuthor = document.createElement('td');
+        tdAuthor.className = 'py-2.5 px-3 whitespace-nowrap';
+        const nickDiv = document.createElement('div');
+        nickDiv.className = 'font-bold text-slate-800';
+        nickDiv.textContent = post.author_nickname || '익명개미';
+        const sessDiv = document.createElement('div');
+        sessDiv.className = 'font-mono text-[10px] text-slate-400';
+        sessDiv.textContent = `${String(post.session_id || '').slice(0, 8)} · ${post.ip_address || '-'}`;
+        tdAuthor.appendChild(nickDiv);
+        tdAuthor.appendChild(sessDiv);
+        if (post.session_blocked) {
+          const blkSpan = document.createElement('span');
+          blkSpan.className = 'inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200';
+          blkSpan.textContent = '세션차단됨';
+          tdAuthor.appendChild(blkSpan);
+        }
+
+        const tdContent = document.createElement('td');
+        tdContent.className = 'py-2.5 px-3 max-w-md whitespace-pre-wrap break-words text-slate-700';
+        tdContent.textContent = post.content || '';
+        if (post.is_blinded && post.blinded_reason) {
+          const rDiv = document.createElement('div');
+          rDiv.className = 'mt-1 text-[10px] text-amber-700';
+          rDiv.textContent = `블라인드 사유: ${post.blinded_reason}`;
+          tdContent.appendChild(rDiv);
+        }
+
+        const tdTime = document.createElement('td');
+        tdTime.className = 'py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap';
+        tdTime.textContent = post.created_at || '-';
+
+        const tdStatus = document.createElement('td');
+        tdStatus.className = 'py-2.5 px-3 whitespace-nowrap';
+        const stBadge = document.createElement('span');
+        stBadge.className = post.is_blinded
+          ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800'
+          : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        stBadge.textContent = post.is_blinded ? '블라인드' : '정상';
+        tdStatus.appendChild(stBadge);
+
+        const tdAct = document.createElement('td');
+        tdAct.className = 'py-2.5 px-3 text-right whitespace-nowrap';
+        const actWrap = document.createElement('div');
+        actWrap.className = 'inline-flex items-center gap-1';
+
+        const btnBlind = document.createElement('button');
+        btnBlind.type = 'button';
+        btnBlind.className = post.is_blinded
+          ? 'px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition cursor-pointer'
+          : 'px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-[11px] transition cursor-pointer';
+        btnBlind.textContent = post.is_blinded ? '복원' : '블라인드';
+        btnBlind.addEventListener('click', () => adminAnonPostAction(post.is_blinded ? 'restore' : 'blind', post.post_id));
+
+        const btnSess = document.createElement('button');
+        btnSess.type = 'button';
+        btnSess.className = post.session_blocked
+          ? 'px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition cursor-pointer'
+          : 'px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] transition cursor-pointer';
+        btnSess.textContent = post.session_blocked ? '세션해제' : '세션차단';
+        btnSess.addEventListener('click', () => adminAnonSessionAction(post.session_blocked ? 'unblock_session' : 'block_session', post.session_id));
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] transition cursor-pointer';
+        btnDel.textContent = '영구삭제';
+        btnDel.addEventListener('click', () => adminAnonDeletePost(post.post_id));
+
+        actWrap.appendChild(btnBlind);
+        actWrap.appendChild(btnSess);
+        actWrap.appendChild(btnDel);
+        tdAct.appendChild(actWrap);
+
+        tr.appendChild(tdId);
+        tr.appendChild(tdAuthor);
+        tr.appendChild(tdContent);
+        tr.appendChild(tdTime);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderAdminAnonSessions(sessions) {
+      const tbody = document.getElementById('anonAdminSessionsTbody');
+      if (!tbody) return;
+      tbody.textContent = '';
+
+      if (!sessions.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 7;
+        td.className = 'py-10 text-center text-slate-400';
+        td.textContent = '조건에 맞는 익명 세션이 없습니다.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      sessions.forEach((sess) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50/80 transition';
+
+        const tdNick = document.createElement('td');
+        tdNick.className = 'py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap';
+        tdNick.textContent = sess.nickname || '익명개미';
+
+        const tdSid = document.createElement('td');
+        tdSid.className = 'py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap';
+        tdSid.textContent = sess.session_id;
+
+        const tdIp = document.createElement('td');
+        tdIp.className = 'py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap';
+        tdIp.textContent = sess.ip_address || '-';
+
+        const tdCnt = document.createElement('td');
+        tdCnt.className = 'py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap';
+        tdCnt.textContent = String(sess.post_count || 0);
+
+        const tdTime = document.createElement('td');
+        tdTime.className = 'py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap';
+        tdTime.textContent = sess.last_post_at || sess.created_at || '-';
+
+        const tdStatus = document.createElement('td');
+        tdStatus.className = 'py-2.5 px-3 whitespace-nowrap';
+        const stBadge = document.createElement('span');
+        stBadge.className = sess.is_blocked
+          ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700'
+          : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        stBadge.textContent = sess.is_blocked ? '차단됨' : '정상';
+        tdStatus.appendChild(stBadge);
+
+        const tdAct = document.createElement('td');
+        tdAct.className = 'py-2.5 px-3 text-right whitespace-nowrap';
+        const btnSess = document.createElement('button');
+        btnSess.type = 'button';
+        btnSess.className = sess.is_blocked
+          ? 'px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition cursor-pointer'
+          : 'px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] transition cursor-pointer';
+        btnSess.textContent = sess.is_blocked ? '차단 해제' : '세션 차단';
+        btnSess.addEventListener('click', () => adminAnonSessionAction(sess.is_blocked ? 'unblock_session' : 'block_session', sess.session_id));
+        tdAct.appendChild(btnSess);
+
+        tr.appendChild(tdNick);
+        tr.appendChild(tdSid);
+        tr.appendChild(tdIp);
+        tr.appendChild(tdCnt);
+        tr.appendChild(tdTime);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function adminAnonPostAction(action, postId) {
+      let reason = '';
+      if (action === 'blind') {
+        const input = prompt('블라인드 사유를 입력하세요 (선택):', '운영 기준 위반');
+        if (input === null) return;
+        reason = input.trim();
+      }
+      try {
+        const res = await fetch('/api/admin-anon-board', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, post_id: postId, reason })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || '처리에 실패했습니다.');
+        showAdminAnonNotice(data.message || '처리되었습니다.', true);
+        await loadAdminAnonBoard(adminAnonPage);
+      } catch (err) {
+        showAdminAnonNotice(err.message || '오류가 발생했습니다.', false);
+      }
+    }
+
+    async function adminAnonSessionAction(action, sessionId) {
+      let reason = '';
+      if (action === 'block_session') {
+        const input = prompt('세션 차단 사유를 입력하세요 (선택):', '스팸·운영 기준 위반');
+        if (input === null) return;
+        reason = input.trim();
+      }
+      try {
+        const res = await fetch('/api/admin-anon-board', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, session_id: sessionId, reason })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || '처리에 실패했습니다.');
+        showAdminAnonNotice(data.message || '처리되었습니다.', true);
+        await loadAdminAnonBoard(adminAnonPage);
+      } catch (err) {
+        showAdminAnonNotice(err.message || '오류가 발생했습니다.', false);
+      }
+    }
+
+    async function adminAnonDeletePost(postId) {
+      if (!confirm(`게시물 #${postId}을(를) 영구 삭제하시겠습니까? 복구할 수 없습니다.`)) return;
+      try {
+        const res = await fetch(`/api/admin-anon-board?post_id=${encodeURIComponent(postId)}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || '삭제에 실패했습니다.');
+        showAdminAnonNotice(data.message || '영구 삭제되었습니다.', true);
+        await loadAdminAnonBoard(adminAnonPage);
+      } catch (err) {
+        showAdminAnonNotice(err.message || '오류가 발생했습니다.', false);
+      }
     }
   </script>
 </body>

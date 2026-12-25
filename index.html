@@ -91,6 +91,55 @@
       </div>
     </div>
 
+    <!-- 2-1. 익명 게시판 섹션 (일반 방문자 전용 콤팩트 뷰) -->
+    <section aria-labelledby="anon-board-heading" class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 mb-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
+        <div class="flex items-center gap-2">
+          <h2 id="anon-board-heading" class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">익명 게시판</h2>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">비회원 참여</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="anon-viewer-badge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+            내 닉네임: 확인 중...
+          </span>
+          <button type="button" id="btn-anon-refresh" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="익명 게시판 새로고침">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <form id="anon-board-form" action="/api/anon-board" method="POST" aria-labelledby="anon-board-heading" class="space-y-2.5 mb-4">
+        <div>
+          <label for="anon-post-content" class="sr-only">익명 게시글 내용 (2~300자)</label>
+          <textarea id="anon-post-content" name="content" rows="2" minlength="2" maxlength="300" required
+                    placeholder="시장 분위기나 짧은 의견을 남겨보세요. (2~300자, 순수 텍스트 전용 · 투자 참고용)"
+                    aria-describedby="anon-post-help anon-board-feedback"
+                    class="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition"></textarea>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="anon-post-help" class="flex items-center gap-2.5 text-[11px] text-slate-400">
+            <span id="anon-char-count">0 / 300</span>
+            <span id="anon-cooldown-text" class="hidden font-semibold text-amber-600"></span>
+          </div>
+          <button type="submit" id="btn-anon-submit"
+                  class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold transition shadow-sm">
+            등록
+          </button>
+        </div>
+        <div id="anon-board-feedback" role="status" aria-live="polite" class="hidden text-[11px] font-medium px-3 py-2 rounded-lg"></div>
+      </form>
+
+      <ul id="anon-post-list" class="divide-y divide-slate-100 text-xs sm:text-sm">
+        <li class="py-6 text-center text-xs text-slate-400">게시글을 불러오는 중입니다...</li>
+      </ul>
+
+      <div id="anon-pagination" class="hidden pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <button type="button" id="btn-anon-prev" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition">이전</button>
+        <span id="anon-page-info" class="font-medium text-[11px]">1 / 1</span>
+        <button type="button" id="btn-anon-next" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition">다음</button>
+      </div>
+    </section>
+
     <!-- 하단 정책 안내 푸터 -->
     <footer class="pt-4 pb-2 border-t border-slate-200/80 flex items-center justify-end gap-2 text-[11px] text-slate-400">
       <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
@@ -1020,7 +1069,7 @@
             nickname,
             email,
             terms_agreed: true,
-            terms_version: '2026-12-05'
+            terms_version: '2026-12-25'
           })
         });
         const result = await res.json();
@@ -1129,8 +1178,267 @@
       }
     }
 
+    // === 익명 게시판 (일반 방문자 전용) ===
+    let anonBoardPage = 1;
+    let anonBoardTotalPages = 1;
+    let anonCooldownTimer = null;
+    let anonCooldownRemaining = 0;
+    let anonViewerBlocked = false;
+
+    function formatAnonTime(kstStr) {
+      if (!kstStr) return '';
+      const m = String(kstStr).match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
+      if (!m) return String(kstStr);
+      return `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+    }
+
+    function setAnonFeedback(message, isError) {
+      const box = document.getElementById('anon-board-feedback');
+      const textarea = document.getElementById('anon-post-content');
+      if (!box) return;
+      if (!message) {
+        box.textContent = '';
+        box.className = 'hidden text-[11px] font-medium px-3 py-2 rounded-lg';
+        if (textarea) textarea.removeAttribute('aria-invalid');
+        return;
+      }
+      box.textContent = message;
+      box.className = isError
+        ? 'text-[11px] font-medium px-3 py-2 rounded-lg bg-red-50 text-red-600 border border-red-100'
+        : 'text-[11px] font-medium px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100';
+      if (textarea) {
+        if (isError) textarea.setAttribute('aria-invalid', 'true');
+        else textarea.removeAttribute('aria-invalid');
+      }
+    }
+
+    function updateAnonSubmitState() {
+      const btn = document.getElementById('btn-anon-submit');
+      const cooldownEl = document.getElementById('anon-cooldown-text');
+      const textarea = document.getElementById('anon-post-content');
+
+      if (anonViewerBlocked) {
+        if (btn) btn.disabled = true;
+        if (textarea) textarea.disabled = true;
+        if (cooldownEl) {
+          cooldownEl.textContent = '작성이 제한된 세션입니다.';
+          cooldownEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (textarea) textarea.disabled = false;
+      if (anonCooldownRemaining > 0) {
+        if (btn) btn.disabled = true;
+        if (cooldownEl) {
+          cooldownEl.textContent = `${anonCooldownRemaining}초 후 재작성 가능`;
+          cooldownEl.classList.remove('hidden');
+        }
+      } else {
+        if (btn) btn.disabled = false;
+        if (cooldownEl) {
+          cooldownEl.textContent = '';
+          cooldownEl.classList.add('hidden');
+        }
+      }
+    }
+
+    function startAnonCooldown(seconds) {
+      if (anonCooldownTimer) {
+        clearInterval(anonCooldownTimer);
+        anonCooldownTimer = null;
+      }
+      anonCooldownRemaining = Math.max(0, Number(seconds) || 0);
+      updateAnonSubmitState();
+      if (anonCooldownRemaining <= 0) return;
+
+      anonCooldownTimer = setInterval(() => {
+        anonCooldownRemaining = Math.max(0, anonCooldownRemaining - 1);
+        updateAnonSubmitState();
+        if (anonCooldownRemaining <= 0) {
+          clearInterval(anonCooldownTimer);
+          anonCooldownTimer = null;
+        }
+      }, 1000);
+    }
+
+    function renderAnonPosts(posts) {
+      const listEl = document.getElementById('anon-post-list');
+      if (!listEl) return;
+      listEl.textContent = '';
+
+      if (!Array.isArray(posts) || posts.length === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.className = 'py-6 text-center text-xs text-slate-400';
+        emptyLi.textContent = '아직 등록된 글이 없습니다. 첫 번째 글을 남겨보세요.';
+        listEl.appendChild(emptyLi);
+        return;
+      }
+
+      posts.forEach((post) => {
+        const li = document.createElement('li');
+        li.className = 'py-2.5 flex flex-col gap-1';
+
+        const meta = document.createElement('div');
+        meta.className = 'flex items-center justify-between gap-2 text-[11px]';
+
+        const leftMeta = document.createElement('div');
+        leftMeta.className = 'flex items-center gap-1.5 min-w-0';
+
+        const nickSpan = document.createElement('span');
+        nickSpan.className = post.is_mine
+          ? 'font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md'
+          : 'font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md';
+        nickSpan.textContent = post.author_nickname || '익명개미';
+        leftMeta.appendChild(nickSpan);
+
+        if (post.is_mine) {
+          const mineTag = document.createElement('span');
+          mineTag.className = 'text-[10px] font-bold text-blue-600';
+          mineTag.textContent = '나';
+          leftMeta.appendChild(mineTag);
+        }
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'text-slate-400 tabular-nums shrink-0';
+        timeSpan.textContent = formatAnonTime(post.created_at);
+
+        meta.appendChild(leftMeta);
+        meta.appendChild(timeSpan);
+
+        const bodyP = document.createElement('p');
+        bodyP.className = 'text-xs sm:text-sm text-slate-700 whitespace-pre-wrap break-words leading-relaxed pl-0.5';
+        bodyP.textContent = post.content || '';
+
+        li.appendChild(meta);
+        li.appendChild(bodyP);
+        listEl.appendChild(li);
+      });
+    }
+
+    async function loadAnonBoard(page = 1) {
+      try {
+        const res = await fetch(`/api/anon-board?page=${encodeURIComponent(page)}&limit=8&t=${Date.now()}`, {
+          credentials: 'same-origin'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || '익명 게시판을 불러오지 못했습니다.');
+        }
+
+        const viewer = data.viewer || {};
+        const badge = document.getElementById('anon-viewer-badge');
+        if (badge) {
+          badge.textContent = `내 닉네임: ${viewer.nickname || '익명개미'}`;
+        }
+        anonViewerBlocked = Boolean(viewer.is_blocked);
+        startAnonCooldown(viewer.cooldown_remaining_sec || 0);
+
+        const pag = data.pagination || {};
+        anonBoardPage = Number(pag.page || 1);
+        anonBoardTotalPages = Math.max(1, Number(pag.total_pages || 1));
+
+        renderAnonPosts(data.posts || []);
+
+        const pagEl = document.getElementById('anon-pagination');
+        const infoEl = document.getElementById('anon-page-info');
+        const prevBtn = document.getElementById('btn-anon-prev');
+        const nextBtn = document.getElementById('btn-anon-next');
+        if (pagEl) pagEl.classList.toggle('hidden', anonBoardTotalPages <= 1);
+        if (infoEl) infoEl.textContent = `${anonBoardPage} / ${anonBoardTotalPages}`;
+        if (prevBtn) prevBtn.disabled = anonBoardPage <= 1;
+        if (nextBtn) nextBtn.disabled = anonBoardPage >= anonBoardTotalPages;
+      } catch (err) {
+        const listEl = document.getElementById('anon-post-list');
+        if (listEl) {
+          listEl.textContent = '';
+          const li = document.createElement('li');
+          li.className = 'py-6 text-center text-xs text-red-500';
+          li.textContent = err.message || '익명 게시판을 불러오지 못했습니다.';
+          listEl.appendChild(li);
+        }
+      }
+    }
+
+    async function handleAnonPostSubmit(e) {
+      e.preventDefault();
+      const textarea = document.getElementById('anon-post-content');
+      const submitBtn = document.getElementById('btn-anon-submit');
+      if (!textarea) return;
+
+      const content = textarea.value.trim();
+      if (content.length < 2) {
+        setAnonFeedback('내용을 2자 이상 입력해 주세요.', true);
+        textarea.focus();
+        return;
+      }
+      if (content.length > 300) {
+        setAnonFeedback('내용은 최대 300자까지 입력할 수 있습니다.', true);
+        textarea.focus();
+        return;
+      }
+
+      setAnonFeedback('', false);
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/anon-board', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ content })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          if (data.cooldown_remaining_sec) {
+            startAnonCooldown(data.cooldown_remaining_sec);
+          }
+          setAnonFeedback(data.error || '글 등록에 실패했습니다.', true);
+          return;
+        }
+
+        textarea.value = '';
+        const countEl = document.getElementById('anon-char-count');
+        if (countEl) countEl.textContent = '0 / 300';
+        setAnonFeedback(data.message || '익명 글이 등록되었습니다.', false);
+        startAnonCooldown(data.cooldown_remaining_sec || 30);
+        await loadAnonBoard(1);
+      } catch (err) {
+        setAnonFeedback('서버 통신 오류로 글을 등록하지 못했습니다.', true);
+      } finally {
+        updateAnonSubmitState();
+      }
+    }
+
+    document.getElementById('anon-board-form')?.addEventListener('submit', handleAnonPostSubmit);
+    document.getElementById('anon-post-content')?.addEventListener('input', (e) => {
+      const len = (e.target.value || '').length;
+      const countEl = document.getElementById('anon-char-count');
+      if (countEl) countEl.textContent = `${len} / 300`;
+      if (len >= 2 && len <= 300) {
+        const box = document.getElementById('anon-board-feedback');
+        if (box && !box.classList.contains('hidden') && box.classList.contains('text-red-600')) {
+          setAnonFeedback('', false);
+        }
+      }
+    });
+    document.getElementById('anon-post-content')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        document.getElementById('anon-board-form')?.requestSubmit();
+      }
+    });
+    document.getElementById('btn-anon-refresh')?.addEventListener('click', () => loadAnonBoard(anonBoardPage));
+    document.getElementById('btn-anon-prev')?.addEventListener('click', () => {
+      if (anonBoardPage > 1) loadAnonBoard(anonBoardPage - 1);
+    });
+    document.getElementById('btn-anon-next')?.addEventListener('click', () => {
+      if (anonBoardPage < anonBoardTotalPages) loadAnonBoard(anonBoardPage + 1);
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
       fetchData();
+      loadAnonBoard(1);
       syncSiteSettings();
       setupPasswordAutoConverter();
 

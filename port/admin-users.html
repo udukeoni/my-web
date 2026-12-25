@@ -6582,33 +6582,41 @@
         return;
       }
 
-      // 현재 페이지(최대 5건)를 카테고리별 <details>로 묶어 기본 접힘 상태로 표시
-      const grouped = new Map();
-      pageInfo.items.forEach(item => {
-        if (!grouped.has(item.catId)) {
-          grouped.set(item.catId, { name: item.catName, path: item.catPath, items: [] });
-        }
-        grouped.get(item.catId).items.push(item);
-      });
-
-      container.innerHTML = Array.from(grouped.values()).map(grp => {
-        const groupBytes = grp.items.reduce((s, it) => s + Number(it.bytes || 0), 0);
-        const itemsHtml = grp.items.map(item => `
-          <li class="flex flex-wrap items-center justify-between gap-2 py-1.5 px-2.5 rounded hover:bg-slate-50 border-l-2 border-blue-200">
-            <div class="flex items-center gap-2 min-w-0">
-              <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(item.path)}</code>
-              <span class="text-[11px] text-slate-500 truncate">${escapeHtml(item.role || '')}</span>
-            </div>
-            <span class="text-[11px] font-medium text-slate-600 tabular-nums shrink-0">${formatBytesReadable(item.bytes)}</span>
-          </li>`).join('');
+      // 현재 페이지(최대 5건)를 모듈별 <details>로 기본 접힘 상태로 표시 (DB 테이블 탭과 동일)
+      container.innerHTML = pageInfo.items.map(item => {
+        const displayName = item.name || item.path || '-';
+        const roleText = item.role || '';
+        const catPathText = item.catPath ? ` (${escapeHtml(item.catPath)})` : '';
+        const roleRow = roleText
+          ? `<li class="flex flex-wrap items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-50 border-l-2 border-blue-200">
+              <span class="text-[11px] text-slate-500">역할</span>
+              <span class="text-[11px] text-slate-700 text-right">${escapeHtml(roleText)}</span>
+            </li>`
+          : '';
 
         return `
           <details class="rounded-lg border border-slate-200 bg-white">
-            <summary class="cursor-pointer select-none px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 font-semibold text-slate-700">
-              <span>${escapeHtml(grp.name)} <span class="text-[11px] font-normal text-slate-400">(${escapeHtml(grp.path)})</span></span>
-              <span class="text-[11px] text-blue-600 font-bold tabular-nums shrink-0">${grp.items.length}개 · ${formatBytesReadable(groupBytes)}</span>
+            <summary class="cursor-pointer select-none px-3 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-bold text-slate-800">${escapeHtml(displayName)}</span>
+                <span class="text-[11px] text-slate-500 truncate">${escapeHtml(roleText)}</span>
+              </div>
+              <div class="flex items-center gap-2 text-[11px] tabular-nums shrink-0">
+                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">${escapeHtml(item.catName || '-')}</span>
+                <span class="text-blue-600 font-bold">${formatBytesReadable(item.bytes)}</span>
+              </div>
             </summary>
-            <ul class="px-3 pb-2.5 pt-1 space-y-1">${itemsHtml}</ul>
+            <ul class="px-3 pb-2.5 pt-1 space-y-1 border-t border-slate-100">
+              <li class="flex flex-wrap items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-50 border-l-2 border-blue-200">
+                <span class="text-[11px] text-slate-500">경로</span>
+                <code class="text-[11px] font-semibold text-slate-800">${escapeHtml(item.path || '-')}</code>
+              </li>
+              <li class="flex flex-wrap items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-50 border-l-2 border-blue-200">
+                <span class="text-[11px] text-slate-500">카테고리</span>
+                <span class="text-[11px] font-medium text-slate-700">${escapeHtml(item.catName || '-')}<span class="text-slate-400">${catPathText}</span></span>
+              </li>
+              ${roleRow}
+            </ul>
           </details>`;
       }).join('');
 
@@ -7473,7 +7481,6 @@
         tr.appendChild(tdContent);
         tr.appendChild(tdTime);
         tr.appendChild(tdStatus);
-        tr.appendChild(tdReason);
         tr.appendChild(tdAct);
         tbody.appendChild(tr);
       });

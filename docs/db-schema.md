@@ -55,6 +55,7 @@
 | `fee` | REAL | `DEFAULT 0` | 수수료/세금 합산 기록 |
 | `tax` | REAL | `DEFAULT 0` | 원천징수세 |
 | `memo` | TEXT | | 비고 |
+| `fx_rate` | REAL | | (`migrate_trade_logs_fx_rate.sql`) 거래일 기준 USD/KRW 환율 (해외주식 계좌용, 달러 원장 유지) |
 
 ### 1.5 `rebalance_settings` (`sql/create_rebalance.sql`)
 - 컬럼: `account_id` (PK 1), `ticker` (PK 2, 예수금은 `'CASH'`), `target_weight` (`REAL NOT NULL DEFAULT 0.0`), `band_min` (`REAL NOT NULL DEFAULT 0.0`), `band_max` (`REAL NOT NULL DEFAULT 0.0`)

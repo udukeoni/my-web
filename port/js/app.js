@@ -814,6 +814,8 @@ function updateTxModalCurrencyUI() {
     const inputAmount = document.getElementById('txAmount');
     const inputTax = document.getElementById('txTax');
     const inputKeyword = document.getElementById('inputStockKeyword');
+    const fxRateWrapper = document.getElementById('txFxRateWrapper');
+    const inputFxRate = document.getElementById('txFxRate');
 
     const accId = selectAcc ? selectAcc.value : '';
     const isUsd = (typeof getAccountCurrency === 'function')
@@ -848,6 +850,26 @@ function updateTxModalCurrencyUI() {
         inputKeyword.placeholder = isUsd
             ? '종목명 또는 티커 입력 (예: AAPL, VOO)...'
             : '종목명 2글자 이상 입력...';
+    }
+    if (fxRateWrapper) {
+        fxRateWrapper.classList.toggle('hidden', !isUsd);
+    }
+    if (inputFxRate) {
+        inputFxRate.disabled = !isUsd;
+        if (!isUsd) {
+            inputFxRate.value = '';
+        } else if (!inputFxRate.value) {
+            const activeFx = getActiveUsdKrwRate();
+            if (activeFx > 0) {
+                inputFxRate.value = Number(activeFx.toFixed(2));
+            } else if (typeof ensureFxRateLoaded === 'function') {
+                ensureFxRateLoaded().then((fx) => {
+                    if (inputFxRate && !inputFxRate.disabled && !inputFxRate.value && fx && Number(fx.rate) > 0) {
+                        inputFxRate.value = Number(Number(fx.rate).toFixed(2));
+                    }
+                });
+            }
+        }
     }
     return isUsd;
 }
@@ -1073,6 +1095,7 @@ function setupTxModal() {
     const inputPrice = document.getElementById('txPrice');
     const inputAmount = document.getElementById('txAmount');
     const inputTax = document.getElementById('txTax');
+    const inputFxRate = document.getElementById('txFxRate');
     const inputMemo = document.getElementById('txMemo');
     const quickTextWrapper = document.getElementById('txQuickTextWrapper');
     const quickTextInput = document.getElementById('txQuickText');
@@ -1109,6 +1132,7 @@ function setupTxModal() {
             if (hiddenStockName) hiddenStockName.value = '';
             if (inputDate) inputDate.value = getTodayKstDate();
             if (inputTax) inputTax.value = '0';
+            if (inputFxRate) inputFxRate.value = '';
             if (quickTextWrapper) quickTextWrapper.classList.remove('hidden');
             if (quickTextInput) quickTextInput.value = '';
             setQuickTextStatus('');
@@ -1156,6 +1180,12 @@ function setupTxModal() {
 
                 const loadedTax = (item.fee !== undefined && item.fee !== null) ? item.fee : (item.tax || 0);
                 if (inputTax) inputTax.value = Number(loadedTax);
+
+                if (inputFxRate) {
+                    inputFxRate.value = (item.fx_rate !== undefined && item.fx_rate !== null && Number(item.fx_rate) > 0)
+                        ? Number(item.fx_rate)
+                        : '';
+                }
 
                 if (inputMemo) inputMemo.value = item.memo || '';
 
@@ -1399,6 +1429,9 @@ async function submitTradeRecord(payload, isEdit = false) {
                 unit_price: inputPrice.value ? Number(inputPrice.value) : 0,
                 settle_amount: Number(inputAmount.value || 0),
                 tax: Number(inputTax.value || 0),
+                fx_rate: (inputFxRate && !inputFxRate.disabled && inputFxRate.value && Number(inputFxRate.value) > 0)
+                    ? Number(Number(inputFxRate.value).toFixed(2))
+                    : null,
                 memo: inputMemo.value || ''
             };
 

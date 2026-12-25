@@ -1,6 +1,45 @@
 // functions/api/trade.js
+import { getUsdKrwRate } from '../_utils/quotes.js';
 
 const BASE_FIXED_TRADE_ID = 0; // 초기화
+let tradeLogsFxRateReady = false;
+
+async function ensureTradeLogsFxRateColumn(db) {
+    if (tradeLogsFxRateReady || !db) return;
+    try {
+        const info = await db.prepare("PRAGMA table_info(trade_logs)").all();
+        const cols = new Set((info.results || []).map(r => String(r.name || '').trim()));
+        if (!cols.has('fx_rate')) {
+            await db.prepare("ALTER TABLE trade_logs ADD COLUMN fx_rate REAL").run();
+        }
+        tradeLogsFxRateReady = true;
+    } catch (err) {
+        if (String(err?.message || '').toLowerCase().includes('duplicate column')) {
+            tradeLogsFxRateReady = true;
+            return;
+        }
+        throw err;
+    }
+}
+
+async function resolveTradeFxRate(db, context, isUsd, rawFxRate, fallbackFxRate = null) {
+    if (!isUsd) return null;
+    const parsed = Number(rawFxRate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+        return Number(parsed.toFixed(2));
+    }
+    const fallbackParsed = Number(fallbackFxRate);
+    if (Number.isFinite(fallbackParsed) && fallbackParsed > 0) {
+        return Number(fallbackParsed.toFixed(2));
+    }
+    try {
+        const fxObj = await getUsdKrwRate({ db, force: false, ttlSec: 60, ctx: context });
+        if (fxObj && Number(fxObj.rate) > 0) {
+            return Number(Number(fxObj.rate).toFixed(2));
+        }
+    } catch (_) {}
+    return null;
+}
 
 async function isUsdAccount(db, accountId) {
     if (!db || !accountId) return false;
@@ -152,14 +191,17 @@ export async function onRequestPost(context) {
             unit_price = 0,
             settle_amount = 0,
             tax = 0,
-            memo = ''
+            memo = '',
+            fx_rate = null
         } = body;
 
         if (!trade_date || !account_id || !trade_type || !ticker) {
             return new Response(JSON.stringify({ success: false, error: "필수 항목 누락" }), { status: 400 });
         }
 
+        await ensureTradeLogsFxRateColumn(db);
         const usdAcc = await isUsdAccount(db, account_id);
+        const resolvedFxRate = await resolveTradeFxRate(db, context, usdAcc, fx_rate);
         const deltaCash = calculateDeltaCash(trade_type, settle_amount, tax, usdAcc);
         const statements = [];
 
@@ -178,9 +220,9 @@ export async function onRequestPost(context) {
 
         // 1) 거래 로그 기록
         statements.push(db.prepare(`
-            INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, memo)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || ''));
+            INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, memo, fx_rate)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate));
 
         // 2) 계좌 예수금 반영 (실제 빠져나간 금액 = settle + tax)
         statements.push(db.prepare(
@@ -213,7 +255,7 @@ export async function onRequestPut(context) {
     try {
         const db = env.DB;
         const body = await request.json();
-        const { trade_id, trade_date, account_id, trade_type, ticker, stock_name = '', quantity = 0, unit_price = 0, settle_amount = 0, tax = 0, memo = '' } = body;
+        const { trade_id, trade_date, account_id, trade_type, ticker, stock_name = '', quantity = 0, unit_price = 0, settle_amount = 0, tax = 0, memo = '', fx_rate = null } = body;
 
         if (!trade_id) {
             return new Response(JSON.stringify({ success: false, error: "수정할 trade_id가 없습니다." }), { status: 400 });
@@ -223,6 +265,7 @@ export async function onRequestPut(context) {
             return new Response(JSON.stringify({ success: false, error: "초기 고정 데이터는 수정할 수 없습니다." }), { status: 403 });
         }
 
+        await ensureTradeLogsFxRateColumn(db);
         const oldLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!oldLog) {
             return new Response(JSON.stringify({ success: false, error: "해당 거래내역을 찾을 수 없습니다." }), { status: 404 });
@@ -245,6 +288,8 @@ export async function onRequestPut(context) {
 
         const oldUsd = await isUsdAccount(db, oldLog.account_id);
         const newUsd = await isUsdAccount(db, account_id);
+        const preservedFx = (oldLog.trade_date === trade_date && Number(oldLog.fx_rate) > 0) ? Number(oldLog.fx_rate) : null;
+        const resolvedFxRate = await resolveTradeFxRate(db, context, newUsd, fx_rate, preservedFx);
 
         // --- [STEP 1] 이전 데이터 효과 제거 (Rollback) ---
         const oldDelta = calculateDeltaCash(oldLog.trade_type, oldLog.settle_amount, oldLog.fee, oldUsd);
@@ -284,9 +329,9 @@ export async function onRequestPut(context) {
         // --- [STEP 3] 로그 수정 ---
         statements.push(db.prepare(`
             UPDATE trade_logs 
-            SET trade_date = ?, account_id = ?, trade_type = ?, ticker = ?, quantity = ?, unit_price = ?, settle_amount = ?, fee = ?, memo = ?
+            SET trade_date = ?, account_id = ?, trade_type = ?, ticker = ?, quantity = ?, unit_price = ?, settle_amount = ?, fee = ?, memo = ?, fx_rate = ?
             WHERE trade_id = ?
-        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', trade_id));
+        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate, trade_id));
 
         await db.batch(statements);
 

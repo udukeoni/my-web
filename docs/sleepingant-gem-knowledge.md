@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-24 (최신 커밋 `52c102d` / `2026-12-24-008` 기준)
+- **문서 기준 시점**: 2026-12-25 (전체 재검증 기준, 최신 코드 커밋 `52c102d` / `2026-12-24-008`)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)

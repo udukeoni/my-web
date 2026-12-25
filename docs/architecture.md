@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-24 (기준 커밋: `52c102d` / `2026-12-24-008`)
+- **최종 갱신일**: 2026-12-25 (전체 재검증 기준, 최신 코드 커밋: `52c102d` / `2026-12-24-008`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -43,7 +43,7 @@ D:\my-web
 │   └── js/
 │       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
 │       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
-│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=8)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운(auto_turn 트리거)·#villageAdviceDialog·티어/내부 키 미노출
+│       ├── village-ants-ui.js           # 개미빌리지 UI(?v=10)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운(auto_turn 트리거)·장중 탭 복귀 보완(auto_turn·ensure_my_advice)·#villageAdviceDialog·티어/내부 키 미노출
 │       ├── admin-portfolio-export.js    # 포트폴리오 조회 8시트 .xlsx 다운로드(?v=3)·SheetJS CDN 폴백·ADMIN 전체/비관리자 본인 스코프 검증
 │       └── components/
 │           ├── summaryCard.js           # 총 순자산·평가손익·자산 추이 ApexCharts, 통화/수량 포맷터

@@ -33,7 +33,7 @@
     <header class="bg-white px-3 sm:px-6 py-2.5 sm:py-3 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between gap-2 select-none">
       <div class="flex items-center gap-2">
         <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block animate-pulse"></span>
-        <h1 class="font-bold text-sm sm:text-xl text-slate-900 tracking-tight">
+        <h1 id="headerPageTitle" class="font-bold text-sm sm:text-xl text-slate-900 tracking-tight">
           사용자 관리
         </h1>
         <span id="headerRoleBadge" class="hidden text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200 whitespace-nowrap shrink-0">
@@ -56,11 +56,18 @@
           <span class="hidden md:inline">포트폴리오</span>
         </a>
 
-        <!-- 사용자관리 (현재 페이지 활성화) -->
-        <a href="admin-users.html" title="사용자 관리" 
+        <!-- 사용자관리 (일반/매니저 활성, 관리자는 매니저 뷰 진입) -->
+        <a href="admin-users.html" id="navAdminUsers" title="사용자 관리" 
            class="text-blue-600 bg-blue-50 font-bold p-2 sm:px-3 sm:py-1.5 rounded-lg border border-blue-200 flex items-center gap-1.5">
           <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span class="hidden md:inline">사용자관리</span>
+        </a>
+
+        <!-- 사이트관리 (관리자 전용) -->
+        <a href="admin-users.html" id="navSiteManage" title="사이트 관리" 
+           class="hidden text-slate-500 hover:text-blue-600 hover:bg-slate-50 transition p-2 sm:px-3 sm:py-1.5 rounded-lg flex items-center gap-1.5">
+          <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="hidden md:inline">사이트관리</span>
         </a>
         
         <!-- 로그아웃 버튼 -->
@@ -570,11 +577,12 @@
               <th scope="col" class="py-2.5 px-3 whitespace-nowrap">글 수</th>
               <th scope="col" class="py-2.5 px-3 whitespace-nowrap">최근 작성(KST)</th>
               <th scope="col" class="py-2.5 px-3 whitespace-nowrap">상태</th>
+              <th scope="col" class="py-2.5 px-3 whitespace-nowrap">사유</th>
               <th scope="col" class="py-2.5 px-3 text-right whitespace-nowrap">관리</th>
             </tr>
           </thead>
           <tbody id="anonAdminSessionsTbody" class="divide-y divide-slate-100 text-slate-700">
-            <tr><td colspan="7" class="py-10 text-center text-slate-400">익명 세션을 불러오는 중입니다...</td></tr>
+            <tr><td colspan="8" class="py-10 text-center text-slate-400">익명 세션을 불러오는 중입니다...</td></tr>
           </tbody>
         </table>
       </div>
@@ -2163,6 +2171,8 @@
     let hasExecutedLogSearch = false;
     let isLogColumnsExpanded = false;
     let isCurrentUserAdmin = false;
+    let isRealAdminUser = false;
+    let isManagerViewMode = false;
     let currentLoginUserId = '';
     let currentLoginUserNickname = '';
     let currentLoginUserRole = 'USER';
@@ -2349,7 +2359,10 @@
     }
 
     function applyRoleUI(isAdmin, userRole) {
+      const headerPageTitle = document.getElementById('headerPageTitle');
       const headerBadge = document.getElementById('headerRoleBadge');
+      const navAdminUsers = document.getElementById('navAdminUsers');
+      const navSiteManage = document.getElementById('navSiteManage');
       const menuBtnUsersLabel = document.getElementById('menuBtnUsersLabel');
       const userSectionTitle = document.getElementById('userSectionTitle');
       const logSectionTitle = document.getElementById('logSectionTitle');
@@ -2359,6 +2372,26 @@
       const userPaginationBar = document.getElementById('userPaginationBar');
       const thUserNoCol = document.getElementById('thUserNoCol');
       const normalizedRole = String(userRole || (isAdmin ? 'ADMIN' : 'USER')).toUpperCase();
+
+      const navActiveCls = 'text-blue-600 bg-blue-50 font-bold p-2 sm:px-3 sm:py-1.5 rounded-lg border border-blue-200 flex items-center gap-1.5';
+      const navInactiveCls = 'text-slate-500 hover:text-blue-600 hover:bg-slate-50 transition p-2 sm:px-3 sm:py-1.5 rounded-lg flex items-center gap-1.5';
+
+      if (headerPageTitle) {
+        headerPageTitle.textContent = isAdmin ? '사이트 관리' : '사용자 관리';
+      }
+
+      if (navAdminUsers) {
+        navAdminUsers.href = isRealAdminUser ? 'admin-users.html?view=manager' : 'admin-users.html';
+        navAdminUsers.className = (!isRealAdminUser || isManagerViewMode) ? navActiveCls : navInactiveCls;
+      }
+
+      if (navSiteManage) {
+        if (isRealAdminUser) {
+          navSiteManage.className = isManagerViewMode ? navInactiveCls : navActiveCls;
+        } else {
+          navSiteManage.className = 'hidden ' + navInactiveCls;
+        }
+      }
 
       if (headerBadge) {
         if (normalizedRole === 'ADMIN' || isAdmin) {
@@ -2373,7 +2406,7 @@
       }
 
       if (isAdmin) {
-        document.title = '사용자 관리 - sleepingant 관리자';
+        document.title = '사이트 관리 - sleepingant 관리자';
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '회원관리';
         if (userSectionTitle) userSectionTitle.textContent = '회원 목록';
         if (logSectionTitle) logSectionTitle.textContent = '로그인 기록';
@@ -2388,7 +2421,7 @@
         if (apSearchCtrl) apSearchCtrl.classList.remove('hidden');
         switchAdminSection(activeAdminTab);
       } else {
-        document.title = '내 계정 정보 - sleepingant';
+        document.title = isManagerViewMode ? '사용자 관리 - sleepingant 매니저' : '내 계정 정보 - sleepingant';
         if (menuBtnUsersLabel) menuBtnUsersLabel.textContent = '내 계정';
         if (userSectionTitle) userSectionTitle.textContent = '내 계정 정보';
         if (logSectionTitle) logSectionTitle.textContent = '내 로그인 기록';
@@ -2734,21 +2767,29 @@
         const data = await res.json();
         if (!data.success) throw new Error(data.error);
 
-        isCurrentUserAdmin = Boolean(data.isAdmin);
+        isRealAdminUser = Boolean(data.isAdmin);
+        const viewParam = new URLSearchParams(window.location.search).get('view');
+        isManagerViewMode = isRealAdminUser && viewParam === 'manager';
+        isCurrentUserAdmin = isRealAdminUser && !isManagerViewMode;
         currentLoginUserId = String(data.currentUser || '');
         const currentUserRole = data.role || data.userRole || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].role : '');
-        currentLoginUserRole = String(currentUserRole || (isCurrentUserAdmin ? 'ADMIN' : 'USER')).toUpperCase();
+        currentLoginUserRole = isManagerViewMode
+          ? 'MNG'
+          : String(currentUserRole || (isRealAdminUser ? 'ADMIN' : 'USER')).toUpperCase();
         currentLoginUserNickname = String(
           data.currentNickname
           || (Array.isArray(data.users) && data.users.length === 1 ? data.users[0].nickname : '')
           || '익명개미'
         ).trim() || '익명개미';
         await loadPermissionSettings();
-        applyRoleUI(isCurrentUserAdmin, currentUserRole);
+        applyRoleUI(isCurrentUserAdmin, currentLoginUserRole);
         loadMyMessagesUnreadBadge();
 
-        cachedUsersList = data.users || [];
-        cachedAllLogs = data.loginLogs || [];
+        const rawUsers = data.users || [];
+        cachedUsersList = isManagerViewMode
+          ? rawUsers.filter(u => String(u.user_id || '') === currentLoginUserId)
+          : rawUsers;
+        cachedAllLogs = isManagerViewMode ? [] : (data.loginLogs || []);
         
         applyUserSearch();
         if (activeAdminTab === 'adminPortfolio' && canCurrentUserAccessAdminPortfolio()) {
@@ -7421,6 +7462,7 @@
         tr.appendChild(tdContent);
         tr.appendChild(tdTime);
         tr.appendChild(tdStatus);
+        tr.appendChild(tdReason);
         tr.appendChild(tdAct);
         tbody.appendChild(tr);
       });
@@ -7434,7 +7476,7 @@
       if (!sessions.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 7;
+        td.colSpan = 8;
         td.className = 'py-10 text-center text-slate-400';
         td.textContent = '조건에 맞는 익명 세션이 없습니다.';
         tr.appendChild(td);
@@ -7475,6 +7517,16 @@
         stBadge.textContent = sess.is_blocked ? '차단됨' : '정상';
         tdStatus.appendChild(stBadge);
 
+        const reasonText = (sess.is_blocked && sess.blocked_reason) ? String(sess.blocked_reason).trim() : '';
+        const tdReason = document.createElement('td');
+        tdReason.className = reasonText
+          ? 'py-2.5 px-3 max-w-[200px] truncate text-rose-700'
+          : 'py-2.5 px-3 whitespace-nowrap text-slate-400';
+        tdReason.textContent = reasonText || '-';
+        if (reasonText) {
+          tdReason.title = reasonText;
+        }
+
         const tdAct = document.createElement('td');
         tdAct.className = 'py-2.5 px-3 text-right whitespace-nowrap';
         const btnSess = document.createElement('button');
@@ -7492,6 +7544,7 @@
         tr.appendChild(tdCnt);
         tr.appendChild(tdTime);
         tr.appendChild(tdStatus);
+        tr.appendChild(tdReason);
         tr.appendChild(tdAct);
         tbody.appendChild(tr);
       });

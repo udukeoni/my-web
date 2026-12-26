@@ -1,0 +1,380 @@
+<!-- port/anon-portfolio.html -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>익명 포트폴리오 - 로컬 자산 대시보드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
+  <link rel="stylesheet" href="css/dashboard.css">
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <style>
+    body { font-family: 'Pretendard', sans-serif; }
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    .apexcharts-tooltip {
+      background: #1e293b !important;
+      color: #ffffff !important;
+      border: none !important;
+      box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1) !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+
+  <main class="max-w-6xl mx-auto p-3 sm:p-6 space-y-3 sm:space-y-5">
+
+    <!-- 0. 상단 헤더 바 -->
+    <header class="bg-white px-3.5 sm:px-6 py-3 sm:py-3.5 rounded-xl shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-2 select-none">
+      <div class="flex items-center gap-2 min-w-0">
+        <h1 class="font-bold text-base sm:text-xl text-slate-900 whitespace-nowrap tracking-tight">
+          익명 포트폴리오
+        </h1>
+        <span class="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+          로컬 저장 전용
+        </span>
+      </div>
+
+      <nav class="flex items-center flex-wrap gap-1 sm:gap-2 text-xs sm:text-sm font-medium whitespace-nowrap">
+        <a href="../index.html" title="공포탐욕지수"
+           class="text-slate-500 hover:text-blue-600 hover:bg-slate-50 transition p-2 sm:px-3 sm:py-1.5 rounded-lg flex items-center gap-1.5">
+          <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+          <span class="hidden md:inline">공포탐욕지수</span>
+        </a>
+
+        <button type="button" id="btnExportAnonJson" title="JSON 내보내기"
+                class="text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-slate-200 bg-white transition px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+          <i class="fa-solid fa-download text-[11px]"></i>
+          <span class="hidden sm:inline">JSON 내보내기</span>
+          <span class="sm:hidden">내보내기</span>
+        </button>
+
+        <button type="button" id="btnImportAnonJson" title="JSON 가져오기"
+                class="text-slate-600 hover:text-emerald-600 hover:bg-slate-50 border border-slate-200 bg-white transition px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+          <i class="fa-solid fa-upload text-[11px]"></i>
+          <span class="hidden sm:inline">JSON 가져오기</span>
+          <span class="sm:hidden">가져오기</span>
+        </button>
+        <input type="file" id="anonJsonFileInput" accept="application/json,.json" class="hidden">
+
+        <a href="../index.html?login=1" title="로그인 후 DB 이관"
+           class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs">
+          <i class="fa-solid fa-right-to-bracket text-[11px]"></i>
+          <span>로그인 · 이관</span>
+        </a>
+      </nav>
+    </header>
+
+    <!-- 로컬 저장 안내 배너 -->
+    <div id="anonNoticeBanner" class="bg-blue-50/80 border border-blue-200/80 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
+      <div class="flex items-center gap-2 leading-relaxed">
+        <i class="fa-solid fa-hard-drive text-blue-600 shrink-0"></i>
+        <span>
+          모든 계좌·거래내역은 서버 DB에 저장되지 않고 <strong>이 브라우저(localStorage)</strong>에만 보관됩니다.
+          시세·환율은 실시간 읽기 전용으로 조회되며, 로그인 시 <strong>익명 이관 계좌</strong>로 옮길 수 있습니다.
+        </span>
+      </div>
+      <button type="button" id="btnResetAnonLocal" class="text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:underline shrink-0 cursor-pointer">
+        로컬 데이터 초기화
+      </button>
+    </div>
+
+    <!-- 1. 상단 컨트롤 바 -->
+    <div class="bg-white p-3 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
+        <h2 class="font-bold text-slate-700 text-xs sm:text-sm whitespace-nowrap shrink-0">익명 자산 현황</h2>
+        <select id="anonSelectAccount" aria-label="계좌 선택" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-[170px] sm:max-w-[230px]">
+          <option value="ALL">전체 계좌 종합</option>
+        </select>
+
+        <button id="btnOpenAnonAccountModal" type="button" class="px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg transition border border-blue-200 active:scale-95 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer">
+          <i class="fa-solid fa-plus text-[10px]"></i>
+          <span>계좌 추가</span>
+        </button>
+
+        <button id="btnManageAnonAccount" type="button" class="hidden px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition border border-slate-200 active:scale-95 whitespace-nowrap shrink-0 cursor-pointer">
+          계좌 관리
+        </button>
+
+        <!-- 해외주식 계좌 전용: 컴팩트 통화 토글 ($ / ₩) -->
+        <div id="anonFxControlGroup" class="hidden inline-flex items-center shrink-0">
+          <div id="anonUsdToggle" class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-bold">
+            <button type="button" data-currency-mode="USD" title="달러($) 표기" class="anon-usd-mode-btn px-2 py-0.5 rounded-md bg-white text-blue-600 shadow-sm transition">$</button>
+            <button type="button" data-currency-mode="KRW" title="원화(₩) 환산 표기" class="anon-usd-mode-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition">₩</button>
+          </div>
+        </div>
+
+        <button id="btnRefreshAnonPrices" type="button" title="시세·환율 새로고침"
+                class="px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer">
+          <i class="fa-solid fa-rotate text-[10px]"></i>
+          <span>시세 갱신</span>
+        </button>
+
+        <span id="anonLiveBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 whitespace-nowrap select-none">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span><span>대기</span>
+        </span>
+        <span id="anonFxBadge" class="hidden inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 whitespace-nowrap select-none">
+          <span class="text-slate-300">·</span>
+          <span id="anonFxText">환율 확인 중</span>
+        </span>
+      </div>
+
+      <!-- 3대 뷰 모드 전환 탭 -->
+      <div id="anonViewTabs" class="grid grid-cols-3 sm:flex sm:items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium w-full xl:w-auto shrink-0">
+        <button type="button" data-view="OVERVIEW" class="anon-tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap cursor-pointer">
+          자산현황
+        </button>
+        <button type="button" data-view="HOLDINGS" class="anon-tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap cursor-pointer">
+          종목잔고
+        </button>
+        <button type="button" data-view="TRANSACTIONS" class="anon-tab-btn w-full sm:w-auto text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap cursor-pointer">
+          거래내역
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. 화면 중앙 전환 영역 A: [자산 현황] -->
+    <div id="anonOverviewContainer" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <div id="anonSummarySection" class="lg:col-span-5 flex flex-col gap-3"></div>
+      <div class="lg:col-span-7 bg-white p-5 rounded-xl shadow-sm border border-slate-100 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-slate-800 text-sm sm:text-base">자산 비중</h3>
+          <span id="anonChartUpdatedAt" class="text-[11px] text-slate-400 font-mono"></span>
+        </div>
+        <div id="anonAllocationChart" class="w-full flex-grow min-h-[290px] flex items-center justify-center text-xs text-slate-400">
+          데이터를 불러오는 중입니다...
+        </div>
+      </div>
+    </div>
+
+    <!-- 2-2. 거래내역 2차 하위 탭 -->
+    <div id="anonTxSubTabsContainer" class="hidden bg-white px-3 sm:px-4 py-2.5 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between gap-2">
+      <div id="anonTxSubTabs" class="grid grid-cols-2 sm:flex sm:items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-medium w-full sm:w-auto">
+        <button type="button" data-tx-subtab="ALL_LOGS" class="anon-tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition bg-white shadow-sm text-blue-600 font-bold whitespace-nowrap cursor-pointer">
+          전체내역
+        </button>
+        <button type="button" data-tx-subtab="TRADE" class="anon-tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap cursor-pointer">
+          매수/매도
+        </button>
+        <button type="button" data-tx-subtab="DIVIDEND" class="anon-tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap cursor-pointer">
+          분배/배당금
+        </button>
+        <button type="button" data-tx-subtab="TRANSFER" class="anon-tx-subtab-btn w-full sm:w-auto text-center px-3 py-1.5 rounded-lg transition text-slate-500 hover:text-slate-800 whitespace-nowrap cursor-pointer">
+          입금/출금/이자
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. 화면 중앙 전환 영역 B: [종목 잔고 / 거래원장] -->
+    <div id="anonTableContainer" class="hidden bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h3 id="anonTableTitle" class="font-bold text-slate-800 text-base sm:text-lg">보유 종목 상세</h3>
+          <span id="anonDataCountBadge" class="bg-blue-50 text-blue-600 text-xs font-semibold px-2.5 py-0.5 rounded-full">0건</span>
+        </div>
+        <button id="btnOpenAnonTxModal" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition shadow-sm active:scale-95 cursor-pointer">
+          <i class="fa-solid fa-plus text-[10px]"></i> 거래내역 입력
+        </button>
+      </div>
+
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead id="anonTableHead" class="bg-slate-50 text-slate-500 text-xs font-semibold border-b border-slate-200"></thead>
+          <tbody id="anonTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+        </table>
+      </div>
+
+      <div id="anonMobileCardList" class="block md:hidden divide-y divide-slate-100 p-2"></div>
+    </div>
+
+    <!-- 하단 정책 안내 푸터 -->
+    <footer class="pt-3 pb-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      <span>스토리지 키: <code class="text-slate-500">sleepingant_anon_portfolio_v1</code></span>
+      <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
+        <a href="policy.html" class="hover:text-blue-600 transition">이용약관</a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- 거래내역 입력/수정 모달 (native dialog) -->
+  <dialog id="anonTxDialog" aria-labelledby="anonTxDialogTitle" closedby="any"
+          class="m-auto rounded-2xl shadow-xl border border-slate-100 w-full max-w-lg p-0 bg-white text-slate-800">
+    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+      <h1 id="anonTxDialogTitle" class="font-bold text-slate-800 text-base flex items-center gap-2">
+        <i class="fa-solid fa-pen-to-square text-blue-600"></i>
+        <span id="anonTxModalHeadingText">거래내역 입력</span>
+      </h1>
+      <button type="button" id="btnCloseAnonTxDialog" aria-label="닫기" class="text-slate-400 hover:text-slate-600 text-lg p-1 transition cursor-pointer">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <form id="anonTxForm" class="p-6 space-y-4 text-sm">
+      <input type="hidden" id="anonTxLocalId" value="">
+      <input type="hidden" id="anonTxAssetName" value="">
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="anonTxDate" class="block text-xs font-semibold text-slate-600 mb-1">거래일자 <span class="text-red-500">*</span></label>
+          <input type="date" id="anonTxDate" required class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label for="anonTxAccount" class="block text-xs font-semibold text-slate-600 mb-1">계좌 <span class="text-red-500">*</span></label>
+          <select id="anonTxAccount" required class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="anonTxType" class="block text-xs font-semibold text-slate-600 mb-1">구분 <span class="text-red-500">*</span></label>
+          <select id="anonTxType" required class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold">
+            <option value="매수">매수</option>
+            <option value="매도">매도</option>
+            <option value="분배금">분배금</option>
+            <option value="배당금">배당금</option>
+            <option value="이자">이자</option>
+            <option value="입금">입금</option>
+            <option value="출금">출금</option>
+          </select>
+        </div>
+
+        <div class="relative">
+          <div class="flex items-center justify-between mb-1">
+            <label for="anonTxTicker" class="block text-xs font-semibold text-slate-600">종목코드/티커 <span class="text-red-500">*</span></label>
+            <button type="button" id="btnToggleAnonSearch" class="text-[11px] font-bold text-blue-600 hover:text-blue-800 transition flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-magnifying-glass text-[10px]"></i>
+              <span>종목 검색</span>
+            </button>
+          </div>
+          <input type="text" id="anonTxTicker" required placeholder="예: 005930, SCHD"
+                 class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 uppercase focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <p id="anonTxTickerNameHint" class="text-[11px] text-slate-500 mt-0.5 truncate"></p>
+
+          <!-- 네이버 실시간 종목 검색 패널 -->
+          <div id="anonStockSearchPanel" class="hidden absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-2xl p-2.5 z-50">
+            <div class="flex items-center gap-1.5 border-b border-slate-100 pb-2 mb-2">
+              <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs pl-1"></i>
+              <input type="text" id="anonSearchKeyword" placeholder="종목명 또는 티커 입력..." class="w-full text-xs text-slate-800 focus:outline-none bg-transparent">
+              <button type="button" id="btnCloseAnonSearch" aria-label="검색 닫기" class="text-slate-400 hover:text-slate-600 p-1 text-xs cursor-pointer">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <div id="anonSearchResults" class="max-h-48 overflow-y-auto space-y-1 text-xs">
+              <div class="py-4 text-center text-slate-400 text-[11px]">종목명 2글자 이상 입력하세요</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="anonTxQuantity" class="block text-xs font-semibold text-slate-600 mb-1">수량 (주)</label>
+          <input type="number" id="anonTxQuantity" min="0" step="0.000001" placeholder="예: 10" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <div>
+          <label for="anonTxPrice" id="anonLabelTxPrice" class="block text-xs font-semibold text-slate-600 mb-1">단가 (원)</label>
+          <input type="number" id="anonTxPrice" min="0" step="any" placeholder="예: 60000" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="anonTxAmount" id="anonLabelTxAmount" class="block text-xs font-semibold text-slate-600 mb-1">정산금액 <span class="text-red-500">*</span></label>
+          <input type="number" id="anonTxAmount" min="0" step="any" required placeholder="예: 600000" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold text-blue-600">
+        </div>
+        <div>
+          <label for="anonTxTax" id="anonLabelTxTax" class="block text-xs font-semibold text-slate-600 mb-1">세금/수수료</label>
+          <input type="number" id="anonTxTax" value="0" min="0" step="any" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+      </div>
+
+      <div id="anonTxFxWrapper" class="hidden">
+        <label for="anonTxFxRate" class="block text-xs font-semibold text-slate-600 mb-1">적용 환율 (USD/KRW)</label>
+        <input type="number" id="anonTxFxRate" min="0" step="0.01" placeholder="미입력 시 현재 환율 자동 기록" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+
+      <div>
+        <label for="anonTxMemo" class="block text-xs font-semibold text-slate-600 mb-1">메모</label>
+        <input type="text" id="anonTxMemo" placeholder="예: 정기 매수, 배당금 입금 등" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+
+      <div id="anonTxError" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></div>
+
+      <div class="pt-3 flex items-center justify-between border-t border-slate-100">
+        <button type="button" id="btnDeleteAnonTx" class="hidden px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold transition text-xs flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-trash-can"></i> 삭제하기
+        </button>
+        <div class="flex gap-2 ml-auto">
+          <button type="button" id="btnCancelAnonTx" class="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition text-xs cursor-pointer">취소</button>
+          <button type="submit" class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition shadow-sm text-xs cursor-pointer">로컬 저장</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 계좌 추가/관리 모달 (native dialog) -->
+  <dialog id="anonAccountDialog" aria-labelledby="anonAccountDialogTitle" closedby="any"
+          class="m-auto rounded-2xl shadow-xl border border-slate-100 w-full max-w-sm p-0 bg-white text-slate-800">
+    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+      <h1 id="anonAccountDialogTitle" class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+        <i class="fa-solid fa-wallet text-blue-600"></i>
+        <span id="anonAccountDialogHeadingText">새 익명 계좌 추가</span>
+      </h1>
+      <button type="button" id="btnCloseAnonAccountDialog" aria-label="닫기" class="text-slate-400 hover:text-slate-600 text-base p-1 transition cursor-pointer">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <form id="anonAccountForm" class="p-5 space-y-3.5 text-xs">
+      <input type="hidden" id="anonEditAccountId" value="">
+      <div>
+        <label for="anonNewAccountName" class="block font-semibold text-slate-700 mb-1">계좌명 <span class="text-red-500">*</span></label>
+        <input type="text" id="anonNewAccountName" required autofocus placeholder="예: 내 익명 주식계좌" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium">
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label for="anonNewAccountBroker" class="block font-semibold text-slate-700 mb-1">금융사</label>
+          <select id="anonNewAccountBroker" class="w-full border border-slate-200 rounded-lg px-2 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="증권사" selected>증권사</option>
+            <option value="은행">은행</option>
+            <option value="저축은행">저축은행</option>
+          </select>
+        </div>
+        <div>
+          <label for="anonNewAccountType" class="block font-semibold text-slate-700 mb-1">계좌 유형</label>
+          <select id="anonNewAccountType" class="w-full border border-slate-200 rounded-lg px-2 py-2 text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="일반계좌">일반계좌</option>
+            <option value="ISA">ISA</option>
+            <option value="연금저축">연금저축</option>
+            <option value="IRP">IRP</option>
+            <option value="해외주식">해외주식</option>
+            <option value="CMA">CMA</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="anonAccountError" class="hidden text-red-600 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
+
+      <div class="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
+        <button type="button" id="btnDeleteAnonAccount" class="hidden px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold transition text-xs cursor-pointer">계좌 삭제</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" id="btnCancelAnonAccount" class="px-3 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition text-xs cursor-pointer">취소</button>
+          <button type="submit" id="btnSubmitAnonAccount" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold transition shadow-sm text-xs cursor-pointer">저장</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/anon-portfolio.js?v=1"></script>
+</body>
+</html>

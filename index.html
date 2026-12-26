@@ -16,6 +16,15 @@
     .gauge-arc {
       transition: stroke-dashoffset 1s ease-in-out, stroke 0.5s ease;
     }
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
   </style>
 </head>
 <body class="p-4 md:p-8 text-slate-800">
@@ -29,6 +38,13 @@
       </div>
       
       <div class="flex items-center gap-1 sm:gap-2 text-sm text-slate-500 font-medium relative">
+        <a href="port/anon-portfolio.html" id="btn-anon-portfolio"
+           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-blue-600 hover:bg-slate-100 border border-slate-200 bg-white transition whitespace-nowrap"
+           title="로그인 없이 브라우저 로컬 익명 포트폴리오 이용">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span>익명 포트폴리오</span>
+        </a>
+
         <div class="relative flex items-center justify-center" id="sync-container">
           <button id="btn-sync" onclick="handleSyncClick(event)" class="p-2 hover:bg-slate-100 rounded-lg transition active:scale-95 flex items-center justify-center" aria-label="동기화">
             <svg id="sync-icon" class="w-4 h-4 text-slate-400 hover:text-slate-700 transition shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -317,6 +333,35 @@
       </form>
     </div>
   </div>
+
+  <!-- 5. 로그인 후 로컬 익명 포트폴리오 DB 이관 확인 모달 -->
+  <dialog id="anon-import-dialog" aria-labelledby="anon-import-title" closedby="none"
+          class="m-auto rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm p-0 bg-white text-slate-800">
+    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2 bg-blue-50/70">
+      <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center text-xs">
+        <i class="fa-solid fa-database"></i>
+      </span>
+      <h1 id="anon-import-title" class="font-bold text-slate-800 text-sm">익명 포트폴리오 이관</h1>
+    </div>
+    <div class="p-5 space-y-3.5 text-xs">
+      <p id="anon-import-summary" class="text-slate-600 leading-relaxed"></p>
+      <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600 leading-relaxed">
+        이관을 진행하면 현재 로그인한 계정의 <strong>'익명 이관 계좌'</strong>로 계좌·보유종목·거래내역이 저장되며, 완료 후 브라우저 로컬 데이터는 정리됩니다.
+      </div>
+      <div id="anon-import-error" class="hidden text-red-600 font-medium text-[11px] bg-red-50 p-2 rounded-md"></div>
+      <div id="anon-import-success" class="hidden text-emerald-600 font-medium text-[11px] bg-emerald-50 p-2 rounded-md"></div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="btn-anon-import-skip" autofocus
+                class="px-3 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-medium transition text-xs cursor-pointer">
+          나중에 이동
+        </button>
+        <button type="button" id="btn-anon-import-confirm"
+                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition shadow-sm text-xs cursor-pointer">
+          익명 이관 계좌로 이관
+        </button>
+      </div>
+    </div>
+  </dialog>
 
   <script>
     const ARC_LENGTH = 251.3;
@@ -807,7 +852,8 @@
             succBox.classList.remove('hidden');
           }
           setTimeout(() => {
-            window.location.href = 'port/portfolio.html';
+            document.getElementById('change-password-modal')?.classList.add('hidden');
+            maybePromptAnonImportAndRedirect('port/portfolio.html');
           }, 900);
         } else {
           if (errBox) {
@@ -915,7 +961,8 @@
             openChangePasswordModal(password);
             return;
           }
-          window.location.href = 'port/portfolio.html';
+          closeLoginModal();
+          await maybePromptAnonImportAndRedirect('port/portfolio.html');
         } else if (result.locked) {
           setLoginLockedMode(true);
           if (errBox) {
@@ -1217,6 +1264,121 @@
         console.error("데이터 로드 실패:", err);
         updateTooltipText("연결 확인 필요");
       }
+    }
+
+    // === 익명 포트폴리오 로그인 후 DB 이관 확인 ===
+    const ANON_PORTFOLIO_STORAGE_KEY = 'sleepingant_anon_portfolio_v1';
+    const ANON_IMPORT_BATCH_KEY = 'sleepingant_anon_import_batch_v1';
+
+    function readLocalAnonPortfolio() {
+      try {
+        const raw = localStorage.getItem(ANON_PORTFOLIO_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+        const tradeLogs = Array.isArray(parsed.trade_logs) ? parsed.trade_logs : [];
+        const hasMeaningfulAccount = accounts.some(a =>
+          (Number(a?.cash_balance) || 0) !== 0 ||
+          (a?.account_name && a.account_name !== '내 익명 계좌') ||
+          accounts.length > 1
+        );
+        if (tradeLogs.length === 0 && !hasMeaningfulAccount) return null;
+        return {
+          accounts,
+          trade_logs: tradeLogs,
+          assets: (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {}
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function getOrCreateAnonImportBatchId() {
+      try {
+        const existing = localStorage.getItem(ANON_IMPORT_BATCH_KEY);
+        if (existing && /^[a-zA-Z0-9_-]{6,80}$/.test(existing)) return existing;
+        const batchId = `anon_batch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(ANON_IMPORT_BATCH_KEY, batchId);
+        return batchId;
+      } catch (_) {
+        return `anon_batch_${Date.now().toString(36)}`;
+      }
+    }
+
+    async function maybePromptAnonImportAndRedirect(targetUrl) {
+      const anonData = readLocalAnonPortfolio();
+      const dialog = document.getElementById('anon-import-dialog');
+      if (!anonData || !dialog || typeof dialog.showModal !== 'function') {
+        window.location.href = targetUrl;
+        return;
+      }
+
+      const summaryEl = document.getElementById('anon-import-summary');
+      const errEl = document.getElementById('anon-import-error');
+      const succEl = document.getElementById('anon-import-success');
+      const skipBtn = document.getElementById('btn-anon-import-skip');
+      const confirmBtn = document.getElementById('btn-anon-import-confirm');
+
+      if (summaryEl) {
+        summaryEl.textContent = `이 브라우저에 저장된 익명 포트폴리오 데이터(계좌 ${anonData.accounts.length}개, 거래내역 ${anonData.trade_logs.length}건)가 있습니다. 회원 DB로 이관하시겠습니까?`;
+      }
+      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      if (succEl) { succEl.textContent = ''; succEl.classList.add('hidden'); }
+
+      await new Promise((resolve) => {
+        const goNext = () => {
+          if (dialog.open) dialog.close();
+          window.location.href = targetUrl;
+          resolve();
+        };
+
+        skipBtn.onclick = goNext;
+        confirmBtn.onclick = async () => {
+          if (errEl) errEl.classList.add('hidden');
+          confirmBtn.disabled = true;
+          skipBtn.disabled = true;
+          confirmBtn.textContent = '이관 중...';
+
+          try {
+            const import_batch_id = getOrCreateAnonImportBatchId();
+            const res = await fetch('/api/portfolio/import-anon', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                import_batch_id,
+                portfolio: anonData
+              })
+            });
+            const result = await res.json();
+            if (!res.ok || !result.success) {
+              throw new Error(result.error || '익명 데이터 이관에 실패했습니다.');
+            }
+
+            try {
+              localStorage.removeItem(ANON_PORTFOLIO_STORAGE_KEY);
+              localStorage.removeItem(ANON_IMPORT_BATCH_KEY);
+            } catch (_) {}
+
+            if (succEl) {
+              succEl.textContent = result.message || '이관이 완료되었습니다. 포트폴리오로 이동합니다.';
+              succEl.classList.remove('hidden');
+            }
+            setTimeout(goNext, 750);
+          } catch (err) {
+            if (errEl) {
+              errEl.textContent = err.message || '이관 중 오류가 발생했습니다.';
+              errEl.classList.remove('hidden');
+            }
+            confirmBtn.disabled = false;
+            skipBtn.disabled = false;
+            confirmBtn.textContent = '익명 이관 계좌로 이관';
+          }
+        };
+
+        dialog.showModal();
+      });
     }
 
     // === 익명 게시판 (일반 방문자 전용) ===

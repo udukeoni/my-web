@@ -6,8 +6,13 @@ export async function onRequest(context) {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, '');
 
-    // 이용약관 · 개인정보 · 면책 페이지는 비로그인(회원가입 전) 사용자도 열람 가능하도록 공개 허용
-    if (pathname === '/port/policy.html' || pathname === '/port/policy') {
+    // 이용약관 · 개인정보 · 면책 페이지 및 익명개미 전용 로컬 포트폴리오는 비로그인(회원가입 전) 사용자도 접근 가능하도록 공개 허용
+    if (
+        pathname === '/port/policy.html' ||
+        pathname === '/port/policy' ||
+        pathname === '/port/anon-portfolio.html' ||
+        pathname === '/port/anon-portfolio'
+    ) {
         return await next();
     }
 

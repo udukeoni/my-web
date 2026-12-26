@@ -78,10 +78,7 @@
     <div id="anonNoticeBanner" class="bg-blue-50/80 border border-blue-200/80 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
       <div class="flex items-center gap-2 leading-relaxed">
         <i class="fa-solid fa-hard-drive text-blue-600 shrink-0"></i>
-        <span>
-          모든 계좌·거래내역은 서버 DB에 저장되지 않고 <strong>이 브라우저(localStorage)</strong>에만 보관됩니다.
-          시세·환율은 실시간 읽기 전용으로 조회되며, 로그인 시 <strong>익명 이관 계좌</strong>로 옮길 수 있습니다.
-        </span>
+        <span>모든 계좌·거래내역은 서버에 저장되지 않고 이 브라우저에만 보관됩니다. 시세·환율은 실시간 읽기 전용으로 조회되며, 로그인 시 이관 계좌로 옮길 수 있습니다.</span>
       </div>
       <button type="button" id="btnResetAnonLocal" class="text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:underline shrink-0 cursor-pointer">
         로컬 데이터 초기화
@@ -197,8 +194,7 @@
     </div>
 
     <!-- 하단 정책 안내 푸터 -->
-    <footer class="pt-3 pb-2 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-      <span>스토리지 키: <code class="text-slate-500">sleepingant_anon_portfolio_v1</code></span>
+    <footer class="pt-3 pb-2 border-t border-slate-200/70 flex items-center justify-end gap-2 text-[11px] text-slate-400">
       <div class="flex items-center gap-2 font-medium text-slate-500 whitespace-nowrap">
         <a href="policy.html" class="hover:text-blue-600 transition">이용약관</a>
       </div>
@@ -375,6 +371,6 @@
     </form>
   </dialog>
 
-  <script src="js/anon-portfolio.js?v=1"></script>
+  <script src="js/anon-portfolio.js?v=2"></script>
 </body>
 </html>

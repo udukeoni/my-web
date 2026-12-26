@@ -73,12 +73,20 @@
         };
     }
 
+    function seedDefaultAnonState() {
+        const seeded = createDefaultAnonState();
+        try {
+            localStorage.setItem(ANON_STORAGE_KEY, JSON.stringify(seeded));
+        } catch (_) {}
+        return seeded;
+    }
+
     function loadAnonState() {
         try {
             const raw = localStorage.getItem(ANON_STORAGE_KEY);
-            if (!raw) return createDefaultAnonState();
+            if (!raw) return seedDefaultAnonState();
             const parsed = JSON.parse(raw);
-            if (!parsed || typeof parsed !== 'object') return createDefaultAnonState();
+            if (!parsed || typeof parsed !== 'object') return seedDefaultAnonState();
 
             const accounts = Array.isArray(parsed.accounts) ? parsed.accounts.map((a, idx) => {
                 const accountType = normalizeAccountType(a.account_type);
@@ -95,15 +103,25 @@
             const tradeLogs = Array.isArray(parsed.trade_logs) ? parsed.trade_logs : [];
             const assets = (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {};
 
+            if (accounts.length === 0) {
+                const seeded = seedDefaultAnonState();
+                seeded.assets = assets;
+                seeded.trade_logs = tradeLogs;
+                try {
+                    localStorage.setItem(ANON_STORAGE_KEY, JSON.stringify(seeded));
+                } catch (_) {}
+                return seeded;
+            }
+
             return {
                 version: 1,
                 updatedAt: parsed.updatedAt || getKstDateTimeString(),
-                accounts: accounts.length > 0 ? accounts : createDefaultAnonState().accounts,
+                accounts,
                 assets,
                 trade_logs: tradeLogs
             };
         } catch (_) {
-            return createDefaultAnonState();
+            return seedDefaultAnonState();
         }
     }
 
@@ -1166,6 +1184,7 @@
         anonState = loadAnonState();
         currentAccount = 'ALL';
         livePriceMap = {};
+        renderAll();
         refreshLiveMarketData();
     }
 
@@ -1252,6 +1271,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         bindEvents();
+        renderAll();
         refreshLiveMarketData();
     });
 })();

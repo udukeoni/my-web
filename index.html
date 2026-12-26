@@ -38,13 +38,6 @@
       </div>
       
       <div class="flex items-center gap-1 sm:gap-2 text-sm text-slate-500 font-medium relative">
-        <a href="port/anon-portfolio.html" id="btn-anon-portfolio"
-           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-blue-600 hover:bg-slate-100 border border-slate-200 bg-white transition whitespace-nowrap"
-           title="로그인 없이 브라우저 로컬 익명 포트폴리오 이용">
-          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-          <span>익명 포트폴리오</span>
-        </a>
-
         <div class="relative flex items-center justify-center" id="sync-container">
           <button id="btn-sync" onclick="handleSyncClick(event)" class="p-2 hover:bg-slate-100 rounded-lg transition active:scale-95 flex items-center justify-center" aria-label="동기화">
             <svg id="sync-icon" class="w-4 h-4 text-slate-400 hover:text-slate-700 transition shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -57,6 +50,12 @@
             </div>
           </div>
         </div>
+
+        <a href="port/anon-portfolio.html" id="btn-anon-portfolio"
+           class="p-2 hover:bg-slate-100 rounded-lg transition flex items-center justify-center"
+           title="개미포트폴리오" aria-label="개미포트폴리오">
+          <svg class="w-4 h-4 text-slate-500 hover:text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        </a>
 
         <button id="btn-portfolio-gate" onclick="handlePortfolioClick(event)" class="hidden p-2 opacity-50 hover:opacity-100 hover:bg-slate-100 rounded-lg transition flex items-center justify-center" title="포트폴리오" aria-hidden="true">
           <svg class="w-4 h-4 text-slate-500 hover:text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
@@ -1278,16 +1277,19 @@
         if (!parsed || typeof parsed !== 'object') return null;
         const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
         const tradeLogs = Array.isArray(parsed.trade_logs) ? parsed.trade_logs : [];
+        const assets = (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {};
         const hasMeaningfulAccount = accounts.some(a =>
           (Number(a?.cash_balance) || 0) !== 0 ||
           (a?.account_name && a.account_name !== '내 익명 계좌') ||
+          (a?.account_type && a.account_type !== '일반계좌' && a.account_type !== '일반위탁') ||
+          (a?.broker && a.broker !== '증권사') ||
           accounts.length > 1
         );
-        if (tradeLogs.length === 0 && !hasMeaningfulAccount) return null;
+        if (tradeLogs.length === 0 && Object.keys(assets).length === 0 && !hasMeaningfulAccount) return null;
         return {
           accounts,
           trade_logs: tradeLogs,
-          assets: (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {}
+          assets
         };
       } catch (_) {
         return null;

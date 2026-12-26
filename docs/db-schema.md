@@ -108,7 +108,7 @@
 - **`email_verifications`** (`migrate_auth_restore.sql`): `verify_id` (PK), `email`, `code`, `verified`, `expires_at`, `created_at`
   - 인덱스: `idx_email_verifications_email ON email_verifications(email, verify_id)`
 - **`site_settings`**: `setting_key` (PK), `setting_value`, `updated_by`, `updated_at`
-  - 주요 설정 키: `signup_enabled` (`true`/`false`), `suggestions_enabled` (`true`/`false`), `suggestions_scope` (`MNG`/`USER`), `admin_portfolio_enabled` (`true`/`false`), `admin_portfolio_scope` (`MNG`/`USER`)
+  - 주요 설정 키: `signup_enabled` (`true`/`false`), `suggestions_enabled` (`true`/`false`), `suggestions_scope` (`MNG`/`USER`), `admin_portfolio_enabled` (`true`/`false`), `admin_portfolio_scope` (`MNG`/`USER`), `anon_board_enabled` (`true`/`false`)
 - **`admin_messages`** (`migrate_auth_restore.sql` + 런타임 확장): `msg_id` (PK), `user_id`, `msg_type` (`DEFAULT 'UNLOCK_REQUEST'`), `title`, `content`, `is_read`, `is_resolved`, `created_at`, `sender_user_id`, `sender_nickname`, `recipient_user_id`, `recipient_nickname`, `prefix`, `parent_msg_id`, `is_deleted`, `deleted_at`, `sender_deleted_at`, `recipient_deleted_at`
   - 인덱스: `idx_admin_messages_user_resolved`, `idx_admin_messages_recipient`, `idx_admin_messages_sender`
 
@@ -133,3 +133,22 @@
   - 인덱스: `idx_legend_ant_advice_logs_user_ant_created ON legend_ant_advice_logs (user_id, ant_id, created_at DESC, advice_id DESC)`
 - **`legend_ant_auto_locks`** (`functions/api/village-ants.js` 런타임 보장): `kst_date` (`TEXT PRIMARY KEY`), `turn_id` (`TEXT NOT NULL`), `locked_at` (`TEXT NOT NULL`) — `action=auto_turn` 일일 1회 원자적 멱등 락(`INSERT OR IGNORE`, 실패 시 삭제 롤백)
 - **`legend_ant_advice_locks`** (`functions/api/village-ants.js` 런타임 보장): `kst_date` (`TEXT PRIMARY KEY`), `batch_id` (`TEXT NOT NULL`), `locked_at` (`TEXT NOT NULL`) — `action=batch_advice` 장중 1일 1회 원자적 멱등 락(`INSERT OR IGNORE`, 실패 시 삭제 롤백)
+
+---
+
+## 4. 익명 게시판 및 로컬 포트폴리오 분리 이관 테이블 (`anon-board.js`, `sql/anon-tables.sql`)
+
+- **`anon_sessions`** (`functions/api/anon-board.js` 런타임 보장): `session_id` (`TEXT PRIMARY KEY`), `nickname`, `is_blocked` (`INTEGER DEFAULT 0`), `blocked_reason`, `blocked_by`, `blocked_at`, `last_post_ts`, `last_post_at`, `ip_address`, `created_at`, `updated_at`
+  - 인덱스: `idx_anon_sessions_blocked (is_blocked, updated_at DESC)`
+- **`anon_posts`** (`functions/api/anon-board.js` 런타임 보장): `post_id` (PK), `session_id`, `author_nickname`, `content`, `is_blinded`, `blinded_reason`, `blinded_by`, `blinded_at`, `ip_address`, `created_at`, `updated_at`
+  - 인덱스: `idx_anon_posts_public (is_blinded, post_id DESC)`, `idx_anon_posts_session (session_id, post_id DESC)`
+- **`anon_members`** (`sql/anon-tables.sql` 및 `anon-portfolio/import.js` 런타임 보장): `anon_member_id` (PK), `user_id` (`UNIQUE NOT NULL`), `email`, `nickname`, `anon_session_id`, `status` (`DEFAULT 'ACTIVE'`), `created_at`, `updated_at`
+  - 인덱스: `idx_anon_members_session (anon_session_id)`
+- **`anon_accounts`**: `account_id` (`TEXT PRIMARY KEY`), `user_id`, `account_name`, `broker` (`DEFAULT '증권사'`), `account_type`, `strategy`, `cash_balance` (`REAL DEFAULT 0`), `anon_session_id`, `created_at`, `updated_at`
+  - 인덱스: `idx_anon_accounts_user (user_id, created_at DESC)`
+- **`anon_holdings`**: `holding_id` (PK), `account_id`, `ticker`, `asset_name`, `quantity`, `avg_buy_price`, `target_weight`, `total_buy_amount`, `updated_at`, `UNIQUE (account_id, ticker)`
+  - 인덱스: `idx_anon_holdings_account (account_id)`
+- **`anon_trade_logs`**: `trade_id` (PK), `account_id`, `trade_date`, `trade_type`, `ticker`, `asset_name`, `quantity`, `unit_price`, `settle_amount`, `fee`, `tax`, `memo`, `fx_rate`, `created_at`
+  - 인덱스: `idx_anon_trade_logs_account_date (account_id, trade_date DESC, trade_id DESC)`
+- **`anon_import_batches`**: `id` (PK), `anon_import_batch_id` (`TEXT NOT NULL UNIQUE`), `user_id`, `anon_session_id`, `account_id`, `imported_accounts`, `imported_holdings`, `imported_trades`, `created_at`
+  - 인덱스: `idx_anon_import_batches_user (user_id, created_at DESC)`

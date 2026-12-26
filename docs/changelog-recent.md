@@ -1,7 +1,37 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-25 (최신 코드 커밋: `52c102d` / `2026-12-24-008`)
+- **기준 기간**: 2026-12-06 ~ 2026-12-26 (최신 코드 커밋: `501a5f2` / `2026-12-26-008`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-26 (로컬 포트폴리오 · `anon_*` 분리 이관 · 미들웨어 정적 자산 허용 · 관리자 뷰 개편)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-26 | `501a5f2` (`2026-12-26-008`) | 로컬 포트폴리오 '익명' 문구 제거·기본 계좌명 `'일반계좌'`·상단 배지 `'로컬'` 축약·JSON 버튼 제거 및 회원 첫 진입 로컬 가져오기 팝업(`#localPortfolioImportDialog`, KST 기준 오늘 하루 숨김)·정적 JS 버전 상향 | `index.html`, `port/anon-portfolio.html`, `port/js/anon-portfolio.js`, `port/js/app.js`, `port/portfolio.html` | - |
+| 2026-12-26 | `88c869a` (`2026-12-26-007`) | 미들웨어 공개 허용 목록에 `/port/css/dashboard.css`, `/port/js/anon-portfolio.js` 추가 및 `port/anon-portfolio.html` 절대경로(`/port/...`) 통일 | `functions/port/_middleware.js`, `port/anon-portfolio.html` | - |
+| 2026-12-26 | `e2e7a6a` (`2026-12-26-006`) | 로컬 포트폴리오 상단 안내 문구 정리·스토리지 키 노출 제거, `index.html` 개미포트폴리오 상단 아이콘화 및 미초기화 시 기본 계좌 자동 시드 | `index.html`, `port/anon-portfolio.html`, `port/js/anon-portfolio.js` | - |
+| 2026-12-26 | `ff54404` (`2026-12-26-005`) | `sql/anon-tables.sql`(`anon_members`·`anon_accounts`·`anon_holdings`·`anon_trade_logs`·`anon_import_batches`) 분리 스키마 및 `POST /api/anon-portfolio/import` 신설(구형 `import-anon.js` 제거), `anon_sessions` 차단 시 HTTP 403 거절 및 차단 사유 표시 | `sql/anon-tables.sql`, `functions/api/anon-portfolio/import.js`, `functions/api/anon-board.js`, `index.html` | 기존 회원 테이블 비오염 보장 |
+| 2026-12-26 | `2e3588c` (`2026-12-26-004`) | 비로그인 전용 `port/anon-portfolio.html`·`port/js/anon-portfolio.js`(`localStorage` `sleepingant_anon_portfolio_v1`) 신설 및 미들웨어 예외 추가 | `port/anon-portfolio.html`, `port/js/anon-portfolio.js`, `functions/port/_middleware.js`, `index.html` | - |
+| 2026-12-26 | `7f017ab` (`2026-12-26-003`) | 관리자 익명 게시판 `tdReason` 미선언 참조 오류 제거 및 소스 구조 탭 5건 단위 `<details>` 페이징 정합성 수정 | `port/admin-users.html` | - |
+| 2026-12-26 | `fc235fc` (`2026-12-26-002`) | 좌측 사이드바 '사이트 관리'를 '클라우드플레어 관리'로 개명하고 소스 구조·DB 테이블 탭 5건 페이징 및 페이지네이션 UI 통일 | `port/admin-users.html` | - |
+| 2026-12-26 | `2a39fe5` (`2026-12-26-001`) | 상단 내비게이션 사이트관리/사용자관리 분리(`?view=manager` 매니저 뷰 추가) 및 익명 세션 테이블 차단 사유(`blocked_reason`) 컬럼 추가 | `port/portfolio.html`, `port/admin-users.html` | - |
+
+---
+
+## 2026-12-25 (메인 익명 게시판 · 해외주식 `fx_rate` 누적 매입원가 · `?login=1` 조건부 모달)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2026-12-25 | `ee03a5b` (`2026-12-25-008`) | 단일 해외주식 계좌 원화 모드 종목잔고 `buy_amount_krw` 우선 반영 | `port/js/components/assetListTable.js` | - |
+| 2026-12-25 | `fdb6ed9` (`2026-12-25-007`) | 해외주식 원화 매입원가 누적형(`fx_rate` 이동평균) 계산 전환 | `functions/api/portfolio.js`, `port/js/app.js` | - |
+| 2026-12-25 | `f99e15f` (`2026-12-25-006`) | `trade_logs.fx_rate` 거래일 기준 환율 기록 구조 추가 및 거래 모달 적용 환율 자동 프리필 | `sql/migrate_trade_logs_fx_rate.sql`, `functions/api/trade.js`, `port/portfolio.html`, `port/js/app.js`, `docs/db-schema.md` | `trade_logs.fx_rate` 컬럼 필요 |
+| 2026-12-25 | `221e006` (`2026-12-25-005`) | `?login=1` 접속 시 관리자 IP·세션 검증 후 로그인 모달 조건부 오픈 | `index.html` | - |
+| 2026-12-25 | `f7083a4` (`2026-12-25-004`) | `site_settings.anon_board_enabled` 토글 및 관리자 IP(`login_logs`)·ADMIN 세션 기반 포트폴리오 아이콘 노출(`canShowPortfolioIcon`) 제어 | `functions/api/anon-board.js`, `functions/api/site-settings.js`, `index.html`, `port/admin-users.html` | - |
+| 2026-12-25 | `d0160e3` (`2026-12-25-003`) | 비회원 서명 쿠키 기반 메인 익명 게시판(`anon-board.js`)·ADMIN 관리(`admin-anon-board.js`) 신설 및 이용약관(`port/policy.html`) 개정 | `functions/api/anon-board.js`, `functions/api/admin-anon-board.js`, `index.html`, `port/admin-users.html`, `port/policy.html` | `anon_sessions`, `anon_posts` 런타임 자동 보장 |
+| 2026-12-25 | `abb1550` (`2026-12-25-002`) | `[DOCS]` `RULES.md` 커밋 메시지 상세 본문 규격(제목 1줄 + 빈 줄 + 불릿 3~5개) 추가 | `RULES.md` | - |
+| 2026-12-25 | `26acced` (`2026-12-25-001`) | `[DOCS]` 전체 통합 지식 최신화(2026-12-25 기준 재검증) 및 통합 문서 아카이브 | `docs/*`, `docs/past_knowledge/sleepingant 프로젝트 통합 지식 문서 (2026-12-25).md` | - |
 
 ---
 

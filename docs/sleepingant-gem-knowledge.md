@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-25 (전체 재검증 기준, 최신 코드 커밋 `52c102d` / `2026-12-24-008`)
+- **문서 기준 시점**: 2026-12-26 (전체 재검증 기준, 최신 코드 커밋 `501a5f2` / `2026-12-26-008`)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
@@ -13,7 +13,7 @@
 
 ---
 
-## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-24)
+## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-26)
 
 1. **인증 및 보안 체계 전환 (ID/PW + 이메일 인증 + IP 자동 차단)**:
    - 2026-12-05 Google OAuth 단일 인증에서 `9ce4dda` / `931d10e`(2026-12-06) 커밋을 거쳐 **ID/PW + 5자리 이메일 인증(`POST /api/register`, `POST /api/email-verify`, `POST /api/auth`)** 체계로 복원 및 단일화(`functions/api/auth/google.js` 제거).
@@ -56,6 +56,14 @@
    - **사이트관리 4개 서브탭 분리 및 무료/유료(Workers Paid) 플랜 비교 (`29579b9`)**: 사이트관리 화면을 4개 서브탭으로 분리하고, 무료 대비 유료(Workers Paid) 플랜 비교·70%/85% 임계치 경고 배너·10줄 페이지네이션/검색 공통화를 적용.
    - **Cloudflare Pages 월간 빌드 API 연동 및 진단정보 분리 (`f82745d`, `cf459b1`)**: `/api/admin-site-stats`에 Cloudflare Pages 월간 빌드 수 API를 연동하고 `cf_builds_diag` 진단정보 및 상태별 오류 UI를 분리(운영 반영 후 `2026-12` 기준 `152/500회 (30.40%)` 확인 완료).
    - **포폴관리 개명 · 10줄 페이지네이션 · 인라인 상세보기 복원 (`1ea122e`, `cb7e37c`, `52c102d`)**: 메뉴를 `포폴관리`로 개명하고 목록/종목잔고/거래내역 검색 및 10줄 페이지네이션을 적용했으며, 이후 서브탭(`목록·내보내기`/`상세 뷰어`) UI·전환 로직을 제거하고 목록 테이블 하단 인라인 상세보기 및 닫기 버튼을 복원(엑셀 다운로드 유지).
+9. **해외주식 원화 매입원가 누적형(`fx_rate`) 및 `?login=1` 조건부 모달 (2026-12-25)**:
+   - **`trade_logs.fx_rate` 및 이동평균 원화 매입원가 (`f99e15f`, `fdb6ed9`, `ee03a5b`)**: `sql/migrate_trade_logs_fx_rate.sql`로 거래일 기준 환율(`fx_rate`) 컬럼을 추가하고, 단일 해외주식 계좌 원화 모드 종목잔고에서 `buy_amount_krw`를 우선 반영하도록 전환.
+   - **`?login=1` 조건부 로그인 모달 (`221e006`)**: `?login=1` 접속 시 관리자 IP·세션 검증 후 조건부로 로그인 모달을 오픈.
+10. **메인 익명 게시판 · 로컬 포트폴리오 · `anon_*` 테이블 분리 이관 (2026-12-25 ~ 2026-12-26)**:
+    - **메인 익명 게시판 및 관리자 메뉴 분리 (`d0160e3`, `f7083a4`, `2a39fe5`, `fc235fc`, `7f017ab`)**: 비회원 서명 쿠키(`anon_sessions`, `anon_posts`) 기반 익명 게시판(`anon-board.js`) 및 관리자 관리(`admin-anon-board.js`)를 신설하고, `site_settings.anon_board_enabled`·관리자 IP 기반 포트폴리오 아이콘 노출 제어·상단 사이트관리/사용자관리 분리(`?view=manager`)·`클라우드플레어 관리` 5건 페이징 통일을 적용.
+    - **로컬 포트폴리오 및 미들웨어 정적 자산 허용 (`2e3588c`, `e2e7a6a`, `88c869a`, `501a5f2`)**: 비로그인 전용 `port/anon-portfolio.html`·`port/js/anon-portfolio.js`(`localStorage` `sleepingant_anon_portfolio_v1`)를 신설하고, 미들웨어 공개 허용 목록에 `/port/anon-portfolio.html`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`를 추가. 이후 '익명' 문구를 제거해 기본 계좌명을 `'일반계좌'`, 상단 배지를 `'로컬'`로 정리하고 JSON 내보내기/가져오기 버튼을 제거.
+    - **`anon_*` 테이블 분리 및 차단 세션 403 거절 (`ff54404`)**: `sql/anon-tables.sql`(`anon_members`, `anon_accounts`, `anon_holdings`, `anon_trade_logs`, `anon_import_batches`) 분리 스키마와 `POST /api/anon-portfolio/import` 멱등 이관을 신설해 기존 회원 테이블 비오염을 보장하며, `anon_sessions` 차단 상태 확인 시 HTTP 403으로 이관을 거절.
+    - **회원 첫 진입 로컬 가져오기 팝업 (`501a5f2`)**: 회원 포트폴리오(`port/portfolio.html`, `port/js/app.js`) 첫 진입 시 DB 데이터 미존재 & 유효 로컬 데이터 존재 조건에서 `#localPortfolioImportDialog` 팝업과 KST 기준 오늘 하루 숨김 처리를 제공.
 
 ---
 
@@ -80,6 +88,7 @@
 - **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
 - **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
 - **개미빌리지 NPC·아바타·접속자·조언·락**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs`, `legend_ant_auto_locks`, `legend_ant_advice_locks` (런타임 자동 보장)
+- **익명 게시판·로컬 포트폴리오 분리 이관**: `anon_sessions`, `anon_posts` (`anon-board.js` 런타임 보장), `anon_members`, `anon_accounts`, `anon_holdings`, `anon_trade_logs`, `anon_import_batches` (`sql/anon-tables.sql` 및 `anon-portfolio/import.js` 런타임 보장)
 
 > 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
 

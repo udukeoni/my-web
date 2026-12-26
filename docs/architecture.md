@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-25 (전체 재검증 기준, 최신 코드 커밋: `52c102d` / `2026-12-24-008`)
+- **최종 갱신일**: 2026-12-26 (전체 재검증 기준, 최신 코드 커밋: `501a5f2` / `2026-12-26-008`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -22,7 +22,7 @@
 
 ```text
 D:\my-web
-├── index.html                           # 메인: 공포탐욕지수(S&P500·코인) + ID/PW 로그인·회원가입 모달
+├── index.html                           # 메인: 공포탐욕지수(S&P500·코인) + 익명 게시판 + ID/PW 로그인·회원가입 모달 + 개미포트폴리오 아이콘
 ├── wrangler.toml                        # Cloudflare Pages & D1(portfolio-db) 바인딩 설정
 ├── RULES.md                             # 프로젝트 작업·문서·배포 규칙
 ├── .github/workflows/
@@ -33,15 +33,17 @@ D:\my-web
 │   └── village-ants-intraday.yml        # 평일 KST 10:17·11:03·13:17·14:47 대가개미 KRX 장중 1회 자동 턴 체크포인트 (/api/village-ants?action=auto_turn)
 ├── images/village/                      # 개미빌리지 배경(village-bg.png), 남/여 5티어 스프라이트 시트, OLD/ 백업
 ├── port/                                # 인증 보호 영역 (/port/* -> functions/port/_middleware.js)
-│   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 하위 탭)
-│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·사이트관리 4서브탭/무료·유료 플랜 비교/70%·85% 경고 배너/CF Pages 빌드 연동·개미빌리지·#villageAdviceDialog·포폴관리 10줄 페이지네이션/목록 하단 인라인 상세보기/8시트 다운로드)
+│   ├── portfolio.html                   # 자산 포트폴리오 대시보드 (자산현황·종목잔고·거래내역 3탭 + 첫 진입 로컬 가져오기 팝업)
+│   ├── anon-portfolio.html              # 비로그인 로컬 포트폴리오 (localStorage 기반 CRUD·읽기 전용 시세/환율)
+│   ├── admin-users.html                 # 사용자/사이트 관리(회원·로그인/IP차단·쪽지함·건의·익명게시판 관리·클라우드플레어 관리 4서브탭/CF Pages 빌드 연동·개미빌리지·#villageAdviceDialog·포폴관리 10줄 페이지네이션/인라인 상세보기/8시트 다운로드)
 │   ├── trend-history.html               # 일별 자산 변동 기록 장부 (1W/1M/3M/ALL, USD/KRW 환산)
 │   ├── policy.html                      # 이용약관·개인정보처리방침·투자 면책 고지 (비로그인 열람 허용)
 │   ├── css/
 │   │   ├── dashboard.css                # 시세 플래시·요약 펄스 애니메이션
 │   │   └── village-ants.css             # 개미빌리지 맵·스켈레톤·스프라이트·타임테이블·카운트다운·조언 팝업(#villageAdviceDialog) 스타일
 │   └── js/
-│       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력 제어
+│       ├── app.js                       # 대시보드 상태 관리, 실시간 재계산, 계좌/거래/텍스트 빠른 입력·로컬 가져오기 팝업 제어
+│       ├── anon-portfolio.js            # 비로그인 로컬 포트폴리오(sleepingant_anon_portfolio_v1) CRUD·기본 계좌('일반계좌') 시드
 │       ├── livePrices.js                # KST 장 상태별 실시간 시세·환율 폴링 컨트롤러
 │       ├── village-ants-ui.js           # 개미빌리지 UI(?v=10)·decode() 게이트/선로딩·수면 A* 길찾기·접속자 아바타·한 줄 조언·KST 카운트다운(auto_turn 트리거)·장중 탭 복귀 보완(auto_turn·ensure_my_advice)·#villageAdviceDialog·티어/내부 키 미노출
 │       ├── admin-portfolio-export.js    # 포트폴리오 조회 8시트 .xlsx 다운로드(?v=3)·SheetJS CDN 폴백·ADMIN 전체/비관리자 본인 스코프 검증
@@ -53,7 +55,7 @@ D:\my-web
 │           ├── expectedInterestView.js  # 예상이자 탭 뷰 (D1 금리 연동)
 │           └── assetListTable.js        # 보유종목 상세(밴드 리밸런싱) 및 거래원장 테이블/모바일 카드
 ├── functions/                           # Cloudflare Pages Functions
-│   ├── port/_middleware.js              # /port/* 세션 쿠키(auth_token) 검증 게이트웨이 (/port/policy.html 예외)
+│   ├── port/_middleware.js              # /port/* 세션 쿠키(auth_token) 검증 게이트웨이 (/port/policy.html, /port/anon-portfolio.html, /port/css/dashboard.css, /port/js/anon-portfolio.js 예외)
 │   ├── _utils/
 │   │   ├── quotes.js                    # 국내/해외 시세 & USD/KRW 환율 4계층 캐시
 │   │   ├── valuation.js                 # 계좌·종합 자산 평가 및 NPC 초기 계좌/스냅샷 보장 공용 로직
@@ -85,7 +87,7 @@ D:\my-web
    - NPC 계정(`role = 'NPC'`)은 로그인 원천 차단.
 2. **세션 쿠키 & 미들웨어 (`functions/port/_middleware.js`, `GET /api/auth`)**:
    - 로그인 성공 시 `{ user_id, nickname, role, must_change_password, timestamp }`를 Base64 인코딩해 `auth_token` 쿠키 발급 (`Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`).
-   - `/port/*` 요청은 `_middleware.js`에서 `auth_token` 검증 후 미인증 시 `/?login=1`로 302 리다이렉트(`/port/policy.html` 및 `/port/policy`는 공개 허용).
+   - `/port/*` 요청은 `_middleware.js`에서 `auth_token` 검증 후 미인증 시 `/?login=1`로 302 리다이렉트(`/port/policy.html`, `/port/policy`, `/port/anon-portfolio.html`, `/port/anon-portfolio`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`는 공개 허용).
    - `GET /api/auth`는 D1 `users`의 실시간 `status`, `is_locked`, `email_verified`, `role`을 재확인하며 이상 시 즉시 쿠키 만료.
 3. **회원가입·이메일 인증·비밀번호 변경**:
    - `POST /api/register`: `site_settings.signup_enabled` 확인 후 약관 동의(`terms_agreed`), ID/닉네임/이메일/비밀번호 검증 및 등록.
@@ -104,7 +106,7 @@ D:\my-web
 | `/api/change-password` | `POST` | 본인 비밀번호 변경 (`must_change_password` 해제) |
 | `/api/portfolio` | `GET` | 사용자별 격리 계좌·보유잔고·원장·리밸런싱·스냅샷·환율 조회 (ADMIN은 NPC·전체 타 유저 조회, 비관리자는 `site_settings` 2단 권한 내 본인(`SELF`)만 허용·타인 403 차단) |
 | `/api/accounts` | `POST` | 신규 계좌 개설 (투자 계좌는 `rebalance_settings`에 `CASH` 10% 기본값 생성) |
-| `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + `accounts.cash_balance`·`holdings`(동일 종목 순차 계산으로 이중 차감 방지)·`assets` 원자적 배치 갱신 |
+| `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + `accounts.cash_balance`·`holdings`(동일 종목 순차 계산으로 이중 차감 방지)·`assets` 원자적 배치 갱신 (`fx_rate` 기록 지원) |
 | `/api/rebalance` | `PUT` | 계좌별 목표비중 및 리밸런싱 밴드 저장 |
 | `/api/prices` | `GET` / `POST` | 국내/해외 실시간 시세·환율 배치 조회 및 장 상태·폴링 주기 반환 |
 | `/api/fx-rate` | `GET` | 실시간 `USD/KRW` 환율 단독 조회 |
@@ -122,7 +124,10 @@ D:\my-web
 | `/api/admin-messages` | `GET` / `POST` / `PATCH` / `PUT` | 회원/관리자 쪽지함, 답장·소프트삭제, 잠금 해제 및 임시 비밀번호 메일 발송 |
 | `/api/ip-blocks` | `GET` / `POST` / `PATCH` / `DELETE` | 차단 IP 목록 조회, 수동 차단, 12시간↔영구차단 전환, 차단 해제 |
 | `/api/suggestions` | `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | 건의 게시판 글·댓글 CRUD (닉네임 전용, 순수 텍스트 필터) |
-| `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판·포트폴리오 조회 메뉴(`admin_portfolio_enabled`, `admin_portfolio_scope`) 전역 설정 조회/수정(ADMIN) |
+| `/api/site-settings` | `GET` / `PUT` | 회원가입·건의게시판·익명게시판(`anon_board_enabled`)·포트폴리오 조회 메뉴(`admin_portfolio_enabled`, `admin_portfolio_scope`) 전역 설정 조회/수정(ADMIN) 및 `canShowPortfolioIcon` 응답 |
+| `/api/anon-board` | `GET` / `POST` | 비회원 서명 쿠키 세션(`anon_sessions`) 기반 메인 익명 게시판 조회·작성(30초 쿨다운, 차단 시 거부) |
+| `/api/admin-anon-board` | `GET` / `PATCH` / `DELETE` | ADMIN 전용 익명 게시판 게시물 블라인드/삭제 및 익명 세션 차단·사유 관리 |
+| `/api/anon-portfolio/import` | `POST` | 로그인 회원의 `localStorage` 로컬 포트폴리오를 분리된 `anon_*` 테이블로 멱등(`anon_import_batch_id`) 이관 (`anon_sessions` 차단 시 403 거절) |
 | `/api/admin-site-stats` | `GET` | ADMIN 전용 사이트 운영 통계·무료 한도·DB 테이블 용량·구조 정보 및 Cloudflare Pages 월간 빌드 수(`cf_builds_diag` 진단정보 포함) |
 | `/api/village-ants` | `GET` / `POST` | 개미빌리지 NPC·접속자(90초 TTL)·조언(`loadUserAntAdvice` 읽기 전용) 조회, KRX 정규장 전용 1턴 매매(`run_turn`·`auto_turn`, `legend_ant_auto_locks` 원자적 락), 일괄 조언(`batch_advice`·`ensure_my_advice`, `legend_ant_advice_locks` 장중 1일 1회 하드 잠금), 성별(`set_gender`)·프리셋(`set_avatar`), 이탈(`leave_presence`), 초기 리셋(`reset_npc`) |
 

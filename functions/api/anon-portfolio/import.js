@@ -1,13 +1,15 @@
-// functions/api/portfolio/import-anon.js
+// functions/api/anon-portfolio/import.js
 // 로그인 완료 후 브라우저 localStorage(sleepingant_anon_portfolio_v1)의 익명 포트폴리오 데이터를
-// 회원 DB(accounts, holdings, trade_logs)의 새 계좌('익명 이관 계좌')로 멱등 이관하는 엔드포인트
+// 분리된 anon_* 테이블(anon_members, anon_accounts, anon_holdings, anon_trade_logs, anon_import_batches)로 멱등 이관하는 엔드포인트.
+// - 기존 users, accounts, holdings, trade_logs 테이블은 절대 수정/오염하지 않는다.
+// - 익명 세션 쿠키/세션 ID 기준 anon_sessions 차단 상태(is_blocked / blocked_at / blocked_reason) 확인 시 HTTP 403으로 이관을 거절한다.
 
-import { getKstDateParts, normalizeAccountType, refreshUserTodayAllSnapshot } from '../../_utils/valuation.js';
+import { getKstDateParts, normalizeAccountType } from '../../_utils/valuation.js';
+import { ensureAnonBoardTables, verifyAnonSessionCookie } from '../anon-board.js';
 
 const ALLOWED_TRADE_TYPES = new Set(['매수', '매도', '분배금', '배당금', '이자', '입금', '출금']);
 
-let anonImportTableReady = false;
-let tradeLogsFxRateReady = false;
+let anonPortfolioTablesReady = false;
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -43,38 +45,111 @@ function verifySession(request) {
     }
 }
 
-async function ensureAnonImportTable(db) {
-    if (anonImportTableReady || !db) return;
+async function ensureAnonPortfolioTables(db) {
+    if (anonPortfolioTablesReady || !db) return;
+
     await db.prepare(`
-        CREATE TABLE IF NOT EXISTS anon_import_batches (
-            batch_id TEXT PRIMARY KEY,
+        CREATE TABLE IF NOT EXISTS anon_members (
+            anon_member_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL UNIQUE,
+            email TEXT,
+            nickname TEXT,
+            anon_session_id TEXT,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_anon_members_session
+        ON anon_members (anon_session_id)
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS anon_accounts (
+            account_id TEXT PRIMARY KEY,
             user_id TEXT NOT NULL,
+            account_name TEXT NOT NULL,
+            broker TEXT NOT NULL DEFAULT '증권사',
+            account_type TEXT NOT NULL,
+            strategy TEXT,
+            cash_balance REAL NOT NULL DEFAULT 0,
+            anon_session_id TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_anon_accounts_user
+        ON anon_accounts (user_id, created_at DESC)
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS anon_holdings (
+            holding_id INTEGER PRIMARY KEY AUTOINCREMENT,
             account_id TEXT NOT NULL,
-            imported_accounts INTEGER DEFAULT 0,
-            imported_holdings INTEGER DEFAULT 0,
-            imported_trades INTEGER DEFAULT 0,
+            ticker TEXT NOT NULL,
+            asset_name TEXT,
+            quantity REAL NOT NULL DEFAULT 0,
+            avg_buy_price REAL NOT NULL DEFAULT 0,
+            target_weight REAL NOT NULL DEFAULT 0.0,
+            total_buy_amount REAL NOT NULL DEFAULT 0,
+            updated_at TEXT,
+            UNIQUE (account_id, ticker)
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_anon_holdings_account
+        ON anon_holdings (account_id)
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS anon_trade_logs (
+            trade_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            trade_type TEXT NOT NULL,
+            ticker TEXT NOT NULL,
+            asset_name TEXT,
+            quantity REAL DEFAULT 0,
+            unit_price REAL DEFAULT 0,
+            settle_amount REAL NOT NULL DEFAULT 0,
+            fee REAL DEFAULT 0,
+            tax REAL DEFAULT 0,
+            memo TEXT,
+            fx_rate REAL,
             created_at TEXT NOT NULL
         )
     `).run();
-    anonImportTableReady = true;
-}
 
-async function ensureTradeLogsFxRateColumn(db) {
-    if (tradeLogsFxRateReady || !db) return;
-    try {
-        const info = await db.prepare('PRAGMA table_info(trade_logs)').all();
-        const cols = new Set((info.results || []).map(r => String(r.name || '').trim()));
-        if (!cols.has('fx_rate')) {
-            await db.prepare('ALTER TABLE trade_logs ADD COLUMN fx_rate REAL').run();
-        }
-        tradeLogsFxRateReady = true;
-    } catch (err) {
-        if (String(err?.message || '').toLowerCase().includes('duplicate column')) {
-            tradeLogsFxRateReady = true;
-            return;
-        }
-        throw err;
-    }
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_anon_trade_logs_account_date
+        ON anon_trade_logs (account_id, trade_date DESC, trade_id DESC)
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS anon_import_batches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anon_import_batch_id TEXT NOT NULL UNIQUE,
+            user_id TEXT NOT NULL,
+            anon_session_id TEXT,
+            account_id TEXT NOT NULL,
+            imported_accounts INTEGER NOT NULL DEFAULT 0,
+            imported_holdings INTEGER NOT NULL DEFAULT 0,
+            imported_trades INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_anon_import_batches_user
+        ON anon_import_batches (user_id, created_at DESC)
+    `).run();
+
+    anonPortfolioTablesReady = true;
 }
 
 function isUsdAccountMeta(acc) {
@@ -142,6 +217,32 @@ function sanitizeDate(rawDate, fallbackDate) {
     return fallbackDate;
 }
 
+async function findBlockedAnonSession(db, candidateIds) {
+    const uniqueIds = Array.from(new Set(candidateIds.filter(id => typeof id === 'string' && id.trim().length > 0)));
+    if (uniqueIds.length === 0) return null;
+
+    await ensureAnonBoardTables(db);
+
+    for (const sid of uniqueIds) {
+        const row = await db.prepare(`
+            SELECT session_id, is_blocked, blocked_reason, blocked_at
+            FROM anon_sessions
+            WHERE session_id = ?
+            LIMIT 1
+        `).bind(sid).first();
+
+        if (row && (Number(row.is_blocked || 0) === 1 || Boolean(row.blocked_at))) {
+            return {
+                session_id: String(row.session_id),
+                blocked_reason: String(row.blocked_reason || '').trim() || '운영 기준 위반으로 차단된 익명 세션입니다.',
+                blocked_at: row.blocked_at || null
+            };
+        }
+    }
+
+    return null;
+}
+
 export async function onRequestPost(context) {
     const { request, env } = context;
     const auth = verifySession(request);
@@ -152,7 +253,7 @@ export async function onRequestPost(context) {
     try {
         const db = env.DB;
         const actor = await db.prepare(
-            'SELECT user_id, nickname, role, status FROM users WHERE user_id = ?'
+            'SELECT user_id, email, nickname, role, status, email_verified FROM users WHERE user_id = ?'
         ).bind(auth.session.user_id).first();
 
         if (!actor) {
@@ -161,23 +262,43 @@ export async function onRequestPost(context) {
         if (actor.status === 'BLOCKED') {
             return jsonResponse({ success: false, error: '정지(차단)된 계정은 이용할 수 없습니다.' }, 403);
         }
+        if (actor.status === 'PENDING' || Number(actor.email_verified ?? 1) === 0) {
+            return jsonResponse({ success: false, error: '이메일 인증 완료 후 이용할 수 있습니다.' }, 403);
+        }
         if (String(actor.role || '').toUpperCase() === 'NPC') {
             return jsonResponse({ success: false, error: 'NPC 계정은 이용할 수 없습니다.' }, 403);
         }
 
         const body = await request.json().catch(() => ({}));
-        const importBatchId = String(body.import_batch_id || '').trim();
-        if (!/^[a-zA-Z0-9_-]{6,80}$/.test(importBatchId)) {
-            return jsonResponse({ success: false, error: '유효한 import_batch_id가 필요합니다.' }, 400);
+
+        // 0. 익명 세션 쿠키/세션 ID 기준 anon_sessions 차단 상태 검증 (차단 시 DB 이관 거절)
+        const cookieAnonSessionId = await verifyAnonSessionCookie(request, env);
+        const bodyAnonSessionId = typeof body.anon_session_id === 'string' ? body.anon_session_id.trim() : '';
+        const primaryAnonSessionId = cookieAnonSessionId || (/^[a-f0-9-]{16,64}$/i.test(bodyAnonSessionId) ? bodyAnonSessionId : null);
+
+        const blockedInfo = await findBlockedAnonSession(db, [cookieAnonSessionId, bodyAnonSessionId]);
+        if (blockedInfo) {
+            return jsonResponse({
+                success: false,
+                blocked: true,
+                blocked_reason: blockedInfo.blocked_reason,
+                error: `차단된 익명 세션은 포트폴리오를 이관할 수 없습니다. (차단 사유: ${blockedInfo.blocked_reason})`
+            }, 403);
         }
 
-        await ensureAnonImportTable(db);
-        await ensureTradeLogsFxRateColumn(db);
+        const anonImportBatchId = String(body.anon_import_batch_id || '').trim();
+        if (!/^[a-zA-Z0-9_-]{6,80}$/.test(anonImportBatchId)) {
+            return jsonResponse({ success: false, error: '유효한 anon_import_batch_id가 필요합니다.' }, 400);
+        }
 
-        // 1. 멱등성 선확인
-        const existingBatch = await db.prepare(
-            'SELECT batch_id, user_id, account_id, imported_accounts, imported_holdings, imported_trades FROM anon_import_batches WHERE batch_id = ?'
-        ).bind(importBatchId).first();
+        await ensureAnonPortfolioTables(db);
+
+        // 1. 멱등성 선확인 (anon_import_batches.anon_import_batch_id)
+        const existingBatch = await db.prepare(`
+            SELECT anon_import_batch_id, user_id, account_id, imported_accounts, imported_holdings, imported_trades
+            FROM anon_import_batches
+            WHERE anon_import_batch_id = ?
+        `).bind(anonImportBatchId).first();
 
         if (existingBatch) {
             if (existingBatch.user_id !== actor.user_id) {
@@ -186,6 +307,7 @@ export async function onRequestPost(context) {
             return jsonResponse({
                 success: true,
                 already_imported: true,
+                anon_import_batch_id: existingBatch.anon_import_batch_id,
                 account_id: existingBatch.account_id,
                 imported_accounts: Number(existingBatch.imported_accounts || 0),
                 imported_holdings: Number(existingBatch.imported_holdings || 0),
@@ -264,7 +386,7 @@ export async function onRequestPost(context) {
         const baseSuffix = Date.now().toString(36).toUpperCase();
         const primaryAccountId = `${actor.user_id.toUpperCase()}_ANON_${baseSuffix}`;
         const stmts = [];
-        const assetUpserts = new Map();
+        const assetNamesMap = new Map();
 
         let totalAccounts = 0;
         let totalHoldings = 0;
@@ -298,18 +420,13 @@ export async function onRequestPost(context) {
 
                 if (!['CASH', 'INTEREST'].includes(tr.ticker) && tr.ticker !== targetAccountId) {
                     const meta = rawAssets[tr.ticker] || {};
-                    if (!assetUpserts.has(tr.ticker)) {
-                        assetUpserts.set(tr.ticker, {
-                            ticker: tr.ticker,
-                            asset_name: tr.asset_name || String(meta.asset_name || tr.ticker).trim(),
-                            sector: String(meta.sector || '기타').trim() || '기타',
-                            current_price: Number(meta.current_price) || tr.unit_price || 0
-                        });
+                    const resolvedName = tr.asset_name || String(meta.asset_name || tr.ticker).trim();
+                    if (resolvedName && !assetNamesMap.has(tr.ticker)) {
+                        assetNamesMap.set(tr.ticker, resolvedName);
                     }
                 }
             }
 
-            // 거래내역 없이 초기 예수금만 있는 경우 보전
             if (sortedTrades.length === 0) {
                 const rawGroupCash = rawAccounts
                     .filter(a => isUsdAccountMeta(a) === group.isUsd)
@@ -320,17 +437,21 @@ export async function onRequestPost(context) {
             totalAccounts += 1;
             stmts.push(
                 db.prepare(`
-                    INSERT INTO accounts (account_id, account_name, broker, account_type, strategy, cash_balance, user_id)
-                    VALUES (?, ?, '증권사', ?, '밴드 리밸런싱', ?, ?)
-                `).bind(targetAccountId, group.accountName, group.accountType, cashBalance, actor.user_id)
-            );
-
-            stmts.push(
-                db.prepare(`
-                    INSERT INTO rebalance_settings (account_id, ticker, target_weight, band_min, band_max)
-                    VALUES (?, 'CASH', 10.0, 8.0, 12.0)
-                    ON CONFLICT(account_id, ticker) DO NOTHING
-                `).bind(targetAccountId)
+                    INSERT INTO anon_accounts (
+                        account_id, user_id, account_name, broker, account_type, strategy,
+                        cash_balance, anon_session_id, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, '증권사', ?, '밴드 리밸런싱', ?, ?, ?, ?)
+                `).bind(
+                    targetAccountId,
+                    actor.user_id,
+                    group.accountName,
+                    group.accountType,
+                    cashBalance,
+                    primaryAnonSessionId,
+                    nowKst,
+                    nowKst
+                )
             );
 
             for (const [ticker, h] of holdingsMap.entries()) {
@@ -338,9 +459,19 @@ export async function onRequestPost(context) {
                 totalHoldings += 1;
                 stmts.push(
                     db.prepare(`
-                        INSERT INTO holdings (account_id, ticker, quantity, total_buy_amount, avg_buy_price)
-                        VALUES (?, ?, ?, ?, ?)
-                    `).bind(targetAccountId, ticker, h.quantity, h.total_buy_amount, h.avg_buy_price)
+                        INSERT INTO anon_holdings (
+                            account_id, ticker, asset_name, quantity, avg_buy_price, target_weight, total_buy_amount, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, 0.0, ?, ?)
+                    `).bind(
+                        targetAccountId,
+                        ticker,
+                        assetNamesMap.get(ticker) || ticker,
+                        h.quantity,
+                        h.avg_buy_price,
+                        h.total_buy_amount,
+                        nowKst
+                    )
                 );
             }
 
@@ -348,23 +479,25 @@ export async function onRequestPost(context) {
                 totalTrades += 1;
                 stmts.push(
                     db.prepare(`
-                        INSERT INTO trade_logs (
-                            account_id, trade_date, trade_type, ticker, quantity, unit_price,
-                            settle_amount, fee, tax, memo, fx_rate
+                        INSERT INTO anon_trade_logs (
+                            account_id, trade_date, trade_type, ticker, asset_name, quantity, unit_price,
+                            settle_amount, fee, tax, memo, fx_rate, created_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     `).bind(
                         targetAccountId,
                         tr.trade_date,
                         tr.trade_type,
                         tr.ticker,
+                        tr.asset_name || assetNamesMap.get(tr.ticker) || null,
                         tr.quantity,
                         tr.unit_price,
                         tr.settle_amount,
                         tr.tax,
                         tr.tax,
                         tr.memo ? `[익명이관] ${tr.memo}` : '[익명이관]',
-                        group.isUsd ? tr.fx_rate : null
+                        group.isUsd ? tr.fx_rate : null,
+                        nowKst
                     )
                 );
             }
@@ -373,35 +506,56 @@ export async function onRequestPost(context) {
         const finalStatements = [
             db.prepare(`
                 INSERT INTO anon_import_batches (
-                    batch_id, user_id, account_id, imported_accounts, imported_holdings, imported_trades, created_at
+                    anon_import_batch_id, user_id, anon_session_id, account_id,
+                    imported_accounts, imported_holdings, imported_trades, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            `).bind(importBatchId, actor.user_id, primaryAccountId, totalAccounts, totalHoldings, totalTrades, nowKst)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `).bind(
+                anonImportBatchId,
+                actor.user_id,
+                primaryAnonSessionId,
+                primaryAccountId,
+                totalAccounts,
+                totalHoldings,
+                totalTrades,
+                nowKst
+            ),
+            db.prepare(`
+                INSERT INTO anon_members (
+                    user_id, email, nickname, anon_session_id, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    email = COALESCE(excluded.email, anon_members.email),
+                    nickname = COALESCE(excluded.nickname, anon_members.nickname),
+                    anon_session_id = COALESCE(excluded.anon_session_id, anon_members.anon_session_id),
+                    updated_at = excluded.updated_at
+            `).bind(
+                actor.user_id,
+                actor.email || null,
+                actor.nickname || null,
+                primaryAnonSessionId,
+                nowKst,
+                nowKst
+            ),
+            ...stmts
         ];
-
-        for (const ast of assetUpserts.values()) {
-            finalStatements.push(
-                db.prepare(`
-                    INSERT OR IGNORE INTO assets (ticker, asset_name, sector, current_price, daily_change_rate)
-                    VALUES (?, ?, ?, ?, 0)
-                `).bind(ast.ticker, ast.asset_name, ast.sector, ast.current_price)
-            );
-        }
-
-        finalStatements.push(...stmts);
 
         try {
             await db.batch(finalStatements);
         } catch (batchErr) {
             const msg = String(batchErr?.message || '');
             if (msg.includes('UNIQUE') || msg.includes('PRIMARY KEY')) {
-                const retryCheck = await db.prepare(
-                    'SELECT batch_id, user_id, account_id, imported_accounts, imported_holdings, imported_trades FROM anon_import_batches WHERE batch_id = ?'
-                ).bind(importBatchId).first();
+                const retryCheck = await db.prepare(`
+                    SELECT anon_import_batch_id, user_id, account_id, imported_accounts, imported_holdings, imported_trades
+                    FROM anon_import_batches
+                    WHERE anon_import_batch_id = ?
+                `).bind(anonImportBatchId).first();
                 if (retryCheck && retryCheck.user_id === actor.user_id) {
                     return jsonResponse({
                         success: true,
                         already_imported: true,
+                        anon_import_batch_id: retryCheck.anon_import_batch_id,
                         account_id: retryCheck.account_id,
                         imported_accounts: Number(retryCheck.imported_accounts || 0),
                         imported_holdings: Number(retryCheck.imported_holdings || 0),
@@ -413,16 +567,15 @@ export async function onRequestPost(context) {
             throw batchErr;
         }
 
-        await refreshUserTodayAllSnapshot(db, actor.user_id).catch(() => {});
-
         return jsonResponse({
             success: true,
             already_imported: false,
+            anon_import_batch_id: anonImportBatchId,
             account_id: primaryAccountId,
             imported_accounts: totalAccounts,
             imported_holdings: totalHoldings,
             imported_trades: totalTrades,
-            message: `'익명 이관 계좌'로 이관이 완료되었습니다. (계좌 ${totalAccounts}개, 종목 ${totalHoldings}건, 거래 ${totalTrades}건)`
+            message: `익명 전용 DB('anon_*')로 이관이 완료되었습니다. (계좌 ${totalAccounts}개, 종목 ${totalHoldings}건, 거래 ${totalTrades}건)`
         });
     } catch (err) {
         return jsonResponse({ success: false, error: '익명 포트폴리오 이관 오류: ' + err.message }, 500);

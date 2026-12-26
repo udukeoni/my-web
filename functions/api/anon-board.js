@@ -155,6 +155,13 @@ export async function ensureAnonBoardTables(db) {
     `).run();
 }
 
+export async function verifyAnonSessionCookie(request, env) {
+    const secret = getSigningSecret(env);
+    const cookies = parseCookies(request);
+    const rawCookie = cookies[ANON_COOKIE_NAME];
+    return await verifySignedCookie(rawCookie, secret);
+}
+
 async function resolveOrCreateAnonSession(db, request, env) {
     const secret = getSigningSecret(env);
     const cookies = parseCookies(request);

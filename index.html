@@ -1341,17 +1341,25 @@
           confirmBtn.textContent = '이관 중...';
 
           try {
-            const import_batch_id = getOrCreateAnonImportBatchId();
-            const res = await fetch('/api/portfolio/import-anon', {
+            const anon_import_batch_id = getOrCreateAnonImportBatchId();
+            const res = await fetch('/api/anon-portfolio/import', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'same-origin',
               body: JSON.stringify({
-                import_batch_id,
+                anon_import_batch_id,
                 portfolio: anonData
               })
             });
-            const result = await res.json();
+            const result = await res.json().catch(() => ({}));
+            if (res.status === 403) {
+              const reason = String(result.blocked_reason || '').trim();
+              const baseMsg = result.error || '차단된 익명 세션은 DB 이관이 허용되지 않습니다.';
+              const displayMsg = reason && !baseMsg.includes(reason)
+                ? `${baseMsg} (차단 사유: ${reason})`
+                : baseMsg;
+              throw new Error(displayMsg);
+            }
             if (!res.ok || !result.success) {
               throw new Error(result.error || '익명 데이터 이관에 실패했습니다.');
             }
@@ -1367,6 +1375,7 @@
             }
             setTimeout(goNext, 750);
           } catch (err) {
+            // 403 차단 등 실패 시 로컬 드래프트(sleepingant_anon_portfolio_v1)를 삭제하지 않고 보존
             if (errEl) {
               errEl.textContent = err.message || '이관 중 오류가 발생했습니다.';
               errEl.classList.remove('hidden');
@@ -1658,10 +1667,27 @@
 
       const siteState = await syncSiteSettings();
       if (wantsLoginModal) {
-        if (siteState.canShowPortfolioIcon) {
-          openLoginModal({ skipSync: true });
-        } else {
-          clearLoginQueryParam();
+        let alreadyLoggedIn = false;
+        try {
+          const authRes = await fetch('/api/auth', { credentials: 'same-origin' });
+          const authData = await authRes.json().catch(() => ({}));
+          if (authRes.ok && authData.loggedIn) {
+            alreadyLoggedIn = true;
+            clearLoginQueryParam();
+            if (authData.user && authData.user.must_change_password) {
+              openChangePasswordModal('');
+            } else {
+              await maybePromptAnonImportAndRedirect('port/portfolio.html');
+            }
+          }
+        } catch (_) {}
+
+        if (!alreadyLoggedIn) {
+          if (siteState.canShowPortfolioIcon) {
+            openLoginModal({ skipSync: true });
+          } else {
+            clearLoginQueryParam();
+          }
         }
       }
 

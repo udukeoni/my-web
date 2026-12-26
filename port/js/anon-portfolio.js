@@ -1,5 +1,5 @@
 // port/js/anon-portfolio.js
-// 익명개미 전용 로컬 포트폴리오 CRUD 및 실시간 시세/환율(읽기 전용) 대시보드
+// 로컬 포트폴리오 CRUD 및 실시간 시세/환율(읽기 전용) 대시보드
 
 (() => {
     'use strict';
@@ -61,7 +61,7 @@
             accounts: [
                 {
                     account_id: 'ANON_ACC_DEFAULT',
-                    account_name: '내 익명 계좌',
+                    account_name: '일반계좌',
                     broker: '증권사',
                     account_type: '일반계좌',
                     currency: 'KRW',
@@ -90,9 +90,13 @@
 
             const accounts = Array.isArray(parsed.accounts) ? parsed.accounts.map((a, idx) => {
                 const accountType = normalizeAccountType(a.account_type);
+                const rawName = String(a.account_name || '').trim();
+                const accountName = (a.account_id === 'ANON_ACC_DEFAULT' && (!rawName || rawName === '내 익명 계좌'))
+                    ? '일반계좌'
+                    : (rawName || (idx === 0 ? '일반계좌' : `계좌 ${idx + 1}`));
                 return {
                     account_id: String(a.account_id || `ANON_ACC_${idx + 1}`).trim(),
-                    account_name: String(a.account_name || `익명 계좌 ${idx + 1}`).trim(),
+                    account_name: accountName,
                     broker: String(a.broker || '증권사').trim(),
                     account_type: accountType,
                     currency: accountType === '해외주식' ? 'USD' : 'KRW',
@@ -829,7 +833,7 @@
             syncAccountTypeOptions(brokerEl.value, acc.account_type);
             brokerEl.disabled = true;
             typeEl.disabled = true;
-            headingEl.textContent = '익명 계좌 관리';
+            headingEl.textContent = '계좌 관리';
             delBtn.classList.toggle('hidden', anonState.accounts.length <= 1);
         } else {
             idEl.value = '';
@@ -838,7 +842,7 @@
             syncAccountTypeOptions('증권사', '일반계좌');
             brokerEl.disabled = false;
             typeEl.disabled = false;
-            headingEl.textContent = '새 익명 계좌 추가';
+            headingEl.textContent = '새 계좌 추가';
             delBtn.classList.add('hidden');
         }
 
@@ -1123,63 +1127,8 @@
         }
     }
 
-    // ---------- JSON 내보내기 / 가져오기 ----------
-    function handleExportJson() {
-        const exportObj = {
-            version: 1,
-            exportedAt: getKstDateTimeString(),
-            storageKey: ANON_STORAGE_KEY,
-            accounts: anonState.accounts,
-            assets: anonState.assets,
-            trade_logs: anonState.trade_logs
-        };
-        const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `sleepingant_anon_portfolio_${getTodayKstDate()}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-    }
-
-    function handleImportJsonFile(e) {
-        const file = e.target?.files?.[0];
-        e.target.value = '';
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = () => {
-            try {
-                const parsed = JSON.parse(String(reader.result || ''));
-                if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.accounts) || !Array.isArray(parsed.trade_logs)) {
-                    alert('올바른 익명 포트폴리오 JSON 형식이 아닙니다.');
-                    return;
-                }
-                if (anonState.trade_logs.length > 0 && !confirm('현재 브라우저에 저장된 익명 포트폴리오 데이터를 가져온 JSON으로 덮어쓰시겠습니까?')) {
-                    return;
-                }
-                localStorage.setItem(ANON_STORAGE_KEY, JSON.stringify({
-                    version: 1,
-                    updatedAt: getKstDateTimeString(),
-                    accounts: parsed.accounts,
-                    assets: (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {},
-                    trade_logs: parsed.trade_logs
-                }));
-                anonState = loadAnonState();
-                currentAccount = 'ALL';
-                refreshLiveMarketData();
-                alert('JSON 가져오기가 완료되었습니다.');
-            } catch (err) {
-                alert('JSON 파일을 읽는 중 오류가 발생했습니다: ' + err.message);
-            }
-        };
-        reader.readAsText(file, 'utf-8');
-    }
-
     function handleResetLocalData() {
-        if (!confirm('이 브라우저에 저장된 익명 포트폴리오 데이터를 모두 초기화하시겠습니까?')) return;
+        if (!confirm('이 브라우저에 저장된 포트폴리오 데이터를 모두 초기화하시겠습니까?')) return;
         localStorage.removeItem(ANON_STORAGE_KEY);
         anonState = loadAnonState();
         currentAccount = 'ALL';
@@ -1261,11 +1210,6 @@
             searchTimer = setTimeout(() => runAnonStockSearch(e.target.value), 250);
         });
 
-        document.getElementById('btnExportAnonJson')?.addEventListener('click', handleExportJson);
-        document.getElementById('btnImportAnonJson')?.addEventListener('click', () => {
-            document.getElementById('anonJsonFileInput')?.click();
-        });
-        document.getElementById('anonJsonFileInput')?.addEventListener('change', handleImportJsonFile);
         document.getElementById('btnResetAnonLocal')?.addEventListener('click', handleResetLocalData);
     }
 

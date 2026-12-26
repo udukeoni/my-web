@@ -673,6 +673,7 @@ async function fetchD1Portfolio({ skipPriceRefresh = false } = {}) {
         updateFxStatusUI();
 
         renderPortfolioView('full');
+        maybePromptLocalPortfolioImport(data);
 
         if (isCurrentAccountUsd()) {
             ensureFxRateLoaded();
@@ -1964,6 +1965,163 @@ function setupLiveStatusTooltip() {
             positionTooltip();
         }
     });
+}
+
+const LOCAL_ANON_PORTFOLIO_KEY = 'sleepingant_anon_portfolio_v1';
+const LOCAL_ANON_IMPORT_BATCH_KEY = 'sleepingant_anon_import_batch_v1';
+const LOCAL_IMPORT_HIDE_DATE_KEY = 'sleepingant_local_import_hide_kst_date';
+let hasCheckedLocalPortfolioImport = false;
+
+function readLocalPortfolioForImport() {
+    try {
+        const raw = localStorage.getItem(LOCAL_ANON_PORTFOLIO_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+        const tradeLogs = Array.isArray(parsed.trade_logs) ? parsed.trade_logs : [];
+        const assets = (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {};
+        const hasMeaningfulAccount = accounts.some(a =>
+            (Number(a?.cash_balance) || 0) !== 0 ||
+            (a?.account_name && a.account_name !== '내 익명 계좌' && a.account_name !== '일반계좌') ||
+            (a?.account_type && a.account_type !== '일반계좌' && a.account_type !== '일반위탁') ||
+            (a?.broker && a.broker !== '증권사') ||
+            accounts.length > 1
+        );
+        if (tradeLogs.length === 0 && Object.keys(assets).length === 0 && !hasMeaningfulAccount) return null;
+        return { accounts, trade_logs: tradeLogs, assets };
+    } catch (_) {
+        return null;
+    }
+}
+
+function getOrCreateLocalImportBatchId() {
+    try {
+        const existing = localStorage.getItem(LOCAL_ANON_IMPORT_BATCH_KEY);
+        if (existing && /^[a-zA-Z0-9_-]{6,80}$/.test(existing)) return existing;
+        const batchId = `anon_batch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(LOCAL_ANON_IMPORT_BATCH_KEY, batchId);
+        return batchId;
+    } catch (_) {
+        return `anon_batch_${Date.now().toString(36)}`;
+    }
+}
+
+function maybePromptLocalPortfolioImport(serverData) {
+    if (hasCheckedLocalPortfolioImport) return;
+    hasCheckedLocalPortfolioImport = true;
+
+    const accounts = Array.isArray(serverData?.accounts) ? serverData.accounts : [];
+    const holdings = Array.isArray(serverData?.holdings) ? serverData.holdings : [];
+    const logs = Array.isArray(serverData?.logs) ? serverData.logs : [];
+    if (accounts.length > 0 || holdings.length > 0 || logs.length > 0) return;
+
+    try {
+        if (localStorage.getItem(LOCAL_IMPORT_HIDE_DATE_KEY) === getTodayKstDate()) return;
+    } catch (_) {}
+
+    const localData = readLocalPortfolioForImport();
+    const dialog = document.getElementById('localPortfolioImportDialog');
+    if (!localData || !dialog || typeof dialog.showModal !== 'function') return;
+
+    const summaryEl = document.getElementById('localPortfolioImportSummary');
+    const errEl = document.getElementById('localPortfolioImportError');
+    const hideCheckbox = document.getElementById('localImportHideTodayCheckbox');
+    const closeBtn = document.getElementById('btnCloseLocalImportDialog');
+    const noBtn = document.getElementById('btnLocalImportNo');
+    const yesBtn = document.getElementById('btnLocalImportYes');
+
+    if (summaryEl) {
+        summaryEl.textContent = `계좌 ${localData.accounts.length}개, 거래내역 ${localData.trade_logs.length}건이 저장되어 있습니다.`;
+    }
+    if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+    }
+    if (hideCheckbox) hideCheckbox.checked = false;
+
+    let importedSuccess = false;
+
+    const handleClose = () => {
+        if (!importedSuccess && hideCheckbox?.checked) {
+            try {
+                localStorage.setItem(LOCAL_IMPORT_HIDE_DATE_KEY, getTodayKstDate());
+            } catch (_) {}
+        }
+        dialog.removeEventListener('close', handleClose);
+    };
+    dialog.addEventListener('close', handleClose);
+
+    if (!('closedBy' in HTMLDialogElement.prototype) && !dialog.dataset.lightDismissBound) {
+        dialog.dataset.lightDismissBound = '1';
+        const outside = (e) => {
+            const r = dialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+        dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e) && dialog.open) dialog.close(); });
+    }
+
+    if (closeBtn) closeBtn.onclick = () => dialog.close();
+    if (noBtn) noBtn.onclick = () => dialog.close();
+
+    if (yesBtn) {
+        yesBtn.disabled = false;
+        yesBtn.textContent = '예';
+        if (noBtn) noBtn.disabled = false;
+
+        yesBtn.onclick = async () => {
+            if (errEl) errEl.classList.add('hidden');
+            yesBtn.disabled = true;
+            if (noBtn) noBtn.disabled = true;
+            yesBtn.textContent = '가져오는 중...';
+
+            try {
+                const anon_import_batch_id = getOrCreateLocalImportBatchId();
+                const res = await fetch('/api/anon-portfolio/import', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        anon_import_batch_id,
+                        portfolio: localData
+                    })
+                });
+                const result = await res.json().catch(() => ({}));
+                if (res.status === 403) {
+                    const reason = String(result.blocked_reason || '').trim();
+                    const baseMsg = result.error || '차단된 세션은 DB 이관이 허용되지 않습니다.';
+                    const displayMsg = reason && !baseMsg.includes(reason)
+                        ? `${baseMsg} (차단 사유: ${reason})`
+                        : baseMsg;
+                    throw new Error(displayMsg);
+                }
+                if (!res.ok || !result.success) {
+                    throw new Error(result.error || '로컬 데이터 가져오기에 실패했습니다.');
+                }
+
+                importedSuccess = true;
+                try {
+                    localStorage.removeItem(LOCAL_ANON_PORTFOLIO_KEY);
+                    localStorage.removeItem(LOCAL_ANON_IMPORT_BATCH_KEY);
+                } catch (_) {}
+
+                if (dialog.open) dialog.close();
+                await fetchD1Portfolio();
+            } catch (err) {
+                if (errEl) {
+                    errEl.textContent = err.message || '가져오기 중 오류가 발생했습니다.';
+                    errEl.classList.remove('hidden');
+                }
+                yesBtn.disabled = false;
+                if (noBtn) noBtn.disabled = false;
+                yesBtn.textContent = '예';
+            }
+        };
+    }
+
+    dialog.showModal();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

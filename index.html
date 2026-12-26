@@ -1280,7 +1280,7 @@
         const assets = (parsed.assets && typeof parsed.assets === 'object') ? parsed.assets : {};
         const hasMeaningfulAccount = accounts.some(a =>
           (Number(a?.cash_balance) || 0) !== 0 ||
-          (a?.account_name && a.account_name !== '내 익명 계좌') ||
+          (a?.account_name && a.account_name !== '내 익명 계좌' && a.account_name !== '일반계좌') ||
           (a?.account_type && a.account_type !== '일반계좌' && a.account_type !== '일반위탁') ||
           (a?.broker && a.broker !== '증권사') ||
           accounts.length > 1

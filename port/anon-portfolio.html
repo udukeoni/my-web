@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>익명 포트폴리오 - 로컬 자산 대시보드</title>
+  <title>포트폴리오 - 로컬 자산 대시보드</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.8/dist/web/static/pretendard.css" />
@@ -37,10 +37,10 @@
     <header class="bg-white px-3.5 sm:px-6 py-3 sm:py-3.5 rounded-xl shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-2 select-none">
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="font-bold text-base sm:text-xl text-slate-900 whitespace-nowrap tracking-tight">
-          익명 포트폴리오
+          포트폴리오
         </h1>
         <span class="text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-          로컬 저장 전용
+          로컬
         </span>
       </div>
 
@@ -50,21 +50,6 @@
           <svg class="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
           <span class="hidden md:inline">공포탐욕지수</span>
         </a>
-
-        <button type="button" id="btnExportAnonJson" title="JSON 내보내기"
-                class="text-slate-600 hover:text-blue-600 hover:bg-slate-50 border border-slate-200 bg-white transition px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-          <i class="fa-solid fa-download text-[11px]"></i>
-          <span class="hidden sm:inline">JSON 내보내기</span>
-          <span class="sm:hidden">내보내기</span>
-        </button>
-
-        <button type="button" id="btnImportAnonJson" title="JSON 가져오기"
-                class="text-slate-600 hover:text-emerald-600 hover:bg-slate-50 border border-slate-200 bg-white transition px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-          <i class="fa-solid fa-upload text-[11px]"></i>
-          <span class="hidden sm:inline">JSON 가져오기</span>
-          <span class="sm:hidden">가져오기</span>
-        </button>
-        <input type="file" id="anonJsonFileInput" accept="application/json,.json" class="hidden">
 
         <a href="../index.html?login=1" title="로그인 후 DB 이관"
            class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg transition shadow-sm flex items-center gap-1.5 text-xs">
@@ -88,7 +73,7 @@
     <!-- 1. 상단 컨트롤 바 -->
     <div class="bg-white p-3 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
       <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
-        <h2 class="font-bold text-slate-700 text-xs sm:text-sm whitespace-nowrap shrink-0">익명 자산 현황</h2>
+        <h2 class="font-bold text-slate-700 text-xs sm:text-sm whitespace-nowrap shrink-0">자산 현황</h2>
         <select id="anonSelectAccount" aria-label="계좌 선택" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0 max-w-[170px] sm:max-w-[230px]">
           <option value="ALL">전체 계좌 종합</option>
         </select>
@@ -323,7 +308,7 @@
     <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
       <h1 id="anonAccountDialogTitle" class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
         <i class="fa-solid fa-wallet text-blue-600"></i>
-        <span id="anonAccountDialogHeadingText">새 익명 계좌 추가</span>
+        <span id="anonAccountDialogHeadingText">새 계좌 추가</span>
       </h1>
       <button type="button" id="btnCloseAnonAccountDialog" aria-label="닫기" class="text-slate-400 hover:text-slate-600 text-base p-1 transition cursor-pointer">
         <i class="fa-solid fa-xmark"></i>
@@ -334,7 +319,7 @@
       <input type="hidden" id="anonEditAccountId" value="">
       <div>
         <label for="anonNewAccountName" class="block font-semibold text-slate-700 mb-1">계좌명 <span class="text-red-500">*</span></label>
-        <input type="text" id="anonNewAccountName" required autofocus placeholder="예: 내 익명 주식계좌" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium">
+        <input type="text" id="anonNewAccountName" required autofocus placeholder="예: 내 주식계좌" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium">
       </div>
 
       <div class="grid grid-cols-2 gap-2">
@@ -371,6 +356,6 @@
     </form>
   </dialog>
 
-  <script src="/port/js/anon-portfolio.js?v=2"></script>
+  <script src="/port/js/anon-portfolio.js?v=3"></script>
 </body>
 </html>

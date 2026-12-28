@@ -1,6 +1,7 @@
 // functions/api/site-settings.js
 // 사이트 전역 설정 조회(GET: 공개) 및 관리자 수정(PUT: ADMIN 전용)
 import { getKstDateTimeString } from '../_utils/mail.js';
+import { verifyTrustedDeviceCookie } from '../_utils/trusted-devices.js';
 
 const DEFAULT_SETTINGS = {
     signup_enabled: true,
@@ -140,7 +141,13 @@ async function resolveCanShowPortfolioIcon(db, request) {
             }
         }
 
-        // 2) 관리자 로그인 성공 이력이 있는 IP와 현재 요청 IP가 일치하는지 확인
+        // 2) 관리자 신뢰 기기(Trusted Device) 쿠키가 유효한 경우 LTE 등 유동 IP에서도 허용
+        const hasTrustedDevice = await verifyTrustedDeviceCookie(db, request);
+        if (hasTrustedDevice) {
+            return true;
+        }
+
+        // 3) 관리자 로그인 성공 이력이 있는 IP와 현재 요청 IP가 일치하는지 확인
         const clientIP = getClientIP(request);
         if (!clientIP || clientIP === '-') {
             return false;

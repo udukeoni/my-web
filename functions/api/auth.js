@@ -6,16 +6,25 @@
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { ensureBlockedIpsTable, getIpBlockExpiresAtKst, purgeExpiredBlockedIps } from '../_utils/ip-blocks.js';
+import { isAdminAccount, issueTrustedDeviceCookie } from '../_utils/trusted-devices.js';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
-    return new Response(JSON.stringify(body), {
-        status,
-        headers: {
-            'Content-Type': 'application/json; charset=UTF-8',
-            'Cache-Control': 'no-cache',
-            ...extraHeaders
-        }
+    const headers = new Headers({
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Cache-Control': 'no-cache'
     });
+    if (extraHeaders instanceof Headers) {
+        extraHeaders.forEach((value, key) => headers.append(key, value));
+    } else {
+        for (const [key, value] of Object.entries(extraHeaders || {})) {
+            if (Array.isArray(value)) {
+                value.forEach(v => headers.append(key, v));
+            } else if (value !== undefined && value !== null) {
+                headers.set(key, value);
+            }
+        }
+    }
+    return new Response(JSON.stringify(body), { status, headers });
 }
 
 async function autoBlockIpIfNeeded(db, clientIP, userId, kstTime) {
@@ -278,7 +287,19 @@ export async function onRequestPost(context) {
             timestamp: Date.now()
         });
         const sessionToken = btoa(unescape(encodeURIComponent(sessionPayload)));
-        const cookieHeader = `auth_token=${sessionToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`;
+        const cookieHeaders = [
+            `auth_token=${sessionToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`
+        ];
+
+        // 관리자 로그인 성공 시 LTE 등 유동 IP에서도 포트폴리오 아이콘을 볼 수 있도록 신뢰 기기 쿠키(90일) 발급
+        if (isAdminAccount(user)) {
+            try {
+                const trustedCookie = await issueTrustedDeviceCookie(db, user.user_id, clientIP, userAgent, kstTime);
+                if (trustedCookie) {
+                    cookieHeaders.push(trustedCookie);
+                }
+            } catch (_) {}
+        }
 
         return jsonResponse({
             success: true,
@@ -289,7 +310,7 @@ export async function onRequestPost(context) {
                 role: user.role,
                 must_change_password: mustChangePassword
             }
-        }, 200, { 'Set-Cookie': cookieHeader });
+        }, 200, { 'Set-Cookie': cookieHeaders });
 
     } catch (err) {
         return jsonResponse({ success: false, error: err.message }, 500);

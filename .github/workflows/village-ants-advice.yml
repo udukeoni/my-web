@@ -1,10 +1,8 @@
 # .github/workflows/village-ants-advice.yml
-name: 사용자 포트폴리오 대가개미 일괄 조언 생성 (평일 10:00 KST)
+# 정기 스케줄은 Cloudflare Workers Cron(workers/village-ants-cron)으로 이관됨 — 수동 실행 전용
+name: 사용자 포트폴리오 대가개미 일괄 조언 생성 (수동 실행)
 
 on:
-  schedule:
-    # 한국 시간(KST, UTC+9) 평일(월~금) 10:00 = UTC 01:00
-    - cron: '0 1 * * 1-5'
   workflow_dispatch:
 
 jobs:

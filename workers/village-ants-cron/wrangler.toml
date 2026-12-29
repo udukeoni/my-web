@@ -1,0 +1,14 @@
+name = "village-ants-cron"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+TARGET_BASE_URL = "https://sleepingant.pages.dev"
+
+[triggers]
+crons = [
+  "0 1 * * 1-5",   # 10:00 KST (평일) - 사용자 포트폴리오 일괄 조언 (batch_advice)
+  "15 1 * * 1-5",  # 10:15 KST (평일) - 일괄 조언 백업 체크포인트 (멱등 락으로 중복 스킵)
+  "0 2 * * 1-5",   # 11:00 KST (평일) - 대가개미 장중 자동 턴 (auto_turn)
+  "15 2 * * 1-5"   # 11:15 KST (평일) - 장중 자동 턴 백업 체크포인트 (멱등 락으로 중복 스킵)
+]

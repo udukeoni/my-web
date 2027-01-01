@@ -2,6 +2,7 @@
 // 건의 게시판 API (관리자·매니저·일반 유저 공용, 순수 텍스트 전용, 닉네임만 노출·사용자 ID 완전 숨김)
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { validateBoardText } from '../_utils/board-filter.js';
+import { verifySession } from '../_utils/auth.js';
 
 const ALLOWED_CATEGORIES = new Set(['건의', '기능개선', '오류신고', '질문']);
 const ALLOWED_STATUSES = new Set(['OPEN', 'IN_PROGRESS', 'ANSWERED', 'CLOSED']);
@@ -20,30 +21,6 @@ function jsonResponse(body, status = 200) {
             'Cache-Control': 'no-cache'
         }
     });
-}
-
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
 }
 
 async function resolveActiveUser(db, session) {
@@ -218,7 +195,7 @@ function sanitizeCommentRow(row, currentUserId) {
 // 1. 게시글 목록 또는 상세+댓글 조회 (GET /api/suggestions)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -390,7 +367,7 @@ export async function onRequestGet(context) {
 // 2. 게시글 및 댓글 등록 (POST /api/suggestions - 순수 JSON 텍스트만 허용)
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -550,7 +527,7 @@ export async function onRequestPost(context) {
 // 3. 게시글 상태 변경 (PATCH /api/suggestions - 역할별 상태 변경 권한 차등)
 export async function onRequestPatch(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -676,7 +653,7 @@ export async function onRequestPatch(context) {
 // 4. 게시글/댓글 수정 (PUT /api/suggestions - 본인 또는 관리자, 순수 텍스트 검증 동일 적용)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -809,7 +786,7 @@ export async function onRequestPut(context) {
 // 5. 게시글/댓글 소프트 삭제 (DELETE /api/suggestions - 본인 또는 관리자, DB 보존 및 관리자 작성자삭제 표시)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

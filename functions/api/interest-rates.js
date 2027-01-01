@@ -1,4 +1,5 @@
 // functions/api/interest-rates.js
+import { verifySession } from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
     return new Response(JSON.stringify(body), {
@@ -56,32 +57,6 @@ async function ensureInterestRatesTable(db) {
     ]);
 }
 
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) {
-        return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-    }
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
-
 // 1. 계좌별 현재 적용 금리 조회 (GET /api/interest-rates?account_id=...)
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -123,7 +98,7 @@ export async function onRequestGet(context) {
 // 2. 계좌 금리 수동 등록/수정 (PUT /api/interest-rates) - 신규 예금/CMA 계좌 확장용
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

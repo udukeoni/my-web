@@ -7,9 +7,14 @@
 //   - force 모드: 10초 이내에 받아온 값만 재사용하고 나머지는 네이버에서 새로 조회
 // ------------------------------------------------------------------
 import { getQuotes, getUsdKrwRate, normalizeTickers } from '../_utils/quotes.js';
+import { verifyCronOrAdmin, jsonResponse } from '../_utils/auth.js';
 
 export async function onRequestPost(context) {
     const { env } = context;
+    const cronAuth = await verifyCronOrAdmin(context);
+    if (!cronAuth.ok) {
+        return jsonResponse({ success: false, error: cronAuth.error }, cronAuth.status);
+    }
 
     try {
         const db = env.DB;

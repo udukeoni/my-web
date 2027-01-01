@@ -1,4 +1,5 @@
 // functions/api/sync-interest-rates.js
+import { verifyCronOrAdmin } from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -122,6 +123,10 @@ async function ensureTableAndDefaults(db) {
 // 1일 1회 정기 금리 동기화 (POST /api/sync-interest-rates)
 export async function onRequestPost(context) {
     const { env } = context;
+    const cronAuth = await verifyCronOrAdmin(context);
+    if (!cronAuth.ok) {
+        return jsonResponse({ success: false, error: cronAuth.error }, cronAuth.status);
+    }
 
     try {
         const db = env.DB;

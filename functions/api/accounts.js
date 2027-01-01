@@ -1,5 +1,6 @@
 // functions/api/accounts.js
 import { refreshUserTodayAllSnapshot } from '../_utils/valuation.js';
+import { verifySession } from '../_utils/auth.js';
 
 const ALLOWED_BROKERS = ['증권사', '은행', '저축은행'];
 
@@ -30,31 +31,6 @@ function normalizeAccountType(accountType) {
     return raw;
 }
 
-// 로그인 세션 검증 공통 함수 (ADMIN / 일반 USER 공용)
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
-
 // DB 기준 현재 사용자 권한/상태 확인
 async function resolveCurrentUser(db, session) {
     const dbUser = await db.prepare(
@@ -80,7 +56,7 @@ async function resolveCurrentUser(db, session) {
 // 1. 사용자별 개설 계좌 목록 조회 (GET /api/accounts?user_id=...)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -130,37 +106,19 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
     const { request, env } = context;
 
-    // 1. 세션 쿠키에서 user_id 추출
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) {
-        return new Response(JSON.stringify({ success: false, error: '로그인이 필요합니다.' }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-        });
-    }
-
-    let currentUserId = '';
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        currentUserId = session.user_id;
-    } catch (_) {
-        return new Response(JSON.stringify({ success: false, error: '세션 정보가 올바르지 않습니다.' }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-        });
+    // 1. HMAC 서명 세션 검증 및 사용자 상태 확인
+    const auth = await verifySession(request, env);
+    if (!auth.valid) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
 
     try {
         const db = env.DB;
+        const actor = await resolveCurrentUser(db, auth.session);
+        if (!actor.ok) {
+            return jsonResponse({ success: false, error: actor.error }, actor.status);
+        }
+        const currentUserId = actor.user.user_id;
         const body = await request.json();
         const { account_name, broker, account_type } = body;
 
@@ -237,7 +195,7 @@ export async function onRequestPost(context) {
 // 3. 계좌명 수정 (PUT /api/accounts)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -309,7 +267,7 @@ export async function onRequestPut(context) {
 // 4. 계좌 및 연관 데이터 일괄 삭제 (DELETE /api/accounts?account_id=...&user_id=...)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

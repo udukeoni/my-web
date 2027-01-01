@@ -2,6 +2,7 @@
 // 관리자(ADMIN) 전용 익명 게시판 관리 API (게시물 조회/블라인드/복원/영구삭제, 익명 세션 차단/해제)
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { ensureAnonBoardTables } from './anon-board.js';
+import { verifySession } from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -11,30 +12,6 @@ function jsonResponse(body, status = 200) {
             'Cache-Control': 'no-cache'
         }
     });
-}
-
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
 }
 
 async function resolveAdminUser(db, session) {
@@ -65,7 +42,7 @@ function cleanReason(rawReason, fallback = '') {
 // 1. 관리자용 익명 게시물 및 세션 목록 조회 (GET /api/admin-anon-board)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -251,7 +228,7 @@ export async function onRequestGet(context) {
 // 2. 게시물 블라인드/복원 및 익명 세션 차단/해제 (PATCH /api/admin-anon-board)
 export async function onRequestPatch(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -342,7 +319,7 @@ export async function onRequestPatch(context) {
 // 3. 게시물 영구 삭제 (DELETE /api/admin-anon-board?post_id=...)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

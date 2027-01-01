@@ -12,4 +12,5 @@ jobs:
     steps:
       - name: CNN 공포탐욕지수 D1 DB 동기화 API 호출
         run: |
-          curl -s -X POST "https://sleepingant.pages.dev/api/sync-fgi"
+          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-fgi" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"

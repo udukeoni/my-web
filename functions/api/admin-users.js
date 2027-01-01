@@ -1,31 +1,7 @@
 // functions/api/admin-users.js
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString } from '../_utils/mail.js';
-
-// 로그인 세션 검증 공통 함수 (ADMIN / 일반 USER 공용)
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
+import { verifySession } from '../_utils/auth.js';
 
 // DB 기준 현재 사용자 권한/상태 확인
 async function resolveCurrentUser(db, session) {
@@ -52,7 +28,7 @@ async function resolveCurrentUser(db, session) {
 // 1. 회원 목록 및 감사 로그 조회 (GET)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,
@@ -165,7 +141,7 @@ export async function onRequestGet(context) {
 // 2. 회원 정보 수정 및 상태 변경(정지/해제) (PUT)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,
@@ -427,7 +403,7 @@ export async function onRequestPut(context) {
 // 3. 회원 계정 및 연관 데이터 영구 삭제 (DELETE)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return new Response(JSON.stringify({ success: false, error: auth.error }), {
             status: auth.status,

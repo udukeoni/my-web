@@ -1,6 +1,15 @@
 // port/js/components/assetListTable.js
 const BASE_FIXED_TRADE_ID = 0;
 
+function escapeHtmlCell(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 let currentPage = 1;
 let pageSize = 10;
 let currentViewType = 'HOLDINGS';
@@ -958,43 +967,48 @@ function renderPaginatedRows() {
             const taxVal = (item.fee !== undefined && item.fee !== null) ? item.fee : (item.tax || 0);
             const taxText = isTransfer ? fmt(0) : (taxVal ? fmt(taxVal) : fmt(0));
 
-            const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
+            const itemJson = escapeHtmlCell(JSON.stringify(item));
+            const safeTradeDate = escapeHtmlCell(item.trade_date || '');
+            const safeAccountName = escapeHtmlCell(item.account_name || item.account_id || '');
+            const safeTradeType = escapeHtmlCell(item.trade_type || '');
+            const safeDisplayName = escapeHtmlCell(itemDisplayName || '');
+            const safeMemo = escapeHtmlCell(item.memo || '');
 
             const isDividendView = (currentViewType === 'DIVIDEND');
 
             if (isDividendView) {
                 return `
                     <tr class="transition border-b border-slate-100 text-xs leading-snug cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
-                      <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${item.trade_date}</td>
-                      <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${item.account_name || item.account_id}</td>
+                      <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${safeTradeDate}</td>
+                      <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${safeAccountName}</td>
                       <td class="py-2 px-2 text-center whitespace-nowrap">
-                        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${item.trade_type}</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${safeTradeType}</span>
                       </td>
                       <td class="py-2 px-3">
-                        <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
+                        <div class="font-bold text-slate-900 whitespace-nowrap">${safeDisplayName}</div>
                       </td>
                       <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
                       <td class="py-2 px-3 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">${taxText}</td>
-                      <td class="py-2 px-3 text-slate-500 max-w-[260px] lg:max-w-[380px] truncate whitespace-nowrap" title="${(item.memo || '').replace(/"/g, '&quot;')}">${item.memo || '-'}</td>
+                      <td class="py-2 px-3 text-slate-500 max-w-[260px] lg:max-w-[380px] truncate whitespace-nowrap" title="${safeMemo}">${safeMemo || '-'}</td>
                     </tr>
                 `;
             }
 
             return `
                 <tr class="transition border-b border-slate-100 text-xs leading-snug cursor-pointer hover:bg-blue-50/40 tx-editable-row" data-tx="${itemJson}">
-                  <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${item.trade_date}</td>
-                  <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${item.account_name || item.account_id}</td>
+                  <td class="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">${safeTradeDate}</td>
+                  <td class="py-2 px-2.5 font-medium text-slate-800 whitespace-nowrap">${safeAccountName}</td>
                   <td class="py-2 px-2 text-center whitespace-nowrap">
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${item.trade_type}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap inline-block ${badgeStyle}">${safeTradeType}</span>
                   </td>
                   <td class="py-2 px-3">
-                    <div class="font-bold text-slate-900 whitespace-nowrap">${itemDisplayName}</div>
+                    <div class="font-bold text-slate-900 whitespace-nowrap">${safeDisplayName}</div>
                   </td>
                   <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${item.quantity ? (typeof formatQuantity === 'function' ? formatQuantity(item.quantity) : Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })) : '-'}</td>
                   <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${item.unit_price ? fmt(item.unit_price) : '-'}</td>
                   <td class="py-2 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">${fmt(item.settle_amount || 0)}</td>
                   <td class="py-2 px-2.5 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">${taxText}</td>
-                  <td class="py-2 px-3 text-slate-400 truncate max-w-[140px] whitespace-nowrap">${item.memo || ''}</td>
+                  <td class="py-2 px-3 text-slate-400 truncate max-w-[140px] whitespace-nowrap" title="${safeMemo}">${safeMemo}</td>
                 </tr>
             `;
         }).join('');
@@ -1022,23 +1036,28 @@ function renderPaginatedRows() {
             const mobileTaxText = currentViewType === 'DIVIDEND'
                 ? '세금 ' + fmt(taxVal || 0)
                 : ((!isTransfer && taxVal) ? '세금 ' + fmt(taxVal) : '');
-            const itemJson = JSON.stringify(item).replace(/"/g, '&quot;');
+            const itemJson = escapeHtmlCell(JSON.stringify(item));
+            const safeTradeDate = escapeHtmlCell(item.trade_date || '');
+            const safeAccountName = escapeHtmlCell(item.account_name || item.account_id || '');
+            const safeTradeType = escapeHtmlCell(item.trade_type || '');
+            const safeDisplayName = escapeHtmlCell(itemDisplayName || '');
+            const safeMemo = escapeHtmlCell(item.memo || '');
 
             return `
                 <div class="py-2 px-2.5 bg-white border-b border-slate-100 text-xs cursor-pointer hover:bg-slate-50 tx-editable-row" data-tx="${itemJson}">
                     <div class="flex justify-between items-center mb-1">
                         <div class="flex items-center gap-1.5">
-                            <span class="font-bold text-slate-800">${item.account_name || item.account_id}</span>
-                            <span class="px-1.5 py-0.5 rounded font-bold text-[10px] whitespace-nowrap ${badgeStyle}">${item.trade_type}</span>
+                            <span class="font-bold text-slate-800">${safeAccountName}</span>
+                            <span class="px-1.5 py-0.5 rounded font-bold text-[10px] whitespace-nowrap ${badgeStyle}">${safeTradeType}</span>
                         </div>
-                        <div class="font-mono text-slate-400 text-[10px]">${item.trade_date}</div>
+                        <div class="font-mono text-slate-400 text-[10px]">${safeTradeDate}</div>
                     </div>
                     <div class="flex justify-between items-center gap-2 font-medium">
-                        <span class="font-bold text-slate-900 truncate">${itemDisplayName}</span>
+                        <span class="font-bold text-slate-900 truncate">${safeDisplayName}</span>
                         <span class="font-mono font-bold text-slate-900 shrink-0">${fmt(item.settle_amount || 0)}</span>
                     </div>
                     <div class="text-[10px] text-slate-400 flex justify-between items-center gap-2 pt-1 border-t border-slate-50 mt-1">
-                        <span class="truncate">${item.memo || '-'}</span>
+                        <span class="truncate">${safeMemo || '-'}</span>
                         <span class="shrink-0 font-mono">${mobileTaxText}</span>
                     </div>
                 </div>

@@ -13,4 +13,5 @@ jobs:
     steps:
       - name: 예금·CMA 금리 D1 DB 동기화 API 호출
         run: |
-          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-interest-rates"
+          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-interest-rates" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"

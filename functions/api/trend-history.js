@@ -1,6 +1,7 @@
 // functions/api/trend-history.js
 // 상세 자산 변동 장부 조회 전용 (1W / 1M / 3M / ALL - 일간 스냅샷 기반)
 import { getKstDateParts, refreshUserTodayAllSnapshot } from '../_utils/valuation.js';
+import { requireAuthenticatedUser, jsonResponse } from '../_utils/auth.js';
 
 export async function onRequestGet(context) {
     const { request, env } = context;
@@ -9,21 +10,11 @@ export async function onRequestGet(context) {
     const period = url.searchParams.get('period') || '1W';
     const accountFilter = url.searchParams.get('account') || 'ALL';
 
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-    let sessionUser = 'antmaster84';
-    if (cookies['auth_token']) {
-        try {
-            const decoded = decodeURIComponent(escape(atob(cookies['auth_token'])));
-            const s = JSON.parse(decoded);
-            if (s && s.user_id) sessionUser = s.user_id;
-        } catch (_) {}
+    const authActor = await requireAuthenticatedUser(context);
+    if (!authActor.ok) {
+        return jsonResponse({ success: false, error: authActor.error }, authActor.status);
     }
+    const sessionUser = authActor.user.user_id;
 
     try {
         const db = env.DB;
@@ -49,6 +40,11 @@ export async function onRequestGet(context) {
                 await refreshUserTodayAllSnapshot(db, sessionUser, { ctx: context });
             } catch (syncSnapErr) {
                 console.error("trend-history 오늘 ALL 스냅샷 갱신 예외:", syncSnapErr.message);
+            }
+        } else {
+            const ownsAccount = accounts.some(a => String(a.account_id) === String(accountFilter));
+            if (!ownsAccount) {
+                return jsonResponse({ success: false, error: '본인 소유의 계좌만 조회할 수 있습니다.' }, 403);
             }
         }
 

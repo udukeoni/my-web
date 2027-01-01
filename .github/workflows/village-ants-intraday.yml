@@ -13,4 +13,5 @@ jobs:
         run: |
           curl -fsS -X POST "https://sleepingant.pages.dev/api/village-ants?action=auto_turn" \
             -H "Content-Type: application/json" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" \
             -d '{"action":"auto_turn"}'

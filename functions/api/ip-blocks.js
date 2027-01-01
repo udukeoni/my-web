@@ -2,6 +2,7 @@
 // 관리자 전용 IP 차단 목록 조회(GET), 등록(POST), 영구차단 전환(PATCH), 삭제/해제(DELETE) API
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { ensureBlockedIpsTable, getIpBlockExpiresAtKst, purgeExpiredBlockedIps } from '../_utils/ip-blocks.js';
+import { verifySession } from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200) {
     return new Response(JSON.stringify(body), {
@@ -11,30 +12,6 @@ function jsonResponse(body, status = 200) {
             'Cache-Control': 'no-cache'
         }
     });
-}
-
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
 }
 
 async function resolveAdminUser(db, session) {
@@ -63,7 +40,7 @@ const BLOCKED_IP_SELECT_COLUMNS =
 // 1. 차단 IP 목록 조회 (GET /api/ip-blocks)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -95,7 +72,7 @@ export async function onRequestGet(context) {
 // 2. IP 차단 등록 (POST /api/ip-blocks)
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -166,7 +143,7 @@ export async function onRequestPost(context) {
 // 3. 차단 IP 영구차단 전환 / 12시간 타이머 전환 (PATCH /api/ip-blocks)
 export async function onRequestPatch(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -239,7 +216,7 @@ export async function onRequestPatch(context) {
 // 4. 차단 IP 삭제 및 재허용 (DELETE /api/ip-blocks)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

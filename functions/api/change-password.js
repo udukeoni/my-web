@@ -1,6 +1,12 @@
 // functions/api/change-password.js
 // 임시 비밀번호 로그인 후 새 비밀번호 변경 및 must_change_password 플래그 해제 API
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
+import {
+    AUTH_SESSION_MAX_AGE_SEC,
+    buildAuthCookieHeader,
+    createSignedSessionToken,
+    verifySession
+} from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
     return new Response(JSON.stringify(body), {
@@ -13,34 +19,10 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
     });
 }
 
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 다시 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
-
 export async function onRequestPost(context) {
     const { request, env } = context;
 
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }
@@ -104,16 +86,14 @@ export async function onRequestPost(context) {
             WHERE user_id = ?
         `).bind(hashedNew, user.user_id).run();
 
-        // 세션 쿠키 갱신 (must_change_password: false 반영)
-        const refreshedPayload = JSON.stringify({
+        // 세션 쿠키 갱신 (HMAC-SHA256 서명, must_change_password: false 반영)
+        const refreshedToken = await createSignedSessionToken({
             user_id: user.user_id,
             nickname: user.nickname,
             role: user.role,
-            must_change_password: false,
-            timestamp: Date.now()
-        });
-        const refreshedToken = btoa(unescape(encodeURIComponent(refreshedPayload)));
-        const cookieHeader = `auth_token=${refreshedToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`;
+            must_change_password: false
+        }, env, AUTH_SESSION_MAX_AGE_SEC);
+        const cookieHeader = buildAuthCookieHeader(request, refreshedToken, AUTH_SESSION_MAX_AGE_SEC);
 
         return jsonResponse({
             success: true,

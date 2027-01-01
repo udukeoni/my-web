@@ -1,9 +1,14 @@
 // functions/api/snapshot-daily.js
 import { DEFAULT_FALLBACK_USD_KRW, getUsdKrwRate } from '../_utils/quotes.js';
 import { normalizeAccountType, getKstDateParts, computeAccountValuation } from '../_utils/valuation.js';
+import { verifyCronOrAdmin, jsonResponse } from '../_utils/auth.js';
 
 export async function onRequestPost(context) {
     const { env } = context;
+    const cronAuth = await verifyCronOrAdmin(context);
+    if (!cronAuth.ok) {
+        return jsonResponse({ success: false, error: cronAuth.error }, cronAuth.status);
+    }
 
     try {
         const db = env.DB;

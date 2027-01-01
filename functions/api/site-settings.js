@@ -2,6 +2,7 @@
 // 사이트 전역 설정 조회(GET: 공개) 및 관리자 수정(PUT: ADMIN 전용)
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { verifyTrustedDeviceCookie } from '../_utils/trusted-devices.js';
+import { verifySession } from '../_utils/auth.js';
 
 const DEFAULT_SETTINGS = {
     signup_enabled: true,
@@ -24,30 +25,6 @@ function jsonResponse(body, status = 200) {
             'Cache-Control': 'no-cache'
         }
     });
-}
-
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
 }
 
 async function resolveAdminUser(db, session) {
@@ -133,7 +110,7 @@ function getClientIP(request) {
 async function resolveCanShowPortfolioIcon(db, request) {
     try {
         // 1) 안전장치: 이미 ADMIN 세션으로 로그인된 경우 IP와 무관하게 허용
-        const auth = verifySession(request);
+        const auth = await verifySession(request, env);
         if (auth.valid) {
             const adminCheck = await resolveAdminUser(db, auth.session);
             if (adminCheck.ok) {
@@ -191,7 +168,7 @@ export async function onRequestGet(context) {
 
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

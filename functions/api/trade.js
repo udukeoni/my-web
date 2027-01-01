@@ -1,5 +1,14 @@
 // functions/api/trade.js
 import { getUsdKrwRate } from '../_utils/quotes.js';
+import { requireAuthenticatedUser, jsonResponse } from '../_utils/auth.js';
+import {
+    calculateDeltaCash,
+    computeNextHoldingState,
+    isHoldingTicker,
+    recomputeHoldingWithBaseline,
+    roundQty,
+    validateTradeInput
+} from '../_utils/trade-engine.js';
 
 const BASE_FIXED_TRADE_ID = 0; // 초기화
 let tradeLogsFxRateReady = false;
@@ -41,93 +50,25 @@ async function resolveTradeFxRate(db, context, isUsd, rawFxRate, fallbackFxRate 
     return null;
 }
 
-async function isUsdAccount(db, accountId) {
-    if (!db || !accountId) return false;
-    const acc = await db.prepare("SELECT account_type FROM accounts WHERE account_id = ?").bind(accountId).first();
-    const raw = String(acc?.account_type || '').trim();
-    return raw === '해외주식' || raw === '해외주식계좌';
-}
-
-// 자산 증감(현금 흐름) 계산 함수
-function calculateDeltaCash(tradeType, settleAmount, tax, isUsd = false) {
-    const settle = Number(settleAmount) || 0;
-    const fee = Number(tax) || 0;
-    const roundVal = (v) => isUsd ? Number(v.toFixed(2)) : Math.round(v);
-
-    // [+] 유입: 분배금, 배당금, 이자, 입금, 매도 -> 정산금액 - 세금
-    if (['분배금', '배당금', '이자', '입금', '매도'].includes(tradeType)) {
-        return roundVal(settle - fee);
+async function getAccountInfoAndVerifyOwner(db, accountId, actor) {
+    if (!db || !accountId) {
+        return { ok: false, status: 400, error: '유효한 계좌 ID가 필요합니다.' };
     }
-    // [-] 유출: 출금, 매수 -> -(정산금액 + 세금)
-    if (['출금', '매수'].includes(tradeType)) {
-        return roundVal(-(settle + fee));
-    }
-    return 0;
-}
+    const acc = await db.prepare(
+        "SELECT account_id, account_type, COALESCE(user_id, 'antmaster84') AS owner_id FROM accounts WHERE account_id = ?"
+    ).bind(accountId).first();
 
-function computeNextHoldingState(current, ticker, tradeType, qty, settleAmount, isRollback = false, isUsd = false) {
-    // 현금성 자산이나 이자는 holdings 테이블 관리 대상이 아님
-    if (['CASH', 'INTEREST'].includes(ticker)) return null;
-    if (!['매수', '매도'].includes(tradeType)) return null;
-
-    const q = Number(Number(qty || 0).toFixed(6));
-    const settle = Number(settleAmount) || 0;
-    const roundQty = (v) => Number(Number(v || 0).toFixed(6));
-    const roundAmt = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
-    const roundAvg = (v) => isUsd ? Number(Number(v || 0).toFixed(4)) : Math.round(Number(v || 0));
-
-    // 💡 [핵심 계산식 수정]
-    // settleAmount(정산금액)는 순수 체결금액(수량 × 단가)이므로
-    // holdings의 매입원가(total_buy_amount)에는 세금을 더하지 않고 순수 settle만 누적합니다.
-    const cost = settle;
-
-    // 매수 거래 (Rollback이 아니면 추가, Rollback이면 차감)
-    if (tradeType === '매수') {
-        const factor = isRollback ? -1 : 1;
-        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
-        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (cost * factor));
-
-        if (finalQty <= 0) {
-            return { exists: false };
-        }
-
-        const finalAvgPrice = roundAvg(finalTotalBuy / finalQty);
-        return {
-            exists: true,
-            quantity: finalQty,
-            total_buy_amount: finalTotalBuy,
-            avg_buy_price: finalAvgPrice
-        };
+    if (!acc) {
+        return { ok: false, status: 404, error: '존재하지 않는 계좌입니다.' };
     }
 
-    // 매도 거래 (Rollback이 아니면 차감, Rollback이면 추가)
-    if (tradeType === '매도') {
-        if (!current && !isRollback) return null; // 잔고 없는데 매도는 이론상 불가
-
-        const factor = isRollback ? 1 : -1;
-
-        // 매도 시에는 '평균단가'는 유지하고, 수량과 그에 비례하는 '매입원금'만 차감함
-        // Rollback 시에는 반대로 수량과 원금을 다시 더해줌
-        const currentAvgPrice = current && current.quantity > 0 ? (current.total_buy_amount / current.quantity) : 0;
-        const costBasisOfSold = roundAmt(currentAvgPrice * q);
-
-        const finalQty = roundQty((current ? current.quantity : 0) + (q * factor));
-        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + (costBasisOfSold * factor));
-
-        if (finalQty <= 0 && !isRollback) {
-            return { exists: false };
-        }
-
-        const finalAvgPrice = finalQty > 0 ? roundAvg(finalTotalBuy / finalQty) : (current ? current.avg_buy_price : 0);
-        return {
-            exists: true,
-            quantity: finalQty,
-            total_buy_amount: finalTotalBuy,
-            avg_buy_price: finalAvgPrice
-        };
+    if (!actor.isAdmin && acc.owner_id !== actor.user.user_id) {
+        return { ok: false, status: 403, error: '본인 소유의 계좌만 거래를 등록/수정/삭제할 수 있습니다.' };
     }
 
-    return null;
+    const raw = String(acc.account_type || '').trim();
+    const isUsd = raw === '해외주식' || raw === '해외주식계좌';
+    return { ok: true, account: acc, isUsd };
 }
 
 function buildHoldingStatement(db, accountId, ticker, initialCurrent, nextState) {
@@ -147,28 +88,14 @@ function buildHoldingStatement(db, accountId, ticker, initialCurrent, nextState)
         .bind(nextState.quantity, nextState.total_buy_amount, nextState.avg_buy_price, accountId, ticker);
 }
 
-/**
- * 종목 잔고(holdings) 업데이트 로직
- * @param {object} db D1
- * @param {string} accountId 계좌ID
- * @param {string} ticker 종목코드
- * @param {string} tradeType 거래구분
- * @param {number} qty 수량
- * @param {number} settleAmount 정산금액 (순수 매수 체결금액)
- * @param {number} fee 세금/수수료
- * @param {boolean} isRollback 역산 여부 (삭제나 수정 시 이전 데이터 효과 제거용)
- */
-async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settleAmount, fee, isRollback = false, isUsd = false) {
-    if (['CASH', 'INTEREST'].includes(ticker)) return null;
-    if (!['매수', '매도'].includes(tradeType)) return null;
-
-    // 1. 현재 잔고 확인
-    const current = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
-        .bind(accountId, ticker)
-        .first();
-
-    const nextState = computeNextHoldingState(current, ticker, tradeType, qty, settleAmount, isRollback, isUsd);
-    return buildHoldingStatement(db, accountId, ticker, current, nextState);
+async function fetchBuySellLogs(db, accountId, ticker) {
+    const res = await db.prepare(`
+        SELECT trade_id, trade_date, trade_type, quantity, settle_amount
+        FROM trade_logs
+        WHERE account_id = ? AND ticker = ? AND trade_type IN ('매수', '매도')
+        ORDER BY trade_date ASC, trade_id ASC
+    `).bind(accountId, ticker).all();
+    return res.results || [];
 }
 
 // -------------------------------------------------------------
@@ -176,6 +103,11 @@ async function updateHoldingBalance(db, accountId, ticker, tradeType, qty, settl
 // -------------------------------------------------------------
 export async function onRequestPost(context) {
     const { request, env } = context;
+
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
+    }
 
     try {
         const db = env.DB;
@@ -195,21 +127,49 @@ export async function onRequestPost(context) {
             fx_rate = null
         } = body;
 
-        if (!trade_date || !account_id || !trade_type || !ticker) {
-            return new Response(JSON.stringify({ success: false, error: "필수 항목 누락" }), { status: 400 });
+        const validation = validateTradeInput({
+            trade_date,
+            account_id,
+            trade_type,
+            ticker,
+            quantity,
+            unit_price,
+            settle_amount,
+            tax
+        });
+        if (!validation.ok) {
+            return jsonResponse({ success: false, error: validation.error }, 400);
+        }
+
+        const accCheck = await getAccountInfoAndVerifyOwner(db, account_id, actor);
+        if (!accCheck.ok) {
+            return jsonResponse({ success: false, error: accCheck.error }, accCheck.status);
         }
 
         await ensureTradeLogsFxRateColumn(db);
-        const usdAcc = await isUsdAccount(db, account_id);
+        const usdAcc = accCheck.isUsd;
         const resolvedFxRate = await resolveTradeFxRate(db, context, usdAcc, fx_rate);
         const deltaCash = calculateDeltaCash(trade_type, settle_amount, tax, usdAcc);
         const statements = [];
 
+        // 0) 종목 잔고(holdings) 사전 검증 및 다음 상태 계산 (초과 매도·미보유 매도 즉시 차단)
+        let holdingStmt = null;
+        if (isHoldingTicker(ticker) && ['매수', '매도'].includes(trade_type)) {
+            const current = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                .bind(account_id, ticker)
+                .first();
+            const nextState = computeNextHoldingState(current, ticker, trade_type, quantity, settle_amount, false, usdAcc);
+            if (nextState && nextState.error) {
+                return jsonResponse({ success: false, error: nextState.error }, 400);
+            }
+            holdingStmt = buildHoldingStatement(db, account_id, ticker, current, nextState);
+        }
+
         // 💡 [신규 종목 마스터 자동 추가] assets 테이블에 없는 종목이면 자동 등록하여 외래키 오류 방지
-        if (ticker !== 'CASH' && ticker !== 'INTEREST') {
+        if (isHoldingTicker(ticker)) {
             const existingAsset = await db.prepare("SELECT ticker FROM assets WHERE ticker = ?").bind(ticker).first();
             if (!existingAsset) {
-                const displayName = stock_name.trim() || ticker;
+                const displayName = String(stock_name || '').trim() || ticker;
                 const initialPrice = Number(unit_price) || 0;
                 statements.push(
                     db.prepare("INSERT INTO assets (ticker, asset_name, sector, current_price) VALUES (?, ?, '기타', ?)")
@@ -222,7 +182,7 @@ export async function onRequestPost(context) {
         statements.push(db.prepare(`
             INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, memo, fx_rate)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate));
+        `).bind(trade_date, account_id, trade_type, ticker, roundQty(quantity), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate));
 
         // 2) 계좌 예수금 반영 (실제 빠져나간 금액 = settle + tax)
         statements.push(db.prepare(
@@ -232,52 +192,94 @@ export async function onRequestPost(context) {
         ).bind(deltaCash, account_id));
 
         // 3) 종목 잔고(holdings) 반영 (순수 매입원금 = settle)
-        const holdingStmt = await updateHoldingBalance(db, account_id, ticker, trade_type, quantity, settle_amount, tax, false, usdAcc);
         if (holdingStmt) statements.push(holdingStmt);
 
         await db.batch(statements);
 
-        return new Response(JSON.stringify({ success: true, message: "등록 완료" }), {
-            headers: { "Content-Type": "application/json; charset=UTF-8" }
-        });
+        return jsonResponse({ success: true, message: "등록 완료" }, 200);
 
     } catch (err) {
-        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 500 });
+        return jsonResponse({ success: false, error: err.message }, 500);
     }
 }
 
 // -------------------------------------------------------------
-// 2. 거래내역 수정 (PUT) - 이전 효과 롤백 후 새 데이터 반영
+// 2. 거래내역 수정 (PUT) - 거래원장 시간순 재계산으로 원가 정합성 보장
 // -------------------------------------------------------------
 export async function onRequestPut(context) {
     const { request, env } = context;
 
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
+    }
+
     try {
         const db = env.DB;
         const body = await request.json();
-        const { trade_id, trade_date, account_id, trade_type, ticker, stock_name = '', quantity = 0, unit_price = 0, settle_amount = 0, tax = 0, memo = '', fx_rate = null } = body;
+        const {
+            trade_id,
+            trade_date,
+            account_id,
+            trade_type,
+            ticker,
+            stock_name = '',
+            quantity = 0,
+            unit_price = 0,
+            settle_amount = 0,
+            tax = 0,
+            memo = '',
+            fx_rate = null
+        } = body;
 
         if (!trade_id) {
-            return new Response(JSON.stringify({ success: false, error: "수정할 trade_id가 없습니다." }), { status: 400 });
+            return jsonResponse({ success: false, error: "수정할 trade_id가 없습니다." }, 400);
         }
 
         if (Number(trade_id) <= BASE_FIXED_TRADE_ID) {
-            return new Response(JSON.stringify({ success: false, error: "초기 고정 데이터는 수정할 수 없습니다." }), { status: 403 });
+            return jsonResponse({ success: false, error: "초기 고정 데이터는 수정할 수 없습니다." }, 403);
+        }
+
+        const validation = validateTradeInput({
+            trade_date,
+            account_id,
+            trade_type,
+            ticker,
+            quantity,
+            unit_price,
+            settle_amount,
+            tax
+        });
+        if (!validation.ok) {
+            return jsonResponse({ success: false, error: validation.error }, 400);
         }
 
         await ensureTradeLogsFxRateColumn(db);
         const oldLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!oldLog) {
-            return new Response(JSON.stringify({ success: false, error: "해당 거래내역을 찾을 수 없습니다." }), { status: 404 });
+            return jsonResponse({ success: false, error: "해당 거래내역을 찾을 수 없습니다." }, 404);
         }
 
+        const oldAccCheck = await getAccountInfoAndVerifyOwner(db, oldLog.account_id, actor);
+        if (!oldAccCheck.ok) {
+            return jsonResponse({ success: false, error: oldAccCheck.error }, oldAccCheck.status);
+        }
+        const newAccCheck = (oldLog.account_id === account_id)
+            ? oldAccCheck
+            : await getAccountInfoAndVerifyOwner(db, account_id, actor);
+        if (!newAccCheck.ok) {
+            return jsonResponse({ success: false, error: newAccCheck.error }, newAccCheck.status);
+        }
+
+        const oldUsd = oldAccCheck.isUsd;
+        const newUsd = newAccCheck.isUsd;
         const statements = [];
 
         // 💡 [신규 종목 마스터 자동 추가]
-        if (ticker !== 'CASH' && ticker !== 'INTEREST') {
+        if (isHoldingTicker(ticker)) {
             const existingAsset = await db.prepare("SELECT ticker FROM assets WHERE ticker = ?").bind(ticker).first();
             if (!existingAsset) {
-                const displayName = stock_name.trim() || ticker;
+                const displayName = String(stock_name || '').trim() || ticker;
                 const initialPrice = Number(unit_price) || 0;
                 statements.push(
                     db.prepare("INSERT INTO assets (ticker, asset_name, sector, current_price) VALUES (?, ?, '기타', ?)")
@@ -286,12 +288,86 @@ export async function onRequestPut(context) {
             }
         }
 
-        const oldUsd = await isUsdAccount(db, oldLog.account_id);
-        const newUsd = await isUsdAccount(db, account_id);
         const preservedFx = (oldLog.trade_date === trade_date && Number(oldLog.fx_rate) > 0) ? Number(oldLog.fx_rate) : null;
         const resolvedFxRate = await resolveTradeFxRate(db, context, newUsd, fx_rate, preservedFx);
 
-        // --- [STEP 1] 이전 데이터 효과 제거 (Rollback) ---
+        const updatedLogObj = {
+            trade_id: Number(trade_id),
+            trade_date,
+            trade_type,
+            quantity: roundQty(quantity),
+            settle_amount: Number(settle_amount) || 0
+        };
+
+        // 영향받는 (account_id, ticker) 쌍별로 거래원장 시간순 재계산
+        const samePair = oldLog.account_id === account_id && oldLog.ticker === ticker;
+        const holdingStmts = [];
+
+        if (samePair) {
+            if (isHoldingTicker(ticker) && (['매수', '매도'].includes(oldLog.trade_type) || ['매수', '매도'].includes(trade_type))) {
+                const currentHolding = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                    .bind(account_id, ticker)
+                    .first();
+                const logsBefore = await fetchBuySellLogs(db, account_id, ticker);
+                const logsAfter = logsBefore.filter(l => Number(l.trade_id) !== Number(trade_id));
+                if (['매수', '매도'].includes(trade_type)) {
+                    logsAfter.push(updatedLogObj);
+                }
+                const recomputed = recomputeHoldingWithBaseline({
+                    currentHolding,
+                    logsBefore,
+                    logsAfter,
+                    isUsd: newUsd
+                });
+                if (!recomputed.ok) {
+                    return jsonResponse({ success: false, error: recomputed.error }, 400);
+                }
+                const stmt = buildHoldingStatement(db, account_id, ticker, currentHolding, recomputed.state);
+                if (stmt) holdingStmts.push(stmt);
+            }
+        } else {
+            // 이전 (account_id, ticker) 에서 거래 제거 후 재계산
+            if (isHoldingTicker(oldLog.ticker) && ['매수', '매도'].includes(oldLog.trade_type)) {
+                const oldCurrent = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                    .bind(oldLog.account_id, oldLog.ticker)
+                    .first();
+                const oldLogsBefore = await fetchBuySellLogs(db, oldLog.account_id, oldLog.ticker);
+                const oldLogsAfter = oldLogsBefore.filter(l => Number(l.trade_id) !== Number(trade_id));
+                const oldRecomputed = recomputeHoldingWithBaseline({
+                    currentHolding: oldCurrent,
+                    logsBefore: oldLogsBefore,
+                    logsAfter: oldLogsAfter,
+                    isUsd: oldUsd
+                });
+                if (!oldRecomputed.ok) {
+                    return jsonResponse({ success: false, error: oldRecomputed.error }, 400);
+                }
+                const stmt = buildHoldingStatement(db, oldLog.account_id, oldLog.ticker, oldCurrent, oldRecomputed.state);
+                if (stmt) holdingStmts.push(stmt);
+            }
+
+            // 새 (account_id, ticker) 에 거래 추가 후 재계산
+            if (isHoldingTicker(ticker) && ['매수', '매도'].includes(trade_type)) {
+                const newCurrent = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                    .bind(account_id, ticker)
+                    .first();
+                const newLogsBefore = await fetchBuySellLogs(db, account_id, ticker);
+                const newLogsAfter = [...newLogsBefore, updatedLogObj];
+                const newRecomputed = recomputeHoldingWithBaseline({
+                    currentHolding: newCurrent,
+                    logsBefore: newLogsBefore,
+                    logsAfter: newLogsAfter,
+                    isUsd: newUsd
+                });
+                if (!newRecomputed.ok) {
+                    return jsonResponse({ success: false, error: newRecomputed.error }, 400);
+                }
+                const stmt = buildHoldingStatement(db, account_id, ticker, newCurrent, newRecomputed.state);
+                if (stmt) holdingStmts.push(stmt);
+            }
+        }
+
+        // --- [STEP 1] 이전 데이터 예수금 효과 제거 (Rollback) ---
         const oldDelta = calculateDeltaCash(oldLog.trade_type, oldLog.settle_amount, oldLog.fee, oldUsd);
         statements.push(db.prepare(
             oldUsd
@@ -299,7 +375,7 @@ export async function onRequestPut(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?"
         ).bind(oldDelta, oldLog.account_id));
 
-        // --- [STEP 2] 새로운 데이터 효과 반영 ---
+        // --- [STEP 2] 새로운 데이터 예수금 효과 반영 ---
         const newDelta = calculateDeltaCash(trade_type, settle_amount, tax, newUsd);
         statements.push(db.prepare(
             newUsd
@@ -307,48 +383,35 @@ export async function onRequestPut(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?"
         ).bind(newDelta, account_id));
 
-        // 동일 계좌/종목 수정 시 batch 실행 전 동일 holdings 행을 중복 조회해 덮어쓰는(이중 차감/가산) 문제 방지
-        if (oldLog.account_id === account_id && oldLog.ticker === ticker) {
-            const initialCurrent = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
-                .bind(account_id, ticker)
-                .first();
-            const rollbackState = computeNextHoldingState(initialCurrent, oldLog.ticker, oldLog.trade_type, oldLog.quantity, oldLog.settle_amount, true, oldUsd);
-            const intermediateState = rollbackState ? (rollbackState.exists ? rollbackState : null) : initialCurrent;
-            const applyState = computeNextHoldingState(intermediateState, ticker, trade_type, quantity, settle_amount, false, newUsd);
-            const finalState = applyState || rollbackState;
-            const holdingStmt = buildHoldingStatement(db, account_id, ticker, initialCurrent, finalState);
-            if (holdingStmt) statements.push(holdingStmt);
-        } else {
-            const rollbackHolding = await updateHoldingBalance(db, oldLog.account_id, oldLog.ticker, oldLog.trade_type, oldLog.quantity, oldLog.settle_amount, oldLog.fee, true, oldUsd);
-            if (rollbackHolding) statements.push(rollbackHolding);
+        // --- [STEP 3] 재계산된 holdings 반영 ---
+        holdingStmts.forEach(s => statements.push(s));
 
-            const applyHolding = await updateHoldingBalance(db, account_id, ticker, trade_type, quantity, settle_amount, tax, false, newUsd);
-            if (applyHolding) statements.push(applyHolding);
-        }
-
-        // --- [STEP 3] 로그 수정 ---
+        // --- [STEP 4] 로그 수정 ---
         statements.push(db.prepare(`
-            UPDATE trade_logs 
+            UPDATE trade_logs
             SET trade_date = ?, account_id = ?, trade_type = ?, ticker = ?, quantity = ?, unit_price = ?, settle_amount = ?, fee = ?, memo = ?, fx_rate = ?
             WHERE trade_id = ?
-        `).bind(trade_date, account_id, trade_type, ticker, Number(Number(quantity || 0).toFixed(6)), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate, trade_id));
+        `).bind(trade_date, account_id, trade_type, ticker, roundQty(quantity), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate, trade_id));
 
         await db.batch(statements);
 
-        return new Response(JSON.stringify({ success: true, message: "수정 완료" }), {
-            headers: { "Content-Type": "application/json; charset=UTF-8" }
-        });
+        return jsonResponse({ success: true, message: "수정 완료" }, 200);
 
     } catch (err) {
-        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 500 });
+        return jsonResponse({ success: false, error: err.message }, 500);
     }
 }
 
 // -------------------------------------------------------------
-// 3. 거래내역 삭제 (DELETE)
+// 3. 거래내역 삭제 (DELETE) - 거래원장 시간순 재계산으로 전량 매도 취소 시 원금 완벽 복원
 // -------------------------------------------------------------
 export async function onRequestDelete(context) {
     const { request, env } = context;
+
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
+    }
 
     try {
         const db = env.DB;
@@ -356,17 +419,41 @@ export async function onRequestDelete(context) {
         const trade_id = url.searchParams.get('id');
 
         if (!trade_id) {
-            return new Response(JSON.stringify({ success: false, error: "삭제할 id 파라미터가 없습니다." }), { status: 400 });
+            return jsonResponse({ success: false, error: "삭제할 id 파라미터가 없습니다." }, 400);
         }
 
         const targetLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!targetLog) {
-            return new Response(JSON.stringify({ success: false, error: "삭제할 내역이 존재하지 않습니다." }), { status: 404 });
+            return jsonResponse({ success: false, error: "삭제할 내역이 존재하지 않습니다." }, 404);
         }
 
+        const accCheck = await getAccountInfoAndVerifyOwner(db, targetLog.account_id, actor);
+        if (!accCheck.ok) {
+            return jsonResponse({ success: false, error: accCheck.error }, accCheck.status);
+        }
+
+        const targetUsd = accCheck.isUsd;
         const statements = [];
 
-        const targetUsd = await isUsdAccount(db, targetLog.account_id);
+        // 0) 종목 잔고(holdings) 시간순 재계산 (전량 매도 취소 시 매입원금·평균단가 완벽 복원)
+        let holdingStmt = null;
+        if (isHoldingTicker(targetLog.ticker) && ['매수', '매도'].includes(targetLog.trade_type)) {
+            const currentHolding = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
+                .bind(targetLog.account_id, targetLog.ticker)
+                .first();
+            const logsBefore = await fetchBuySellLogs(db, targetLog.account_id, targetLog.ticker);
+            const logsAfter = logsBefore.filter(l => Number(l.trade_id) !== Number(trade_id));
+            const recomputed = recomputeHoldingWithBaseline({
+                currentHolding,
+                logsBefore,
+                logsAfter,
+                isUsd: targetUsd
+            });
+            if (!recomputed.ok) {
+                return jsonResponse({ success: false, error: recomputed.error }, 400);
+            }
+            holdingStmt = buildHoldingStatement(db, targetLog.account_id, targetLog.ticker, currentHolding, recomputed.state);
+        }
 
         // 1) 예수금 원상복구
         const appliedDelta = calculateDeltaCash(targetLog.trade_type, targetLog.settle_amount, targetLog.fee, targetUsd);
@@ -376,20 +463,17 @@ export async function onRequestDelete(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?"
         ).bind(appliedDelta, targetLog.account_id));
 
-        // 2) 종목 잔고 원상복구 (Rollback)
-        const rollbackHolding = await updateHoldingBalance(db, targetLog.account_id, targetLog.ticker, targetLog.trade_type, targetLog.quantity, targetLog.settle_amount, targetLog.fee, true, targetUsd);
-        if (rollbackHolding) statements.push(rollbackHolding);
+        // 2) 종목 잔고 반영
+        if (holdingStmt) statements.push(holdingStmt);
 
         // 3) 로그 삭제
         statements.push(db.prepare("DELETE FROM trade_logs WHERE trade_id = ?").bind(trade_id));
 
         await db.batch(statements);
 
-        return new Response(JSON.stringify({ success: true, message: "삭제 완료" }), {
-            headers: { "Content-Type": "application/json; charset=UTF-8" }
-        });
+        return jsonResponse({ success: true, message: "삭제 완료" }, 200);
 
     } catch (err) {
-        return new Response(JSON.stringify({ success: false, error: err.message }), { status: 500 });
+        return jsonResponse({ success: false, error: err.message }, 500);
     }
 }

@@ -18,6 +18,7 @@ import {
     getUsdKrwRate,
     isKrxTicker
 } from '../_utils/quotes.js';
+import { verifySession, verifyCronOrAdmin } from '../_utils/auth.js';
 
 const ANT_PROFILES = {
     bf_ant: {
@@ -57,34 +58,8 @@ function jsonResponse(data, status = 200) {
     });
 }
 
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) {
-        return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-    }
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
-
-async function resolveSessionActor(db, request) {
-    const auth = verifySession(request);
+async function resolveSessionActor(db, request, env) {
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return { ok: false, status: auth.status, error: auth.error };
     }
@@ -107,8 +82,8 @@ async function resolveSessionActor(db, request) {
     return { ok: true, user: dbUser, isAdmin };
 }
 
-async function resolveAdminActor(db, request) {
-    const actor = await resolveSessionActor(db, request);
+async function resolveAdminActor(db, request, env) {
+    const actor = await resolveSessionActor(db, request, env);
     if (!actor.ok) return actor;
     if (!actor.isAdmin) {
         return { ok: false, status: 403, error: '관리자(ADMIN) 권한이 필요합니다.' };
@@ -1953,7 +1928,7 @@ export async function onRequestGet(context) {
         });
 
         const { dateStr, dateTimeStr } = getKstDateParts();
-        const auth = verifySession(context.request);
+        const auth = await verifySession(context.request, context.env);
         const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
 
         if (sessionUserId) {
@@ -2247,31 +2222,11 @@ export async function onRequestPost(context) {
         const action = String(body.action || url.searchParams.get('action') || 'run_turn').trim();
 
         if (action === 'batch_advice') {
-            const configuredCronSecret = String(env.CRON_SECRET || '').trim();
-            const headerCronSecret = String(
-                request.headers.get('x-cron-secret') ||
-                request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
-                ''
-            ).trim();
-            const isCronSecretValid = Boolean(
-                configuredCronSecret &&
-                headerCronSecret &&
-                headerCronSecret === configuredCronSecret
-            );
-            const hasSessionCookie = Boolean(verifySession(request).valid);
-
-            let executedBy = 'github_actions_cron';
-            if (!isCronSecretValid) {
-                if (hasSessionCookie) {
-                    const actor = await resolveAdminActor(db, request);
-                    if (!actor.ok) {
-                        return jsonResponse({ success: false, error: actor.error }, actor.status);
-                    }
-                    executedBy = actor.user.user_id;
-                } else if (configuredCronSecret) {
-                    return jsonResponse({ success: false, error: '관리자 세션 또는 유효한 CRON 시크릿이 필요합니다.' }, 401);
-                }
+            const cronAuth = await verifyCronOrAdmin(context);
+            if (!cronAuth.ok) {
+                return jsonResponse({ success: false, error: cronAuth.error }, cronAuth.status);
             }
+            const executedBy = cronAuth.via === 'cron_secret' ? 'github_actions_cron' : cronAuth.actorId;
 
             await ensureVillageAntTables(db);
             const { dateStr, dateTimeStr } = getKstDateParts();
@@ -2435,7 +2390,7 @@ export async function onRequestPost(context) {
         }
 
         if (action === 'ensure_my_advice') {
-            const auth = verifySession(request);
+            const auth = await verifySession(request, env);
             const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
             if (!sessionUserId) {
                 return jsonResponse({ success: false, error: '로그인이 필요합니다.' }, 401);
@@ -2529,7 +2484,7 @@ export async function onRequestPost(context) {
         }
 
         if (action === 'leave_presence') {
-            const auth = verifySession(request);
+            const auth = await verifySession(request, env);
             const sessionUserId = auth.valid ? String(auth.session.user_id || '').trim() : '';
             if (sessionUserId) {
                 try {
@@ -2546,7 +2501,7 @@ export async function onRequestPost(context) {
         }
 
         if (action === 'set_gender') {
-            const actor = await resolveSessionActor(db, request);
+            const actor = await resolveSessionActor(db, request, env);
             if (!actor.ok) {
                 return jsonResponse({ success: false, error: actor.error }, actor.status);
             }
@@ -2589,7 +2544,7 @@ export async function onRequestPost(context) {
         }
 
         if (action === 'set_avatar') {
-            const actor = await resolveSessionActor(db, request);
+            const actor = await resolveSessionActor(db, request, env);
             if (!actor.ok) {
                 return jsonResponse({ success: false, error: actor.error }, actor.status);
             }
@@ -2660,8 +2615,19 @@ export async function onRequestPost(context) {
         }
 
         let executedBy = 'github_actions_cron';
-        if (!isAutoTurn) {
-            const actor = await resolveAdminActor(db, request);
+        if (isAutoTurn) {
+            const cronAuth = await verifyCronOrAdmin(context);
+            if (cronAuth.ok) {
+                executedBy = cronAuth.via === 'cron_secret' ? 'github_actions_cron' : cronAuth.actorId;
+            } else {
+                const actor = await resolveSessionActor(db, request, env);
+                if (!actor.ok) {
+                    return jsonResponse({ success: false, error: '자동 턴 실행 권한이 필요합니다. (CRON 시크릿 또는 로그인 세션)' }, 401);
+                }
+                executedBy = actor.user.user_id;
+            }
+        } else {
+            const actor = await resolveAdminActor(db, request, env);
             if (!actor.ok) {
                 return jsonResponse({ success: false, error: actor.error }, actor.status);
             }

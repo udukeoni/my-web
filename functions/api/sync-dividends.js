@@ -7,6 +7,7 @@
 // ------------------------------------------------------------------
 import { getDividends } from '../_utils/dividends.js';
 import { normalizeTickers } from '../_utils/quotes.js';
+import { verifyCronOrAdmin } from '../_utils/auth.js';
 
 const SYNC_TTL_SEC = 20 * 60 * 60; // 20시간 (1일 2회 워크플로우 실행 시 일 1회 수준만 외부 호출)
 
@@ -20,6 +21,10 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 
 export async function onRequestPost(context) {
     const { env, request } = context;
+    const cronAuth = await verifyCronOrAdmin(context);
+    if (!cronAuth.ok) {
+        return json({ success: false, error: cronAuth.error }, cronAuth.status);
+    }
     try {
         const db = env.DB;
         const url = new URL(request.url);

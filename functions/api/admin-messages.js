@@ -3,6 +3,7 @@
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString, isValidEmail, sendTempPasswordEmail } from '../_utils/mail.js';
 import { validateBoardText } from '../_utils/board-filter.js';
+import { verifySession } from '../_utils/auth.js';
 
 const ALLOWED_ADMIN_PREFIXES = new Set(['', '긴급', '공지']);
 
@@ -39,30 +40,6 @@ function generateSecureTempPassword() {
     return chars.join('');
 }
 
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, error: '인증 세션이 없습니다. 로그인해 주세요.', status: 401 };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, error: '세션 정보가 올바르지 않습니다.', status: 401 };
-    }
-}
-
 async function resolveActiveUser(db, session) {
     const dbUser = await db.prepare(
         "SELECT user_id, nickname, role, status, is_locked FROM users WHERE user_id = ?"
@@ -92,8 +69,8 @@ async function resolveActiveUser(db, session) {
     };
 }
 
-async function verifyAdminActor(request, db) {
-    const auth = verifySession(request);
+async function verifyAdminActor(request, db, env) {
+    const auth = await verifySession(request, env);
     if (!auth.valid) return { ok: false, status: auth.status, error: auth.error };
 
     const actor = await resolveActiveUser(db, auth.session);
@@ -180,7 +157,7 @@ export async function onRequestPost(context) {
         const action = String(body.action || '').trim().toLowerCase();
 
         if (action === 'send' || action === 'reply') {
-            const auth = verifySession(request);
+            const auth = await verifySession(request, env);
             if (!auth.valid) {
                 return jsonResponse({ success: false, error: auth.error }, auth.status);
             }
@@ -399,7 +376,7 @@ export async function onRequestGet(context) {
 
     try {
         const db = env.DB;
-        const auth = verifySession(request);
+        const auth = await verifySession(request, env);
         if (!auth.valid) {
             return jsonResponse({ success: false, error: auth.error }, auth.status);
         }
@@ -531,7 +508,7 @@ export async function onRequestPatch(context) {
 
     try {
         const db = env.DB;
-        const auth = verifySession(request);
+        const auth = await verifySession(request, env);
         if (!auth.valid) {
             return jsonResponse({ success: false, error: auth.error }, auth.status);
         }
@@ -575,7 +552,7 @@ export async function onRequestPut(context) {
 
     try {
         const db = env.DB;
-        const actor = await verifyAdminActor(request, db);
+        const actor = await verifyAdminActor(request, db, env);
         if (!actor.ok) {
             return jsonResponse({ success: false, error: actor.error }, actor.status);
         }

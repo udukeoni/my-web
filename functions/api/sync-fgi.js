@@ -1,7 +1,12 @@
 // functions/api/sync-fgi.js
+import { verifyCronOrAdmin, jsonResponse } from '../_utils/auth.js';
 
 export async function onRequestPost(context) {
     const { env } = context;
+    const cronAuth = await verifyCronOrAdmin(context);
+    if (!cronAuth.ok) {
+        return jsonResponse({ success: false, error: cronAuth.error }, cronAuth.status);
+    }
 
     try {
         const db = env.DB;

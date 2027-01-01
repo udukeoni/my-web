@@ -7,6 +7,13 @@ import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString } from '../_utils/mail.js';
 import { ensureBlockedIpsTable, getIpBlockExpiresAtKst, purgeExpiredBlockedIps } from '../_utils/ip-blocks.js';
 import { isAdminAccount, issueTrustedDeviceCookie } from '../_utils/trusted-devices.js';
+import {
+    AUTH_SESSION_MAX_AGE_SEC,
+    buildAuthCookieHeader,
+    buildExpiredAuthCookieHeader,
+    createSignedSessionToken,
+    verifySession
+} from '../_utils/auth.js';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
     const headers = new Headers({
@@ -278,17 +285,15 @@ export async function onRequestPost(context) {
 
         const mustChangePassword = Number(user.must_change_password || 0) === 1;
 
-        // 7) 보안 세션 쿠키 발급 (기존 규격 유지: 1시간, HttpOnly, Secure, SameSite=Lax)
-        const sessionPayload = JSON.stringify({
+        // 7) 보안 세션 쿠키 발급 (HMAC-SHA256 서명, 1시간, HttpOnly, Secure, SameSite=Lax)
+        const sessionToken = await createSignedSessionToken({
             user_id: user.user_id,
             nickname: user.nickname,
             role: user.role,
-            must_change_password: mustChangePassword,
-            timestamp: Date.now()
-        });
-        const sessionToken = btoa(unescape(encodeURIComponent(sessionPayload)));
+            must_change_password: mustChangePassword
+        }, env, AUTH_SESSION_MAX_AGE_SEC);
         const cookieHeaders = [
-            `auth_token=${sessionToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`
+            buildAuthCookieHeader(request, sessionToken, AUTH_SESSION_MAX_AGE_SEC)
         ];
 
         // 관리자 로그인 성공 시 LTE 등 유동 IP에서도 포트폴리오 아이콘을 볼 수 있도록 신뢰 기기 쿠키(90일) 발급
@@ -320,23 +325,13 @@ export async function onRequestPost(context) {
 // 2. 현재 로그인 상태 및 내 정보 확인 (GET /api/auth)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const cookieHeader = request.headers.get('Cookie') || '';
-
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) {
+    const auth = await verifySession(request, env);
+    if (!auth.valid) {
         return jsonResponse({ loggedIn: false }, 200);
     }
 
     try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
+        const session = auth.session;
 
         let mustChangePassword = Boolean(session.must_change_password);
         let nickname = session.nickname;
@@ -350,13 +345,13 @@ export async function onRequestGet(context) {
                 WHERE user_id = ?
             `).bind(session.user_id).first();
 
+            const expireCookie = buildExpiredAuthCookieHeader(request);
+
             if (!currentUser) {
-                const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
                 return jsonResponse({ loggedIn: false, error: '유효하지 않은 사용자입니다.' }, 200, { 'Set-Cookie': expireCookie });
             }
 
             if (String(currentUser.role || '').toUpperCase() === 'NPC') {
-                const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
                 return jsonResponse({ loggedIn: false, error: 'NPC 계정은 로그인할 수 없습니다.' }, 200, { 'Set-Cookie': expireCookie });
             }
 
@@ -367,7 +362,6 @@ export async function onRequestGet(context) {
                 currentUser.status === 'PENDING' ||
                 Number(currentUser.email_verified ?? 1) === 0
             ) {
-                const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
                 let errMsg = '접근이 제한된 계정입니다.';
                 if (currentUser.status === 'LOCKED' || Number(currentUser.is_locked || 0) === 1) {
                     errMsg = '계정이 잠겼습니다.';
@@ -400,31 +394,20 @@ export async function onRequestGet(context) {
 
 // 3. 로그아웃 처리 (DELETE /api/auth) - 접속자 존재(presence) 제거 후 쿠키를 즉시 만료시켜 삭제
 export async function onRequestDelete(context) {
+    const { request, env } = context;
     try {
-        const request = context?.request;
-        const db = context?.env?.DB;
+        const db = env?.DB;
         if (request && db) {
-            const cookieHeader = request.headers.get('Cookie') || '';
-            const cookies = Object.fromEntries(
-                cookieHeader.split(';').map(c => {
-                    const [k, ...v] = c.trim().split('=');
-                    return [k, v.join('=')];
-                })
-            );
-            const token = cookies['auth_token'];
-            if (token) {
-                const decoded = decodeURIComponent(escape(atob(token)));
-                const session = JSON.parse(decoded);
-                const userId = String(session?.user_id || '').trim();
-                if (userId) {
-                    await db.prepare('DELETE FROM legend_ant_presence WHERE user_id = ?')
-                        .bind(userId)
-                        .run();
-                }
+            const auth = await verifySession(request, env);
+            const userId = auth.valid ? String(auth.session?.user_id || '').trim() : '';
+            if (userId) {
+                await db.prepare('DELETE FROM legend_ant_presence WHERE user_id = ?')
+                    .bind(userId)
+                    .run();
             }
         }
     } catch (_) {}
 
-    const expireCookie = 'auth_token=; Path=/; Max-Age=0; SameSite=Lax; Secure; HttpOnly';
+    const expireCookie = buildExpiredAuthCookieHeader(request);
     return jsonResponse({ success: true, message: '로그아웃 되었습니다.' }, 200, { 'Set-Cookie': expireCookie });
 }

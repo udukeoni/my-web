@@ -6,6 +6,7 @@
 
 import { getKstDateParts, normalizeAccountType } from '../../_utils/valuation.js';
 import { ensureAnonBoardTables, verifyAnonSessionCookie } from '../anon-board.js';
+import { verifySession } from '../../_utils/auth.js';
 
 const ALLOWED_TRADE_TYPES = new Set(['매수', '매도', '분배금', '배당금', '이자', '입금', '출금']);
 
@@ -19,30 +20,6 @@ function jsonResponse(body, status = 200) {
             'Cache-Control': 'no-store'
         }
     });
-}
-
-function verifySession(request) {
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const cookies = Object.fromEntries(
-        cookieHeader.split(';').map(c => {
-            const [k, ...v] = c.trim().split('=');
-            return [k, v.join('=')];
-        })
-    );
-
-    const token = cookies['auth_token'];
-    if (!token) return { valid: false, status: 401, error: '인증 세션이 없습니다. 로그인해 주세요.' };
-
-    try {
-        const decoded = decodeURIComponent(escape(atob(token)));
-        const session = JSON.parse(decoded);
-        if (!session || !session.user_id) {
-            return { valid: false, status: 401, error: '세션 정보가 올바르지 않습니다.' };
-        }
-        return { valid: true, session };
-    } catch (_) {
-        return { valid: false, status: 401, error: '세션 정보가 올바르지 않습니다.' };
-    }
 }
 
 async function ensureAnonPortfolioTables(db) {
@@ -245,7 +222,7 @@ async function findBlockedAnonSession(db, candidateIds) {
 
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const auth = verifySession(request);
+    const auth = await verifySession(request, env);
     if (!auth.valid) {
         return jsonResponse({ success: false, error: auth.error }, auth.status);
     }

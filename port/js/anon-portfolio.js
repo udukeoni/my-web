@@ -1211,6 +1211,13 @@
         });
 
         document.getElementById('btnResetAnonLocal')?.addEventListener('click', handleResetLocalData);
+        document.getElementById('btnAnonLoginMigrate')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            try {
+                saveAnonState();
+            } catch (_) {}
+            window.location.assign('/?login=1&next=%2Fport%2Fportfolio.html');
+        });
     }
 
     document.addEventListener('DOMContentLoaded', () => {

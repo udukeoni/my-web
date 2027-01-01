@@ -769,6 +769,7 @@
       const modal = document.getElementById('login-modal');
       loginModalMouseDownOnBackdrop = false;
       if (modal) modal.classList.add('hidden');
+      clearLoginQueryParam();
     }
 
     function openChangePasswordModal(prefillTempPw) {
@@ -852,7 +853,7 @@
           }
           setTimeout(() => {
             document.getElementById('change-password-modal')?.classList.add('hidden');
-            maybePromptAnonImportAndRedirect('port/portfolio.html');
+            maybePromptAnonImportAndRedirect(postLoginRedirectUrl);
           }, 900);
         } else {
           if (errBox) {
@@ -950,6 +951,7 @@
         const res = await fetch('/api/auth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({ user_id, password })
         });
         const result = await res.json();
@@ -961,7 +963,7 @@
             return;
           }
           closeLoginModal();
-          await maybePromptAnonImportAndRedirect('port/portfolio.html');
+          await maybePromptAnonImportAndRedirect(postLoginRedirectUrl);
         } else if (result.locked) {
           setLoginLockedMode(true);
           if (errBox) {
@@ -1650,11 +1652,34 @@
       if (anonBoardPage < anonBoardTotalPages) loadAnonBoard(anonBoardPage + 1);
     });
 
+    let postLoginRedirectUrl = '/port/portfolio.html';
+
+    function resolvePostLoginRedirectUrl(rawNext) {
+      const fallback = '/port/portfolio.html';
+      if (typeof rawNext !== 'string') return fallback;
+      const trimmed = rawNext.trim();
+      if (!trimmed || !trimmed.startsWith('/port/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+        return fallback;
+      }
+      try {
+        const parsed = new URL(trimmed, window.location.origin);
+        if (parsed.origin !== window.location.origin) return fallback;
+        const cleanPath = parsed.pathname.replace(/\/+$/, '');
+        if (!cleanPath.startsWith('/port/') || cleanPath === '/port/anon-portfolio.html' || cleanPath === '/port/anon-portfolio') {
+          return fallback;
+        }
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
     function clearLoginQueryParam() {
       try {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has('login')) return;
+        if (!url.searchParams.has('login') && !url.searchParams.has('next')) return;
         url.searchParams.delete('login');
+        url.searchParams.delete('next');
         const nextUrl = `${url.pathname}${url.search}${url.hash}`;
         window.history.replaceState(null, '', nextUrl);
       } catch (_) {}
@@ -1666,8 +1691,9 @@
 
       const params = new URLSearchParams(window.location.search);
       const wantsLoginModal = params.get('login') === '1';
+      postLoginRedirectUrl = resolvePostLoginRedirectUrl(params.get('next'));
 
-      const siteState = await syncSiteSettings();
+      await syncSiteSettings();
       if (wantsLoginModal) {
         let alreadyLoggedIn = false;
         try {
@@ -1679,17 +1705,13 @@
             if (authData.user && authData.user.must_change_password) {
               openChangePasswordModal('');
             } else {
-              await maybePromptAnonImportAndRedirect('port/portfolio.html');
+              await maybePromptAnonImportAndRedirect(postLoginRedirectUrl);
             }
           }
         } catch (_) {}
 
         if (!alreadyLoggedIn) {
-          if (siteState.canShowPortfolioIcon) {
-            openLoginModal({ skipSync: true });
-          } else {
-            clearLoginQueryParam();
-          }
+          openLoginModal({ skipSync: true });
         }
       }
 

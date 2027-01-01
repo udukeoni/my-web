@@ -22,7 +22,12 @@ export async function onRequest(context) {
     // HMAC-SHA256 서명 및 만료시각 검증
     const auth = await verifySession(request, env);
     if (!auth.valid) {
-        return Response.redirect(new URL('/?login=1', request.url), 302);
+        const loginUrl = new URL('/?login=1', request.url);
+        const isStaticAsset = /\.(js|css|map|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|json)$/i.test(pathname);
+        if (!isStaticAsset && pathname.startsWith('/port/')) {
+            loginUrl.searchParams.set('next', `${url.pathname}${url.search}`);
+        }
+        return Response.redirect(loginUrl, 302);
     }
 
     // 정상 서명된 세션 -> 원래 보려던 포트폴리오 페이지 통과

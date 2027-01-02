@@ -7,9 +7,9 @@
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
 - **문서 기준 시점**: 2026-12-26 (전체 재검증 기준, 최신 코드 커밋 `501a5f2` / `2026-12-26-008`)
 - **관련 기준 문서**:
-  - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/architecture.md)
-  - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/db-schema.md)
-  - 최근 변경 이력: [changelog-recent.md](file:///D:/my-web/docs/changelog-recent.md)
+  - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/knowledge/architecture.md)
+  - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/knowledge/db-schema.md)
+  - 최근 변경 이력: [changelog-recent.md](file:///D:/my-web/docs/knowledge/changelog-recent.md)
 
 ---
 
@@ -79,7 +79,7 @@
 - **로컬 D1 동기화 (`scripts/sync-d1.ps1`)**: 원격 D1 덤프(`backups/d1/`) → 로컬 D1 초기화·반영 → 14일 초과 백업 자동 정리 (`register-d1-sync-task.ps1`로 매일 23:30 작업 스케줄러 등록 가능).
 - **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간)를 검증하며 미인증 시 `/?login=1`로 리다이렉트(`/port/policy.html`, `/port/policy`는 공개 허용).
 
-> 전체 디렉토리 트리, 인증 상세 흐름, API 27종 전체 매핑은 [architecture.md](file:///D:/my-web/docs/architecture.md)를 참조하세요.
+> 전체 디렉토리 트리, 인증 상세 흐름, API 27종 전체 매핑은 [architecture.md](file:///D:/my-web/docs/knowledge/architecture.md)를 참조하세요.
 
 ---
 
@@ -90,7 +90,7 @@
 - **개미빌리지 NPC·아바타·접속자·조언·락**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs`, `legend_ant_auto_locks`, `legend_ant_advice_locks` (런타임 자동 보장)
 - **익명 게시판·로컬 포트폴리오 분리 이관**: `anon_sessions`, `anon_posts` (`anon-board.js` 런타임 보장), `anon_members`, `anon_accounts`, `anon_holdings`, `anon_trade_logs`, `anon_import_batches` (`sql/anon-tables.sql` 및 `anon-portfolio/import.js` 런타임 보장)
 
-> 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/db-schema.md)를 참조하세요.
+> 각 테이블의 정확한 컬럼·타입·인덱스·시드·마이그레이션 명세는 [db-schema.md](file:///D:/my-web/docs/knowledge/db-schema.md)를 참조하세요.
 
 ---
 

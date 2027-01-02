@@ -269,6 +269,7 @@ export async function onRequestDelete(context) {
         const statements = [
             db.prepare("DELETE FROM holdings WHERE account_id = ?").bind(accountId),
             db.prepare("DELETE FROM holding_baselines WHERE account_id = ?").bind(accountId),
+            db.prepare("DELETE FROM trade_ledger_locks WHERE account_id = ?").bind(accountId),
             db.prepare("DELETE FROM trade_logs WHERE account_id = ?").bind(accountId),
             db.prepare("DELETE FROM rebalance_settings WHERE account_id = ?").bind(accountId),
             db.prepare("DELETE FROM daily_snapshots WHERE account_id = ?").bind(accountId),

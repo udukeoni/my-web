@@ -420,11 +420,12 @@ export async function onRequestDelete(context) {
 
         const statements = [];
 
-        // 연쇄 삭제 처리 (종목 잔고, 기초잔고, 거래 원장, 스냅샷, 계좌)
+        // 연쇄 삭제 처리 (종목 잔고, 기초잔고, 동시성 락, 거래 원장, 스냅샷, 계좌)
         if (accIds.length > 0) {
             const placeholders = accIds.map(() => '?').join(',');
             statements.push(db.prepare(`DELETE FROM holdings WHERE account_id IN (${placeholders})`).bind(...accIds));
             statements.push(db.prepare(`DELETE FROM holding_baselines WHERE account_id IN (${placeholders})`).bind(...accIds));
+            statements.push(db.prepare(`DELETE FROM trade_ledger_locks WHERE account_id IN (${placeholders})`).bind(...accIds));
             statements.push(db.prepare(`DELETE FROM trade_logs WHERE account_id IN (${placeholders})`).bind(...accIds));
             statements.push(db.prepare(`DELETE FROM daily_snapshots WHERE account_id IN (${placeholders})`).bind(...accIds));
         }

@@ -1149,11 +1149,27 @@ function setupTxModal() {
         quickTextStatus.textContent = msg;
     };
 
+    let currentTradeRequestId = null;
+    let isSubmittingTrade = false;
+    let isDeletingTrade = false;
+
+    const generateClientRequestId = () => {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return `tx_${window.crypto.randomUUID().replace(/-/g, '')}`;
+        }
+        return `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    };
+
+    const resetTradeRequestId = () => {
+        currentTradeRequestId = generateClientRequestId();
+    };
+
     const closeModal = () => {
         if (modal) modal.classList.add('hidden');
         if (selectAcc) selectAcc.disabled = false;
         const searchPanel = document.getElementById('stockSearchPanel');
         if (searchPanel) searchPanel.classList.add('hidden');
+        currentTradeRequestId = null;
     };
     if (btnClose) btnClose.addEventListener('click', closeModal);
     if (btnCancel) btnCancel.addEventListener('click', closeModal);
@@ -1181,6 +1197,7 @@ function setupTxModal() {
             if (btnDelete) btnDelete.classList.add('hidden');
             updateTxModalCurrencyUI();
             toggleQtyAndPriceFields();
+            resetTradeRequestId();
             if (modal) modal.classList.remove('hidden');
         }
     });
@@ -1230,6 +1247,7 @@ function setupTxModal() {
 
                 updateTxModalCurrencyUI();
                 toggleQtyAndPriceFields();
+                resetTradeRequestId();
                 if (modal) modal.classList.remove('hidden');
             } catch (err) {
                 console.error("데이터 파싱 에러:", err);
@@ -1435,10 +1453,18 @@ async function submitTradeRecord(payload, isEdit = false) {
 }
 
     if (form) {
+        form.addEventListener('input', resetTradeRequestId);
+        form.addEventListener('change', resetTradeRequestId);
+
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (isSubmittingTrade) return;
+            isSubmittingTrade = true;
 
             const isEdit = Boolean(inputId && inputId.value);
+            if (!currentTradeRequestId) {
+                resetTradeRequestId();
+            }
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = isEdit ? '수정 중...' : '저장 중...';
@@ -1452,6 +1478,7 @@ async function submitTradeRecord(payload, isEdit = false) {
             }
 
             const payload = {
+                client_request_id: currentTradeRequestId,
                 trade_id: inputId.value ? Number(inputId.value) : undefined,
                 trade_date: inputDate.value,
                 account_id: selectAcc.value,
@@ -1470,11 +1497,13 @@ async function submitTradeRecord(payload, isEdit = false) {
 
             try {
                 await submitTradeRecord(payload, isEdit);
+                currentTradeRequestId = null;
                 closeModal();
                 await fetchD1Portfolio();
             } catch (err) {
                 alert('처리 실패: ' + err.message);
             } finally {
+                isSubmittingTrade = false;
                 if (submitBtn) {
                     submitBtn.disabled = false;
                     submitBtn.textContent = isEdit ? '수정 완료' : '내역 저장';
@@ -1486,18 +1515,21 @@ async function submitTradeRecord(payload, isEdit = false) {
     if (btnDelete) {
         btnDelete.addEventListener('click', async () => {
             const tradeId = inputId.value;
-            if (!tradeId) return;
+            if (!tradeId || isDeletingTrade) return;
 
             if (!confirm('정말 이 거래내역을 삭제하시겠습니까?\n삭제 시 계좌 예수금도 이전 상태로 복구됩니다.')) {
                 return;
             }
 
+            isDeletingTrade = true;
             btnDelete.disabled = true;
             btnDelete.textContent = '삭제 중...';
+            const deleteRequestId = generateClientRequestId();
 
             try {
                 const res = await fetch(`/api/trade?id=${tradeId}`, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: { 'x-idempotency-key': deleteRequestId }
                 });
                 const result = await res.json();
 
@@ -1510,6 +1542,7 @@ async function submitTradeRecord(payload, isEdit = false) {
             } catch (err) {
                 alert('서버 통신 오류: ' + err.message);
             } finally {
+                isDeletingTrade = false;
                 btnDelete.disabled = false;
                 btnDelete.innerHTML = '<i class="fa-solid fa-trash-can"></i> 삭제하기';
             }

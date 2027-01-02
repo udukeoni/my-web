@@ -19,6 +19,7 @@
 | `strategy` | TEXT | | 계좌 투자 전략 메모 |
 | `cash_balance` | INTEGER | `DEFAULT 0` | 예수금/잔액 (해외주식은 SQLite 동적 타이핑으로 소수점 2자리 USD 저장) |
 | `user_id` | TEXT | `DEFAULT 'antmaster84'` | 소유 사용자 ID (`users.user_id`) |
+| `ledger_version` | INTEGER | `NOT NULL DEFAULT 0` | (`sql/migrate_trade_concurrency.sql`) 계좌별 거래 낙관적 동시성 제어 버전 |
 
 ### 1.2 `assets` (종목 마스터 및 현재가)
 | 컬럼 | 타입 | 제약/기본값 | 설명 |
@@ -72,6 +73,10 @@
 | `tax` | REAL | `DEFAULT 0` | 원천징수세 |
 | `memo` | TEXT | | 비고 |
 | `fx_rate` | REAL | | (`migrate_trade_logs_fx_rate.sql`) 거래일 기준 USD/KRW 환율 (해외주식 계좌용, 달러 원장 유지) |
+
+### 1.4.1 `trade_idempotency_keys` & `trade_ledger_locks` (`sql/migrate_trade_concurrency.sql`)
+- **`trade_idempotency_keys`**: `user_id` (PK 1), `request_id` (PK 2), `request_hash` (SHA-256), `response_json`, `status_code`, `created_at`, `expires_at` (24시간 TTL; 인덱스 `idx_trade_idempotency_expires`). 동일 요청 재전송 시 `200` 재응답, 동일 ID·다른 내용 시 `409 Conflict`.
+- **`trade_ledger_locks`**: `account_id` (PK 1), `version` (PK 2), `updated_at`. 거래 `db.batch()` 첫 구문에 `(account_id, nextVersion)` 삽입 + `version < nextVersion` 즉시 삭제로 계좌당 최대 1행 유지 및 동시 충돌 시 전체 배치 원자적 롤백(`409 Conflict`).
 
 ### 1.5 `rebalance_settings` (`sql/create_rebalance.sql`)
 - 컬럼: `account_id` (PK 1), `ticker` (PK 2, 예수금은 `'CASH'`), `target_weight` (`REAL NOT NULL DEFAULT 0.0`), `band_min` (`REAL NOT NULL DEFAULT 0.0`), `band_max` (`REAL NOT NULL DEFAULT 0.0`)

@@ -45,7 +45,24 @@ function createLocalD1() {
             account_type TEXT NOT NULL DEFAULT '일반계좌',
             strategy TEXT DEFAULT '밴드 리밸런싱',
             cash_balance REAL DEFAULT 0,
-            user_id TEXT DEFAULT 'antmaster84'
+            user_id TEXT DEFAULT 'antmaster84',
+            ledger_version INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE trade_idempotency_keys (
+            user_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            status_code INTEGER NOT NULL DEFAULT 200,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, request_id)
+        );
+        CREATE TABLE trade_ledger_locks (
+            account_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, version)
         );
         CREATE TABLE assets (
             ticker TEXT PRIMARY KEY,
@@ -569,4 +586,161 @@ test('4단계 통합: anon-portfolio/import.js와 trade-engine.js의 KRW/USD 계
     assert.equal(usdHold.quantity, 1.5);
     assert.equal(usdHold.total_buy_amount, 157.5);
     assert.equal(usdHold.avg_buy_price, 105);
+});
+
+test('5단계 통합: 동일 request_id 재전송 멱등 처리(200), 내용 변경 충돌(409), 동시 거래 경합(409·부분 반영 0건) 및 락 1행 유지 검증', async () => {
+    const db = createLocalD1();
+    seedUsers(db);
+    db.sqlite.prepare(`
+        INSERT INTO accounts (account_id, account_name, account_type, cash_balance, user_id, ledger_version)
+        VALUES ('ACC_OCC_1', '경합계좌1', '일반계좌', 100000, 'worker01', 0),
+               ('ACC_OCC_2', '경합계좌2', '일반계좌', 50000, 'worker01', 0)
+    `).run();
+
+    const env = { DB: db, SESSION_SECRET: TEST_SECRET };
+    const cookie = await makeAuthedCookie('worker01', 'USER', env);
+
+    const buyPayload = {
+        client_request_id: 'tx_idem_key_0001',
+        trade_date: '2027-01-02',
+        account_id: 'ACC_OCC_1',
+        trade_type: '매수',
+        ticker: '005930',
+        stock_name: '삼성전자',
+        quantity: 10,
+        unit_price: 1000,
+        settle_amount: 10000,
+        tax: 0
+    };
+
+    // 1) 최초 요청 성공 -> ledger_version = 1, trade_ledger_locks 1행
+    const r1 = await tradePost({
+        request: new Request('https://sleepingant.pages.dev/api/trade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify(buyPayload)
+        }),
+        env
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(db.sqlite.prepare('SELECT ledger_version, cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_1').ledger_version, 1);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM trade_ledger_locks WHERE account_id = ?').get('ACC_OCC_1').cnt, 1);
+
+    // 2) 동일 request_id + 동일 내용 재전송 -> 200 idempotent_replay, 중복 반영 0건
+    const r2 = await tradePost({
+        request: new Request('https://sleepingant.pages.dev/api/trade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify(buyPayload)
+        }),
+        env
+    });
+    assert.equal(r2.status, 200);
+    const r2Json = await r2.json();
+    assert.equal(r2Json.idempotent_replay, true);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM trade_logs WHERE account_id = ?').get('ACC_OCC_1').cnt, 1);
+    assert.equal(db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_1').cash_balance, 90000);
+
+    // 3) 동일 request_id + 다른 내용 -> 409 IDEMPOTENCY_CONFLICT, DB 변경 0건
+    const r3 = await tradePost({
+        request: new Request('https://sleepingant.pages.dev/api/trade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({ ...buyPayload, quantity: 20, settle_amount: 20000 })
+        }),
+        env
+    });
+    assert.equal(r3.status, 409);
+    assert.equal((await r3.json()).code, 'IDEMPOTENCY_CONFLICT');
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM trade_logs WHERE account_id = ?').get('ACC_OCC_1').cnt, 1);
+
+    // 4) 동시 서로 다른 거래 2건 경합 시뮬레이션 (양쪽 모두 ledger_version=1을 읽은 뒤 batch 진입)
+    let firstReadCount = 0;
+    let releaseBarrier;
+    const barrier = new Promise((resolve) => { releaseBarrier = resolve; });
+    const origPrepare = db.prepare.bind(db);
+    const raceDb = {
+        ...db,
+        prepare(sql) {
+            const stmt = origPrepare(sql);
+            if (sql.includes('COALESCE(ledger_version, 0) AS ledger_version')) {
+                const origBind = stmt.bind.bind(stmt);
+                return {
+                    ...stmt,
+                    bind(...args) {
+                        const bound = origBind(...args);
+                        const origFirst = bound.first.bind(bound);
+                        return {
+                            ...bound,
+                            async first() {
+                                const row = await origFirst();
+                                firstReadCount += 1;
+                                if (firstReadCount === 2) releaseBarrier();
+                                await barrier;
+                                return row;
+                            }
+                        };
+                    }
+                };
+            }
+            return stmt;
+        }
+    };
+
+    const raceEnv = { DB: raceDb, SESSION_SECRET: TEST_SECRET };
+    const [raceA, raceB] = await Promise.all([
+        tradePost({
+            request: new Request('https://sleepingant.pages.dev/api/trade', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Cookie: cookie },
+                body: JSON.stringify({ ...buyPayload, client_request_id: 'tx_race_A_0001', quantity: 5, settle_amount: 5000 })
+            }),
+            env: raceEnv
+        }),
+        tradePost({
+            request: new Request('https://sleepingant.pages.dev/api/trade', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Cookie: cookie },
+                body: JSON.stringify({ ...buyPayload, client_request_id: 'tx_race_B_0001', quantity: 3, settle_amount: 3000 })
+            }),
+            env: raceEnv
+        })
+    ]);
+
+    const statuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 409]);
+    // 정확히 1건만 반영되고 실패한 1건은 부분 반영 0건, 락 행은 여전히 최대 1행 유지
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM trade_logs WHERE account_id = ?').get('ACC_OCC_1').cnt, 2);
+    assert.equal(db.sqlite.prepare('SELECT ledger_version FROM accounts WHERE account_id = ?').get('ACC_OCC_1').ledger_version, 2);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM trade_ledger_locks WHERE account_id = ?').get('ACC_OCC_1').cnt, 1);
+
+    // 5) 계좌 간 이동(PUT) 중 대상 계좌(ACC_OCC_2) 버전 충돌 시 양쪽 계좌 모두 롤백(부분 반영 0건)
+    db.sqlite.prepare("INSERT INTO trade_ledger_locks (account_id, version, updated_at) VALUES ('ACC_OCC_2', 1, '2027-01-02 14:00:00')").run();
+    const firstLogId = db.sqlite.prepare('SELECT trade_id FROM trade_logs WHERE account_id = ? ORDER BY trade_id ASC LIMIT 1').get('ACC_OCC_1').trade_id;
+    const beforeAcc1Cash = db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_1').cash_balance;
+    const beforeAcc2Cash = db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_2').cash_balance;
+
+    const crossPutRes = await tradePut({
+        request: new Request('https://sleepingant.pages.dev/api/trade', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({
+                client_request_id: 'tx_cross_conflict_01',
+                trade_id: firstLogId,
+                trade_date: '2027-01-02',
+                account_id: 'ACC_OCC_2',
+                trade_type: '매수',
+                ticker: '005930',
+                quantity: 10,
+                unit_price: 1000,
+                settle_amount: 10000,
+                tax: 0
+            })
+        }),
+        env
+    });
+    assert.equal(crossPutRes.status, 409);
+    assert.equal(db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_1').cash_balance, beforeAcc1Cash);
+    assert.equal(db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_OCC_2').cash_balance, beforeAcc2Cash);
+    assert.equal(db.sqlite.prepare('SELECT ledger_version FROM accounts WHERE account_id = ?').get('ACC_OCC_1').ledger_version, 2);
 });

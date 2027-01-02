@@ -11,6 +11,7 @@ import {
 } from '../_utils/trade-engine.js';
 
 const BASE_FIXED_TRADE_ID = 0; // 초기화
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24시간 보관
 const initializedDbs = new WeakSet();
 
 async function ensureTradeTablesReady(db) {
@@ -20,6 +21,18 @@ async function ensureTradeTablesReady(db) {
         const cols = new Set((info.results || []).map(r => String(r.name || '').trim()));
         if (!cols.has('fx_rate')) {
             await db.prepare("ALTER TABLE trade_logs ADD COLUMN fx_rate REAL").run();
+        }
+    } catch (err) {
+        if (!String(err?.message || '').toLowerCase().includes('duplicate column')) {
+            throw err;
+        }
+    }
+
+    try {
+        const accInfo = await db.prepare("PRAGMA table_info(accounts)").all();
+        const accCols = new Set((accInfo.results || []).map(r => String(r.name || '').trim()));
+        if (!accCols.has('ledger_version')) {
+            await db.prepare("ALTER TABLE accounts ADD COLUMN ledger_version INTEGER NOT NULL DEFAULT 0").run();
         }
     } catch (err) {
         if (!String(err?.message || '').toLowerCase().includes('duplicate column')) {
@@ -43,7 +56,174 @@ async function ensureTradeTablesReady(db) {
         )
     `).run();
 
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS trade_idempotency_keys (
+            user_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            status_code INTEGER NOT NULL DEFAULT 200,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, request_id)
+        )
+    `).run();
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS trade_ledger_locks (
+            account_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, version)
+        )
+    `).run();
+
     initializedDbs.add(db);
+}
+
+function extractClientRequestId(request, body = null) {
+    const raw = String(
+        body?.client_request_id ||
+        request.headers.get('x-idempotency-key') ||
+        ''
+    ).trim();
+    if (!raw) return null;
+    if (!/^[a-zA-Z0-9_-]{8,100}$/.test(raw)) return null;
+    return raw;
+}
+
+async function hashCanonicalPayload(method, payload) {
+    const bytes = new TextEncoder().encode(JSON.stringify({ method, payload }));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function getKstExpiresAtString(ttlMs = IDEMPOTENCY_TTL_MS) {
+    const future = new Date(Date.now() + ttlMs + 9 * 60 * 60 * 1000);
+    return future.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+async function checkIdempotencyKey(db, userId, requestId, requestHash, nowKst) {
+    if (!requestId) return { hit: false };
+    const existing = await db.prepare(`
+        SELECT request_hash, response_json, status_code, expires_at
+        FROM trade_idempotency_keys
+        WHERE user_id = ? AND request_id = ?
+    `).bind(userId, requestId).first();
+
+    if (!existing) return { hit: false };
+
+    if (existing.expires_at && existing.expires_at < nowKst) {
+        await db.prepare('DELETE FROM trade_idempotency_keys WHERE user_id = ? AND request_id = ?')
+            .bind(userId, requestId)
+            .run();
+        return { hit: false };
+    }
+
+    if (existing.request_hash !== requestHash) {
+        return {
+            hit: true,
+            status: 409,
+            body: {
+                success: false,
+                code: 'IDEMPOTENCY_CONFLICT',
+                error: '동일한 요청 ID로 서로 다른 거래 내용이 전송되었습니다.'
+            }
+        };
+    }
+
+    let savedBody = { success: true, message: '처리 완료' };
+    try {
+        savedBody = JSON.parse(existing.response_json);
+    } catch (_) {}
+
+    return {
+        hit: true,
+        status: Number(existing.status_code || 200),
+        body: { ...savedBody, idempotent_replay: true }
+    };
+}
+
+/**
+ * 계좌별 낙관적 동시성 제어(OCC) + 예수금 갱신 구문을 결정적 순서(account_id 오름차순)로 생성한다.
+ * - trade_ledger_locks PK(account_id, nextVersion) 충돌 시 db.batch() 전체가 원자적으로 롤백된다.
+ * - 이전 버전 락 행을 동일 트랜잭션 내에서 즉시 삭제해 계좌당 최대 1행만 유지한다.
+ */
+function buildAccountLockAndCashStatements(db, updates, nowKst) {
+    const sorted = [...updates].sort((a, b) => String(a.accountId).localeCompare(String(b.accountId)));
+    const stmts = [];
+    for (const u of sorted) {
+        const expectedVersion = Number(u.expectedVersion || 0);
+        const nextVersion = expectedVersion + 1;
+        stmts.push(
+            db.prepare('INSERT INTO trade_ledger_locks (account_id, version, updated_at) VALUES (?, ?, ?)')
+                .bind(u.accountId, nextVersion, nowKst)
+        );
+        stmts.push(
+            db.prepare('DELETE FROM trade_ledger_locks WHERE account_id = ? AND version < ?')
+                .bind(u.accountId, nextVersion)
+        );
+        stmts.push(
+            db.prepare(
+                u.isUsd
+                    ? 'UPDATE accounts SET ledger_version = ?, cash_balance = ROUND(cash_balance + ?, 2) WHERE account_id = ? AND COALESCE(ledger_version, 0) = ?'
+                    : 'UPDATE accounts SET ledger_version = ?, cash_balance = cash_balance + ? WHERE account_id = ? AND COALESCE(ledger_version, 0) = ?'
+            ).bind(nextVersion, u.deltaCash, u.accountId, expectedVersion)
+        );
+    }
+    return stmts;
+}
+
+async function executeTradeBatchWithProtection(db, {
+    statements,
+    userId,
+    requestId,
+    requestHash,
+    nowKst,
+    successBody
+}) {
+    const finalStatements = [];
+    if (requestId) {
+        const expiresAt = getKstExpiresAtString(IDEMPOTENCY_TTL_MS);
+        finalStatements.push(
+            db.prepare(`
+                INSERT INTO trade_idempotency_keys (
+                    user_id, request_id, request_hash, response_json, status_code, created_at, expires_at
+                )
+                VALUES (?, ?, ?, ?, 200, ?, ?)
+            `).bind(userId, requestId, requestHash, JSON.stringify(successBody), nowKst, expiresAt)
+        );
+    }
+    finalStatements.push(...statements);
+
+    try {
+        await db.batch(finalStatements);
+    } catch (batchErr) {
+        const msg = String(batchErr?.message || '');
+        if (requestId && msg.includes('trade_idempotency_keys')) {
+            const recheck = await checkIdempotencyKey(db, userId, requestId, requestHash, nowKst);
+            if (recheck.hit) {
+                return jsonResponse(recheck.body, recheck.status);
+            }
+        }
+        if (msg.includes('trade_ledger_locks')) {
+            return jsonResponse({
+                success: false,
+                code: 'CONCURRENT_CONFLICT',
+                error: '다른 거래가 먼저 반영되었습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.'
+            }, 409);
+        }
+        throw batchErr;
+    }
+
+    // 만료된 멱등 키 경량 정리 (best-effort)
+    if (requestId) {
+        try {
+            await db.prepare('DELETE FROM trade_idempotency_keys WHERE expires_at < ?').bind(nowKst).run();
+        } catch (_) {}
+    }
+
+    return jsonResponse(successBody, 200);
 }
 
 async function resolveTradeFxRate(db, context, isUsd, rawFxRate, fallbackFxRate = null) {
@@ -70,7 +250,7 @@ async function getAccountInfoAndVerifyOwner(db, accountId, actor) {
         return { ok: false, status: 400, error: '유효한 계좌 ID가 필요합니다.' };
     }
     const acc = await db.prepare(
-        "SELECT account_id, account_type, COALESCE(user_id, 'antmaster84') AS owner_id FROM accounts WHERE account_id = ?"
+        "SELECT account_id, account_type, COALESCE(user_id, 'antmaster84') AS owner_id, COALESCE(ledger_version, 0) AS ledger_version FROM accounts WHERE account_id = ?"
     ).bind(accountId).first();
 
     if (!acc) {
@@ -233,12 +413,33 @@ export async function onRequestPost(context) {
             return jsonResponse({ success: false, error: validation.error }, 400);
         }
 
+        await ensureTradeTablesReady(db);
+        const { dateTimeStr: nowKst } = getKstDateParts();
+        const requestId = extractClientRequestId(request, body);
+        const requestHash = requestId
+            ? await hashCanonicalPayload('POST', {
+                trade_date,
+                account_id,
+                trade_type,
+                ticker,
+                quantity: roundQty(quantity),
+                unit_price: Number(unit_price) || 0,
+                settle_amount: Number(settle_amount) || 0,
+                tax: Number(tax) || 0,
+                memo: memo || '',
+                fx_rate: fx_rate ?? null
+            })
+            : null;
+        const idemCheck = await checkIdempotencyKey(db, actor.user.user_id, requestId, requestHash, nowKst);
+        if (idemCheck.hit) {
+            return jsonResponse(idemCheck.body, idemCheck.status);
+        }
+
         const accCheck = await getAccountInfoAndVerifyOwner(db, account_id, actor);
         if (!accCheck.ok) {
             return jsonResponse({ success: false, error: accCheck.error }, accCheck.status);
         }
 
-        await ensureTradeTablesReady(db);
         const usdAcc = accCheck.isUsd;
         const resolvedFxRate = await resolveTradeFxRate(db, context, usdAcc, fx_rate);
         const deltaCash = calculateDeltaCash(trade_type, settle_amount, tax, usdAcc);
@@ -289,25 +490,33 @@ export async function onRequestPost(context) {
             }
         }
 
+        // 0) 계좌 낙관적 락(ledger_version +1) 및 예수금 반영
+        statements.push(
+            ...buildAccountLockAndCashStatements(db, [{
+                accountId: account_id,
+                expectedVersion: accCheck.account.ledger_version,
+                deltaCash,
+                isUsd: usdAcc
+            }], nowKst)
+        );
+
         // 1) 거래 로그 기록
         statements.push(db.prepare(`
             INSERT INTO trade_logs (trade_date, account_id, trade_type, ticker, quantity, unit_price, settle_amount, fee, memo, fx_rate)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(trade_date, account_id, trade_type, ticker, roundQty(quantity), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate));
 
-        // 2) 계좌 예수금 반영 (실제 빠져나간 금액 = settle + tax)
-        statements.push(db.prepare(
-            usdAcc
-                ? "UPDATE accounts SET cash_balance = ROUND(cash_balance + ?, 2) WHERE account_id = ?"
-                : "UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?"
-        ).bind(deltaCash, account_id));
-
-        // 3) 종목 잔고(holdings) 및 신규 기초잔고 반영
+        // 2) 종목 잔고(holdings) 및 신규 기초잔고 반영
         holdingStmts.forEach(s => statements.push(s));
 
-        await db.batch(statements);
-
-        return jsonResponse({ success: true, message: "등록 완료" }, 200);
+        return await executeTradeBatchWithProtection(db, {
+            statements,
+            userId: actor.user.user_id,
+            requestId,
+            requestHash,
+            nowKst,
+            successBody: { success: true, message: "등록 완료" }
+        });
 
     } catch (err) {
         console.error('[api/trade POST] 오류:', err);
@@ -367,6 +576,28 @@ export async function onRequestPut(context) {
         }
 
         await ensureTradeTablesReady(db);
+        const { dateTimeStr: nowKst } = getKstDateParts();
+        const requestId = extractClientRequestId(request, body);
+        const requestHash = requestId
+            ? await hashCanonicalPayload('PUT', {
+                trade_id: Number(trade_id),
+                trade_date,
+                account_id,
+                trade_type,
+                ticker,
+                quantity: roundQty(quantity),
+                unit_price: Number(unit_price) || 0,
+                settle_amount: Number(settle_amount) || 0,
+                tax: Number(tax) || 0,
+                memo: memo || '',
+                fx_rate: fx_rate ?? null
+            })
+            : null;
+        const idemCheck = await checkIdempotencyKey(db, actor.user.user_id, requestId, requestHash, nowKst);
+        if (idemCheck.hit) {
+            return jsonResponse(idemCheck.body, idemCheck.status);
+        }
+
         const oldLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!oldLog) {
             return jsonResponse({ success: false, error: "해당 거래내역을 찾을 수 없습니다." }, 404);
@@ -484,21 +715,31 @@ export async function onRequestPut(context) {
             }
         }
 
-        // --- [STEP 1] 이전 데이터 예수금 효과 제거 (Rollback) ---
+        // --- [STEP 1~2] 계좌별 낙관적 락(ledger_version +1) 및 예수금 롤백·반영 ---
         const oldDelta = calculateDeltaCash(oldLog.trade_type, oldLog.settle_amount, oldLog.fee, oldUsd);
-        statements.push(db.prepare(
-            oldUsd
-                ? "UPDATE accounts SET cash_balance = ROUND(cash_balance - ?, 2) WHERE account_id = ?"
-                : "UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?"
-        ).bind(oldDelta, oldLog.account_id));
-
-        // --- [STEP 2] 새로운 데이터 예수금 효과 반영 ---
         const newDelta = calculateDeltaCash(trade_type, settle_amount, tax, newUsd);
-        statements.push(db.prepare(
-            newUsd
-                ? "UPDATE accounts SET cash_balance = ROUND(cash_balance + ?, 2) WHERE account_id = ?"
-                : "UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?"
-        ).bind(newDelta, account_id));
+        const accountUpdates = (oldLog.account_id === account_id)
+            ? [{
+                accountId: account_id,
+                expectedVersion: oldAccCheck.account.ledger_version,
+                deltaCash: newUsd ? Number((newDelta - oldDelta).toFixed(2)) : Math.round(newDelta - oldDelta),
+                isUsd: newUsd
+            }]
+            : [
+                {
+                    accountId: oldLog.account_id,
+                    expectedVersion: oldAccCheck.account.ledger_version,
+                    deltaCash: oldUsd ? Number((-oldDelta).toFixed(2)) : Math.round(-oldDelta),
+                    isUsd: oldUsd
+                },
+                {
+                    accountId: account_id,
+                    expectedVersion: newAccCheck.account.ledger_version,
+                    deltaCash: newDelta,
+                    isUsd: newUsd
+                }
+            ];
+        statements.push(...buildAccountLockAndCashStatements(db, accountUpdates, nowKst));
 
         // --- [STEP 3] 재계산된 holdings 반영 ---
         holdingStmts.forEach(s => statements.push(s));
@@ -510,9 +751,14 @@ export async function onRequestPut(context) {
             WHERE trade_id = ?
         `).bind(trade_date, account_id, trade_type, ticker, roundQty(quantity), Number(unit_price) || 0, Number(settle_amount) || 0, Number(tax) || 0, memo || '', resolvedFxRate, trade_id));
 
-        await db.batch(statements);
-
-        return jsonResponse({ success: true, message: "수정 완료" }, 200);
+        return await executeTradeBatchWithProtection(db, {
+            statements,
+            userId: actor.user.user_id,
+            requestId,
+            requestHash,
+            nowKst,
+            successBody: { success: true, message: "수정 완료" }
+        });
 
     } catch (err) {
         console.error('[api/trade PUT] 오류:', err);
@@ -545,6 +791,16 @@ export async function onRequestDelete(context) {
         }
 
         await ensureTradeTablesReady(db);
+        const { dateTimeStr: nowKst } = getKstDateParts();
+        const requestId = extractClientRequestId(request, null);
+        const requestHash = requestId
+            ? await hashCanonicalPayload('DELETE', { trade_id: Number(trade_id) })
+            : null;
+        const idemCheck = await checkIdempotencyKey(db, actor.user.user_id, requestId, requestHash, nowKst);
+        if (idemCheck.hit) {
+            return jsonResponse(idemCheck.body, idemCheck.status);
+        }
+
         const targetLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!targetLog) {
             return jsonResponse({ success: false, error: "삭제할 내역이 존재하지 않습니다." }, 404);
@@ -580,13 +836,16 @@ export async function onRequestDelete(context) {
             holdingStmts = recomputed.stmts;
         }
 
-        // 1) 예수금 원상복구
+        // 1) 계좌 낙관적 락(ledger_version +1) 및 예수금 원상복구
         const appliedDelta = calculateDeltaCash(targetLog.trade_type, targetLog.settle_amount, targetLog.fee, targetUsd);
-        statements.push(db.prepare(
-            targetUsd
-                ? "UPDATE accounts SET cash_balance = ROUND(cash_balance - ?, 2) WHERE account_id = ?"
-                : "UPDATE accounts SET cash_balance = cash_balance - ? WHERE account_id = ?"
-        ).bind(appliedDelta, targetLog.account_id));
+        statements.push(
+            ...buildAccountLockAndCashStatements(db, [{
+                accountId: targetLog.account_id,
+                expectedVersion: accCheck.account.ledger_version,
+                deltaCash: targetUsd ? Number((-appliedDelta).toFixed(2)) : Math.round(-appliedDelta),
+                isUsd: targetUsd
+            }], nowKst)
+        );
 
         // 2) 종목 잔고 반영
         holdingStmts.forEach(s => statements.push(s));
@@ -594,9 +853,14 @@ export async function onRequestDelete(context) {
         // 3) 로그 삭제
         statements.push(db.prepare("DELETE FROM trade_logs WHERE trade_id = ?").bind(trade_id));
 
-        await db.batch(statements);
-
-        return jsonResponse({ success: true, message: "삭제 완료" }, 200);
+        return await executeTradeBatchWithProtection(db, {
+            statements,
+            userId: actor.user.user_id,
+            requestId,
+            requestHash,
+            nowKst,
+            successBody: { success: true, message: "삭제 완료" }
+        });
 
     } catch (err) {
         console.error('[api/trade DELETE] 오류:', err);

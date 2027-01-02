@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    AUTH_CONFIG_ERROR_CODE,
+    SessionConfigError,
     createSignedSessionToken,
     verifySession,
     verifyCronOrAdmin
@@ -196,6 +198,89 @@ test('USD 소수점 수량 및 현금 증감 반올림 계산', () => {
     assert.equal(replayed.state.quantity, 1.5);
     assert.equal(replayed.state.total_buy_amount, 157.5);
     assert.equal(replayed.state.avg_buy_price, 105);
+});
+
+test('SESSION_SECRET 누락·공백 시 발급·검증 모두 500 AUTH_CONFIG_ERROR로 중단 (다른 시크릿 폴백 차단)', async () => {
+    const envOnlyOtherSecrets = {
+        AUTH_SECRET: 'other-auth-secret',
+        CRON_SECRET: 'other-cron-secret',
+        JWT_SECRET: 'other-jwt-secret'
+    };
+
+    await assert.rejects(
+        () => createSignedSessionToken({ user_id: 'workerant01' }, envOnlyOtherSecrets, 3600),
+        (err) => err instanceof SessionConfigError && err.status === 500 && err.code === AUTH_CONFIG_ERROR_CODE
+    );
+
+    await assert.rejects(
+        () => createSignedSessionToken({ user_id: 'workerant01' }, { SESSION_SECRET: '   ' }, 3600),
+        (err) => err instanceof SessionConfigError && err.status === 500 && err.code === AUTH_CONFIG_ERROR_CODE
+    );
+
+    const verifyMissing = await verifySession(makeRequestWithCookie('auth_token=abc.def'), envOnlyOtherSecrets);
+    assert.equal(verifyMissing.valid, false);
+    assert.equal(verifyMissing.status, 500);
+    assert.equal(verifyMissing.code, AUTH_CONFIG_ERROR_CODE);
+
+    const verifyBlank = await verifySession(makeRequestWithCookie(''), { SESSION_SECRET: '   ' });
+    assert.equal(verifyBlank.valid, false);
+    assert.equal(verifyBlank.status, 500);
+    assert.equal(verifyBlank.code, AUTH_CONFIG_ERROR_CODE);
+});
+
+test('과거 날짜 매수 추가 시 시간순 원장 재생 결과(16주, 3,200원, 평단 200원) 검증', () => {
+    const logs = [
+        { trade_id: 1, trade_date: '2027-01-01', trade_type: '매수', quantity: 10, settle_amount: 1000 },
+        { trade_id: 2, trade_date: '2027-01-02', trade_type: '매도', quantity: 4, settle_amount: 480 },
+        { trade_id: Number.MAX_SAFE_INTEGER, trade_date: '2027-01-01', trade_type: '매수', quantity: 10, settle_amount: 3000 }
+    ];
+    const replayed = replayHoldingFromLogs(logs, { isUsd: false, strict: true });
+    assert.equal(replayed.ok, true);
+    assert.equal(replayed.state.quantity, 16);
+    assert.equal(replayed.state.total_buy_amount, 3200);
+    assert.equal(replayed.state.avg_buy_price, 200);
+});
+
+test('명시적 기초잔고(baseline) 보존 시 일부·전량 매도 삭제 및 익일 매수 정합성 검증', () => {
+    const baseline = { quantity: 10, total_buy_amount: 1000 };
+    const sell4 = { trade_id: 10, trade_date: '2027-01-02', trade_type: '매도', quantity: 4, settle_amount: 480 };
+    const buy1 = { trade_id: 11, trade_date: '2027-01-03', trade_type: '매수', quantity: 1, settle_amount: 100 };
+
+    // 일부 매도 후 삭제 -> 기초잔고 10주·1,000원 복원
+    const afterDeletePartial = replayHoldingFromLogs([], { isUsd: false, baseline, strict: true });
+    assert.equal(afterDeletePartial.ok, true);
+    assert.equal(afterDeletePartial.state.quantity, 10);
+    assert.equal(afterDeletePartial.state.total_buy_amount, 1000);
+
+    // 일부 매도 후 익일 1주 매수 -> 7주·700원 (3주 회귀 방지)
+    const afterNextBuy = replayHoldingFromLogs([sell4, buy1], { isUsd: false, baseline, strict: true });
+    assert.equal(afterNextBuy.ok, true);
+    assert.equal(afterNextBuy.state.quantity, 7);
+    assert.equal(afterNextBuy.state.total_buy_amount, 700);
+    assert.equal(afterNextBuy.state.avg_buy_price, 100);
+
+    // 전량 매도 후 삭제 -> 기초잔고 10주·1,000원 복원
+    const afterDeleteFull = replayHoldingFromLogs([], { isUsd: false, baseline, strict: true });
+    assert.equal(afterDeleteFull.ok, true);
+    assert.equal(afterDeleteFull.state.quantity, 10);
+    assert.equal(afterDeleteFull.state.total_buy_amount, 1000);
+});
+
+test('최초 매수 이전 날짜 매도 차단 및 같은 날짜 trade_id 보조 정렬 검증', () => {
+    const earlySell = replayHoldingFromLogs([
+        { trade_id: 1, trade_date: '2027-01-02', trade_type: '매수', quantity: 10, settle_amount: 1000 },
+        { trade_id: 2, trade_date: '2027-01-01', trade_type: '매도', quantity: 1, settle_amount: 120 }
+    ], { isUsd: false, strict: true });
+    assert.equal(earlySell.ok, false);
+
+    // 같은 날짜에 trade_id 1(매수) -> trade_id 2(매도) 순서는 허용
+    const sameDayOk = replayHoldingFromLogs([
+        { trade_id: 2, trade_date: '2027-01-01', trade_type: '매도', quantity: 4, settle_amount: 480 },
+        { trade_id: 1, trade_date: '2027-01-01', trade_type: '매수', quantity: 10, settle_amount: 1000 }
+    ], { isUsd: false, strict: true });
+    assert.equal(sameDayOk.ok, true);
+    assert.equal(sameDayOk.state.quantity, 6);
+    assert.equal(sameDayOk.state.total_buy_amount, 600);
 });
 
 test('두벌식 한영 변환 및 SHA-256 해시 일관성', async () => {

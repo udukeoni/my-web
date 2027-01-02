@@ -17,15 +17,24 @@ jobs:
     steps:
       - name: 네이버 주가 최신 종가 동기화
         run: |
-          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-prices" \
-            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
+          resp=$(curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-prices" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}")
+          echo "$resp"
+          echo "$resp" | jq -e '.success == true' > /dev/null
 
       - name: 당일 일별 최종 자산 영구 저장
         run: |
-          curl -fsS -X POST "https://sleepingant.pages.dev/api/snapshot-daily" \
-            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
+          resp=$(curl -fsS -X POST "https://sleepingant.pages.dev/api/snapshot-daily" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}")
+          echo "$resp"
+          echo "$resp" | jq -e '.success == true' > /dev/null
 
+  sync-dividends:
+    runs-on: ubuntu-latest
+    steps:
       - name: 종목별 배당·분배금 이력 동기화 (20시간 TTL 캐시)
         run: |
-          curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-dividends" \
-            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" || true
+          resp=$(curl -fsS -X POST "https://sleepingant.pages.dev/api/sync-dividends" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}")
+          echo "$resp"
+          echo "$resp" | jq -e '.success == true' > /dev/null

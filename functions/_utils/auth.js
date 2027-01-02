@@ -3,8 +3,16 @@
 
 export const AUTH_COOKIE_NAME = 'auth_token';
 export const AUTH_SESSION_MAX_AGE_SEC = 3600; // 1시간
+export const AUTH_CONFIG_ERROR_CODE = 'AUTH_CONFIG_ERROR';
 
-const DEV_FALLBACK_SECRET = 'sleepingant-dev-local-session-secret-v1';
+export class SessionConfigError extends Error {
+    constructor(message = '서버 인증 설정(SESSION_SECRET)이 구성되지 않았습니다.') {
+        super(message);
+        this.name = 'SessionConfigError';
+        this.status = 500;
+        this.code = AUTH_CONFIG_ERROR_CODE;
+    }
+}
 
 export function jsonResponse(body, status = 200, extraHeaders = {}) {
     const headers = new Headers({
@@ -39,14 +47,11 @@ export function parseCookies(cookieHeader) {
 }
 
 function getSessionSecret(env) {
-    const raw = String(
-        env?.SESSION_SECRET ||
-        env?.AUTH_SECRET ||
-        env?.CRON_SECRET ||
-        env?.JWT_SECRET ||
-        ''
-    ).trim();
-    return raw || DEV_FALLBACK_SECRET;
+    const raw = String(env?.SESSION_SECRET || '').trim();
+    if (!raw) {
+        throw new SessionConfigError();
+    }
+    return raw;
 }
 
 function bytesToHex(bytes) {
@@ -134,6 +139,18 @@ export async function createSignedSessionToken(payload, env, maxAgeSec = AUTH_SE
  * 요청 쿠키의 auth_token 서명과 만료시간을 검증한다.
  */
 export async function verifySession(request, env) {
+    let secret;
+    try {
+        secret = getSessionSecret(env);
+    } catch (err) {
+        return {
+            valid: false,
+            status: 500,
+            code: AUTH_CONFIG_ERROR_CODE,
+            error: err.message
+        };
+    }
+
     const cookies = parseCookies(request.headers.get('Cookie') || '');
     const token = cookies[AUTH_COOKIE_NAME];
     if (!token) {
@@ -152,7 +169,7 @@ export async function verifySession(request, env) {
     }
 
     try {
-        const expectedSig = await hmacSha256Hex(encodedPayload, getSessionSecret(env));
+        const expectedSig = await hmacSha256Hex(encodedPayload, secret);
         if (!timingSafeEqual(sigHex.toLowerCase(), expectedSig)) {
             return { valid: false, status: 401, error: '세션 서명 검증에 실패했습니다. 다시 로그인해 주세요.' };
         }
@@ -180,7 +197,7 @@ export async function verifySession(request, env) {
  */
 export async function resolveCurrentUser(db, session) {
     const dbUser = await db.prepare(
-        'SELECT user_id, nickname, role, status, email_verified, is_locked, must_change_password FROM users WHERE user_id = ?'
+        'SELECT user_id, email, nickname, role, status, email_verified, is_locked, must_change_password FROM users WHERE user_id = ?'
     ).bind(session.user_id).first();
 
     if (!dbUser) {
@@ -215,7 +232,7 @@ export async function requireAuthenticatedUser(context) {
     const { request, env } = context;
     const auth = await verifySession(request, env);
     if (!auth.valid) {
-        return { ok: false, status: auth.status, error: auth.error };
+        return { ok: false, status: auth.status, code: auth.code, error: auth.error };
     }
     return await resolveCurrentUser(env.DB, auth.session);
 }
@@ -239,16 +256,22 @@ export async function verifyCronOrAdmin(context) {
         return { ok: true, via: 'cron_secret', actorId: 'cron' };
     }
 
-    const auth = await verifySession(request, env);
-    if (auth.valid) {
-        const actor = await resolveCurrentUser(env.DB, auth.session);
-        if (!actor.ok) {
-            return { ok: false, status: actor.status, error: actor.error };
+    const cookies = parseCookies(request.headers.get('Cookie') || '');
+    if (cookies[AUTH_COOKIE_NAME]) {
+        const auth = await verifySession(request, env);
+        if (auth.valid) {
+            const actor = await resolveCurrentUser(env.DB, auth.session);
+            if (!actor.ok) {
+                return { ok: false, status: actor.status, error: actor.error };
+            }
+            if (!actor.isAdmin) {
+                return { ok: false, status: 403, error: '관리자(ADMIN) 권한이 필요합니다.' };
+            }
+            return { ok: true, via: 'admin_session', actorId: actor.user.user_id, actor };
         }
-        if (!actor.isAdmin) {
-            return { ok: false, status: 403, error: '관리자(ADMIN) 권한이 필요합니다.' };
+        if (auth.status === 500) {
+            return { ok: false, status: 500, code: auth.code, error: auth.error };
         }
-        return { ok: true, via: 'admin_session', actorId: actor.user.user_id, actor };
     }
 
     return {

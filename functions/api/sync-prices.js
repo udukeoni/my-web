@@ -57,8 +57,9 @@ export async function onRequestPost(context) {
         });
 
     } catch (err) {
+        console.error('[api/sync-prices] 예외:', err.message);
         return new Response(JSON.stringify({ success: false, error: err.message }), {
-            status: 200,
+            status: 500,
             headers: { "Content-Type": "application/json; charset=UTF-8" }
         });
     }

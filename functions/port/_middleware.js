@@ -22,6 +22,12 @@ export async function onRequest(context) {
     // HMAC-SHA256 서명 및 만료시각 검증
     const auth = await verifySession(request, env);
     if (!auth.valid) {
+        if (auth.status === 500) {
+            return new Response(auth.error || '서버 인증 설정 오류', {
+                status: 500,
+                headers: { 'Content-Type': 'text/plain; charset=UTF-8', 'Cache-Control': 'no-store' }
+            });
+        }
         const loginUrl = new URL('/?login=1', request.url);
         const isStaticAsset = /\.(js|css|map|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|json)$/i.test(pathname);
         if (!isStaticAsset && pathname.startsWith('/port/')) {

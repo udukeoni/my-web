@@ -327,6 +327,9 @@ export async function onRequestGet(context) {
     const { request, env } = context;
     const auth = await verifySession(request, env);
     if (!auth.valid) {
+        if (auth.status === 500) {
+            return jsonResponse({ loggedIn: false, code: auth.code, error: auth.error }, 500);
+        }
         return jsonResponse({ loggedIn: false }, 200);
     }
 

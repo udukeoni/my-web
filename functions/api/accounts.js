@@ -1,6 +1,6 @@
 // functions/api/accounts.js
 import { refreshUserTodayAllSnapshot } from '../_utils/valuation.js';
-import { verifySession } from '../_utils/auth.js';
+import { requireAuthenticatedUser } from '../_utils/auth.js';
 
 const ALLOWED_BROKERS = ['증권사', '은행', '저축은행'];
 
@@ -31,42 +31,16 @@ function normalizeAccountType(accountType) {
     return raw;
 }
 
-// DB 기준 현재 사용자 권한/상태 확인
-async function resolveCurrentUser(db, session) {
-    const dbUser = await db.prepare(
-        "SELECT user_id, nickname, role, status FROM users WHERE user_id = ?"
-    ).bind(session.user_id).first();
-
-    if (!dbUser) {
-        return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
-    }
-
-    if (dbUser.status === 'BLOCKED') {
-        return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
-    }
-
-    if (String(dbUser.role || '').toUpperCase() === 'NPC') {
-        return { ok: false, status: 403, error: 'NPC 계정은 접근할 수 없습니다.' };
-    }
-
-    const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
-    return { ok: true, user: dbUser, isAdmin };
-}
-
 // 1. 사용자별 개설 계좌 목록 조회 (GET /api/accounts?user_id=...)
 export async function onRequestGet(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
 
         const url = new URL(request.url);
         const requestedUserId = String(url.searchParams.get('user_id') || actor.user.user_id).trim();
@@ -107,17 +81,13 @@ export async function onRequestPost(context) {
     const { request, env } = context;
 
     // 1. HMAC 서명 세션 검증 및 사용자 상태 확인
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
         const currentUserId = actor.user.user_id;
         const body = await request.json();
         const { account_name, broker, account_type } = body;
@@ -195,17 +165,13 @@ export async function onRequestPost(context) {
 // 3. 계좌명 수정 (PUT /api/accounts)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
 
         const body = await request.json().catch(() => ({}));
         const accountId = String(body.account_id || '').trim();
@@ -267,17 +233,13 @@ export async function onRequestPut(context) {
 // 4. 계좌 및 연관 데이터 일괄 삭제 (DELETE /api/accounts?account_id=...&user_id=...)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return jsonResponse({ success: false, error: actor.error }, actor.status);
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return jsonResponse({ success: false, error: actor.error }, actor.status);
-        }
 
         const url = new URL(request.url);
         const accountId = String(url.searchParams.get('account_id') || '').trim();

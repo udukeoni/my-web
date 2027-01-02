@@ -6,7 +6,7 @@
 
 import { getKstDateParts, normalizeAccountType } from '../../_utils/valuation.js';
 import { ensureAnonBoardTables, verifyAnonSessionCookie } from '../anon-board.js';
-import { verifySession } from '../../_utils/auth.js';
+import { requireAuthenticatedUser } from '../../_utils/auth.js';
 
 const ALLOWED_TRADE_TYPES = new Set(['매수', '매도', '분배금', '배당금', '이자', '입금', '출금']);
 
@@ -222,29 +222,14 @@ async function findBlockedAnonSession(db, candidateIds) {
 
 export async function onRequestPost(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return jsonResponse({ success: false, error: auth.error }, auth.status);
+    const authActor = await requireAuthenticatedUser(context);
+    if (!authActor.ok) {
+        return jsonResponse({ success: false, error: authActor.error }, authActor.status);
     }
 
     try {
         const db = env.DB;
-        const actor = await db.prepare(
-            'SELECT user_id, email, nickname, role, status, email_verified FROM users WHERE user_id = ?'
-        ).bind(auth.session.user_id).first();
-
-        if (!actor) {
-            return jsonResponse({ success: false, error: '유효하지 않은 사용자 세션입니다.' }, 401);
-        }
-        if (actor.status === 'BLOCKED') {
-            return jsonResponse({ success: false, error: '정지(차단)된 계정은 이용할 수 없습니다.' }, 403);
-        }
-        if (actor.status === 'PENDING' || Number(actor.email_verified ?? 1) === 0) {
-            return jsonResponse({ success: false, error: '이메일 인증 완료 후 이용할 수 있습니다.' }, 403);
-        }
-        if (String(actor.role || '').toUpperCase() === 'NPC') {
-            return jsonResponse({ success: false, error: 'NPC 계정은 이용할 수 없습니다.' }, 403);
-        }
+        const actor = authActor.user;
 
         const body = await request.json().catch(() => ({}));
 

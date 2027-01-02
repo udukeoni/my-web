@@ -1,50 +1,26 @@
 // functions/api/admin-users.js
 import { convertKorToEngKey, hashPassword } from '../_utils/password.js';
 import { getKstDateTimeString } from '../_utils/mail.js';
-import { verifySession } from '../_utils/auth.js';
-
-// DB 기준 현재 사용자 권한/상태 확인
-async function resolveCurrentUser(db, session) {
-    const dbUser = await db.prepare(
-        "SELECT user_id, nickname, role, status FROM users WHERE user_id = ?"
-    ).bind(session.user_id).first();
-
-    if (!dbUser) {
-        return { ok: false, status: 401, error: '유효하지 않은 사용자 세션입니다.' };
-    }
-
-    if (dbUser.status === 'BLOCKED') {
-        return { ok: false, status: 403, error: '정지(차단)된 계정은 접근할 수 없습니다.' };
-    }
-
-    if (String(dbUser.role || '').toUpperCase() === 'NPC') {
-        return { ok: false, status: 403, error: 'NPC 계정은 접근할 수 없습니다.' };
-    }
-
-    const isAdmin = dbUser.role === 'ADMIN' || dbUser.user_id === 'antmaster84';
-    return { ok: true, user: dbUser, isAdmin };
-}
+import {
+    AUTH_SESSION_MAX_AGE_SEC,
+    buildAuthCookieHeader,
+    createSignedSessionToken,
+    requireAuthenticatedUser
+} from '../_utils/auth.js';
 
 // 1. 회원 목록 및 감사 로그 조회 (GET)
 export async function onRequestGet(context) {
-    const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return new Response(JSON.stringify({ success: false, error: auth.error }), {
-            status: auth.status,
+    const { env } = context;
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return new Response(JSON.stringify({ success: false, error: actor.error }), {
+            status: actor.status,
             headers: { 'Content-Type': 'application/json; charset=UTF-8' }
         });
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return new Response(JSON.stringify({ success: false, error: actor.error }), {
-                status: actor.status,
-                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-            });
-        }
 
         const isAdmin = actor.isAdmin;
         const currentUserId = actor.user.user_id;
@@ -141,23 +117,16 @@ export async function onRequestGet(context) {
 // 2. 회원 정보 수정 및 상태 변경(정지/해제) (PUT)
 export async function onRequestPut(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return new Response(JSON.stringify({ success: false, error: auth.error }), {
-            status: auth.status,
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return new Response(JSON.stringify({ success: false, error: actor.error }), {
+            status: actor.status,
             headers: { 'Content-Type': 'application/json; charset=UTF-8' }
         });
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return new Response(JSON.stringify({ success: false, error: actor.error }), {
-                status: actor.status,
-                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-            });
-        }
 
         const isAdmin = actor.isAdmin;
         const body = await request.json();
@@ -371,18 +340,16 @@ export async function onRequestPut(context) {
             'Cache-Control': 'no-cache'
         };
 
-        // 본인 계정 수정 시 세션 쿠키의 닉네임·비밀번호 변경 상태 동기화
+        // 본인 계정 수정 시 HMAC-SHA256 서명 세션 쿠키의 닉네임·비밀번호 변경 상태 동기화 (타인 수정 시 세션 미변경)
         if (user_id === actor.user.user_id) {
             const nextMustChange = passwordChanged ? false : (Number(targetUser.must_change_password || 0) === 1);
-            const refreshedPayload = JSON.stringify({
+            const refreshedToken = await createSignedSessionToken({
                 user_id: actor.user.user_id,
                 nickname: updatedNickname,
                 role: actor.user.role,
-                must_change_password: nextMustChange,
-                timestamp: Date.now()
-            });
-            const refreshedToken = btoa(unescape(encodeURIComponent(refreshedPayload)));
-            responseHeaders['Set-Cookie'] = `auth_token=${refreshedToken}; Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`;
+                must_change_password: nextMustChange
+            }, env, AUTH_SESSION_MAX_AGE_SEC);
+            responseHeaders['Set-Cookie'] = buildAuthCookieHeader(request, refreshedToken, AUTH_SESSION_MAX_AGE_SEC);
         }
 
         return new Response(JSON.stringify({
@@ -403,23 +370,16 @@ export async function onRequestPut(context) {
 // 3. 회원 계정 및 연관 데이터 영구 삭제 (DELETE)
 export async function onRequestDelete(context) {
     const { request, env } = context;
-    const auth = await verifySession(request, env);
-    if (!auth.valid) {
-        return new Response(JSON.stringify({ success: false, error: auth.error }), {
-            status: auth.status,
+    const actor = await requireAuthenticatedUser(context);
+    if (!actor.ok) {
+        return new Response(JSON.stringify({ success: false, error: actor.error }), {
+            status: actor.status,
             headers: { 'Content-Type': 'application/json; charset=UTF-8' }
         });
     }
 
     try {
         const db = env.DB;
-        const actor = await resolveCurrentUser(db, auth.session);
-        if (!actor.ok) {
-            return new Response(JSON.stringify({ success: false, error: actor.error }), {
-                status: actor.status,
-                headers: { 'Content-Type': 'application/json; charset=UTF-8' }
-            });
-        }
 
         if (!actor.isAdmin) {
             return new Response(JSON.stringify({ success: false, error: '회원 삭제는 관리자 전용 기능입니다.' }), {

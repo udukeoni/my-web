@@ -60,6 +60,6 @@ export async function onRequestPost(context) {
         });
     } catch (err) {
         console.error('[api/sync-dividends] 예외:', err.message);
-        return json({ success: false, error: err.message }, 200);
+        return json({ success: false, error: err.message }, 500);
     }
 }

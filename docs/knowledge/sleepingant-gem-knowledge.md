@@ -5,7 +5,7 @@
 - **로컬 워크스페이스**: `D:\my-web`
 - **인프라 스택**: Cloudflare Pages + Cloudflare Pages Functions + Cloudflare D1 (`portfolio-db`) + GitHub Actions
 - **프론트엔드 스택**: Vanilla HTML/JS, Tailwind CSS (CDN), Pretendard 폰트, ApexCharts, SheetJS(xlsx, CDN 폴백), 인라인 SVG (FontAwesome CDN 폴백 병행)
-- **문서 기준 시점**: 2026-12-26 (전체 재검증 기준, 최신 코드 커밋 `501a5f2` / `2026-12-26-008`)
+- **문서 기준 시점**: 2027-01-02 (증분 최신화 기준, 최신 코드 커밋 `88bf8c4` / `2027-01-02-004`)
 - **관련 기준 문서**:
   - 아키텍처·API 매핑: [architecture.md](file:///D:/my-web/docs/knowledge/architecture.md)
   - D1 스키마 명세: [db-schema.md](file:///D:/my-web/docs/knowledge/db-schema.md)
@@ -13,7 +13,7 @@
 
 ---
 
-## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2026-12-26)
+## 1. `my-web` 최근 핵심 변경사항 요약 (2026-12-06 ~ 2027-01-02)
 
 1. **인증 및 보안 체계 전환 (ID/PW + 이메일 인증 + IP 자동 차단)**:
    - 2026-12-05 Google OAuth 단일 인증에서 `9ce4dda` / `931d10e`(2026-12-06) 커밋을 거쳐 **ID/PW + 5자리 이메일 인증(`POST /api/register`, `POST /api/email-verify`, `POST /api/auth`)** 체계로 복원 및 단일화(`functions/api/auth/google.js` 제거).
@@ -64,6 +64,16 @@
     - **로컬 포트폴리오 및 미들웨어 정적 자산 허용 (`2e3588c`, `e2e7a6a`, `88c869a`, `501a5f2`)**: 비로그인 전용 `port/anon-portfolio.html`·`port/js/anon-portfolio.js`(`localStorage` `sleepingant_anon_portfolio_v1`)를 신설하고, 미들웨어 공개 허용 목록에 `/port/anon-portfolio.html`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`를 추가. 이후 '익명' 문구를 제거해 기본 계좌명을 `'일반계좌'`, 상단 배지를 `'로컬'`로 정리하고 JSON 내보내기/가져오기 버튼을 제거.
     - **`anon_*` 테이블 분리 및 차단 세션 403 거절 (`ff54404`)**: `sql/anon-tables.sql`(`anon_members`, `anon_accounts`, `anon_holdings`, `anon_trade_logs`, `anon_import_batches`) 분리 스키마와 `POST /api/anon-portfolio/import` 멱등 이관을 신설해 기존 회원 테이블 비오염을 보장하며, `anon_sessions` 차단 상태 확인 시 HTTP 403으로 이관을 거절.
     - **회원 첫 진입 로컬 가져오기 팝업 (`501a5f2`)**: 회원 포트폴리오(`port/portfolio.html`, `port/js/app.js`) 첫 진입 시 DB 데이터 미존재 & 유효 로컬 데이터 존재 조건에서 `#localPortfolioImportDialog` 팝업과 KST 기준 오늘 하루 숨김 처리를 제공.
+11. **관리자 신뢰 기기 · 개미빌리지 Workers Cron 이관 · 로컬 로그인 UX 핫픽스 (2026-12-29 ~ 2027-01-01)**:
+    - **관리자 신뢰 기기 쿠키 (`407b8b8`)**: `functions/_utils/trusted-devices.js`를 추가해 LTE 등 유동 IP 환경에서도 신뢰 기기 쿠키(90일) 기반으로 메인 포트폴리오 아이콘 노출 지원.
+    - **개미빌리지 정기 스케줄 Cloudflare Workers Cron 이관 (`c455b3e`)**: 개미빌리지 정기 실행을 Cloudflare Workers Cron 체계로 이관.
+    - **로컬 포트폴리오 로그인·이관 모달 핫픽스 (`e30efdb`, `870039d`)**: 비관리자 방문자의 `?login=1` 로그인 모달 오픈 차단 분기를 제거하고, `_middleware.js` 리다이렉트 시 `next` 쿼리 보존 및 로컬 포트폴리오 상단 버튼 라벨을 `'로그인'`으로 통일.
+12. **인증·세션 Fail-Closed 강화 · 기초잔고 영구 보존 · 거래 계산 엔진 시간순 통합 · 동시성 제어 (2027-01-01 ~ 2027-01-02)**:
+    - **공용 HMAC-SHA256 인증 모듈 (`929c138`, `b377c44`)**: `functions/_utils/auth.js`로 서명 세션 쿠키(`createSignedSessionToken`, `verifySession`, `requireAuthenticatedUser`, `verifyCronOrAdmin`)를 통합. `SESSION_SECRET` 단일 키 전용(누락·공백 시 `500 AUTH_CONFIG_ERROR` Fail-Closed), `admin-users.js` 본인 수정 서명 쿠키 재발급 통일, `accounts.js`·`admin-users.js`·`anon-portfolio/import.js` 잠금·정지·미인증·NPC 일괄 `403` 차단 적용.
+    - **배치 오류 감지 강화 (`b377c44`)**: `sync-prices.js`·`sync-dividends.js` 예외 응답을 HTTP `500`으로 수정하고 `.github/workflows/sync-prices.yml`에서 `|| true` 제거·`sync-dividends` 독립 Job 분리·`jq -e '.success == true'` 본문 검증 추가.
+    - **영구 기초잔고(`holding_baselines`) 및 거래 계산 엔진 시간순 통합 (`b698849`)**: 원격 D1 사전 진단(42건, 불일치·복원불가 0건) 및 백업 후 `sql/migrate_holding_baselines.sql`로 42건(`CONFIRMED_SEED` 31건, `CONFIRMED_ZERO` 11건)을 멱등 백필. `functions/_utils/trade-engine.js`와 `functions/api/trade.js`(`POST`/`PUT`/`DELETE`)를 확정 기초잔고 기반 시간순 원장 재계산으로 단일화하고, `anon-portfolio/import.js` 중복 계산 함수를 공용 엔진으로 통합.
+    - **거래 멱등성 및 계좌별 낙관적 동시성 제어 (`88bf8c4`)**: `sql/migrate_trade_concurrency.sql`(`accounts.ledger_version`, `trade_idempotency_keys`, `trade_ledger_locks`)을 원격 D1에 적용. 동일 요청 ID 재전송 시 `200` 재응답·내용 변경 시 `409` 차단, `trade_ledger_locks` 1행 유지 방식의 원자적 충돌 롤백(`409`) 및 프론트엔드 `client_request_id`·중복 전송 가드(`port/js/app.js?v=49`) 도입.
+    - **자동화 테스트 체계 구축 (`929c138`, `b377c44`, `b698849`, `88bf8c4`)**: `tests/core-security-and-trade.test.mjs`(단위 테스트) 및 `tests/api-auth-and-trade.integration.test.mjs`(로컬 `node:sqlite` D1 어댑터 기반 API 통합 테스트) 24/24 통과.
 
 ---
 
@@ -72,12 +82,12 @@
 - **Cloudflare Pages + Functions**: `wrangler.toml`(`name = "my-web"`, `pages_build_output_dir = "."`, D1 바인딩 `DB` → `portfolio-db`).
 - **GitHub Actions 무인 배치 (`.github/workflows/*.yml` 실제 cron 기준)**:
   - `daily_fgi.yml`: UTC `0 3,9,15,21 * * *` (KST 00:00, 06:00, 12:00, 18:00) → `POST /api/sync-fgi`
-  - `sync-prices.yml`: UTC `17 21 * * *` (KST 06:17, 미장 마감 후) & `47 6 * * *` (KST 15:47, 국장 마감 후) → `POST /api/sync-prices` → `POST /api/snapshot-daily` → `POST /api/sync-dividends`
+  - `sync-prices.yml`: UTC `17 21 * * *` (KST 06:17, 미장 마감 후) & `47 6 * * *` (KST 15:47, 국장 마감 후) → `sync-daily` Job (`POST /api/sync-prices` → `POST /api/snapshot-daily`) + 독립 `sync-dividends` Job (`POST /api/sync-dividends`), 모든 응답 `jq -e '.success == true'` 검증
   - `sync-interest-rates.yml`: UTC `0 0 * * *` (매일 KST 09:00) → `POST /api/sync-interest-rates`
   - `village-ants-advice.yml`: UTC `0 1 * * 1-5` (평일 KST 10:00) → `POST /api/village-ants?action=batch_advice` (`legend_ant_advice_locks` 장중 1일 1회 하드 잠금, `x-cron-secret`)
   - `village-ants-intraday.yml`: UTC `17 1 * * 1-5`, `3 2 * * 1-5`, `17 4 * * 1-5`, `47 5 * * 1-5` (평일 KST 10:17·11:03·13:17·14:47 4회 체크포인트) → `POST /api/village-ants?action=auto_turn` (KRX 정규장 하드 차단 + `legend_ant_auto_locks` 원자적 당일 1회 멱등 락)
 - **로컬 D1 동기화 (`scripts/sync-d1.ps1`)**: 원격 D1 덤프(`backups/d1/`) → 로컬 D1 초기화·반영 → 14일 초과 백업 자동 정리 (`register-d1-sync-task.ps1`로 매일 23:30 작업 스케줄러 등록 가능).
-- **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간)를 검증하며 미인증 시 `/?login=1`로 리다이렉트(`/port/policy.html`, `/port/policy`는 공개 허용).
+- **미들웨어 및 세션**: `/port/*`는 `functions/port/_middleware.js`에서 HMAC-SHA256 서명 `auth_token` 쿠키(`HttpOnly; Secure; SameSite=Lax`, 1시간, `SESSION_SECRET` 단일 키)를 검증하며 미인증 시 `/?login=1&next=...`로 리다이렉트, `SESSION_SECRET` 누락 시 `500` 반환(`/port/policy.html`, `/port/anon-portfolio.html`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`는 공개 허용).
 
 > 전체 디렉토리 트리, 인증 상세 흐름, API 27종 전체 매핑은 [architecture.md](file:///D:/my-web/docs/knowledge/architecture.md)를 참조하세요.
 
@@ -85,7 +95,7 @@
 
 ## 3. D1 (`portfolio-db`) 테이블 구성 요약
 
-- **포트폴리오·시세**: `accounts`, `assets`, `holdings`, `trade_logs`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
+- **포트폴리오·시세·거래 정합성**: `accounts`(`ledger_version` 포함), `assets`, `holdings`, `holding_baselines`, `trade_logs`, `trade_idempotency_keys`, `trade_ledger_locks`, `rebalance_settings`, `daily_snapshots`, `intraday_snapshots`, `price_cache`, `fgi_data`, `account_interest_rates`, `dividend_history`
 - **사용자·보안·커뮤니티**: `users`, `login_logs`, `blocked_ips`, `email_verifications`, `site_settings`, `admin_messages`, `suggestion_posts`, `suggestion_comments`
 - **개미빌리지 NPC·아바타·접속자·조언·락**: `legend_ant_logs`, `legend_ant_timetables` (`sql/migrate_village_ants.sql`), `legend_ant_preferences`, `legend_ant_presence`, `legend_ant_advice_logs`, `legend_ant_auto_locks`, `legend_ant_advice_locks` (런타임 자동 보장)
 - **익명 게시판·로컬 포트폴리오 분리 이관**: `anon_sessions`, `anon_posts` (`anon-board.js` 런타임 보장), `anon_members`, `anon_accounts`, `anon_holdings`, `anon_trade_logs`, `anon_import_batches` (`sql/anon-tables.sql` 및 `anon-portfolio/import.js` 런타임 보장)

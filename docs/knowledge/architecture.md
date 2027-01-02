@@ -1,6 +1,6 @@
 # my-web (`sleepingant`) 아키텍처 기준 문서
 
-- **최종 갱신일**: 2026-12-26 (전체 재검증 기준, 최신 코드 커밋: `501a5f2` / `2026-12-26-008`)
+- **최종 갱신일**: 2027-01-02 (증분 최신화 기준, 최신 코드 커밋: `88bf8c4` / `2027-01-02-004`)
 - **운영 URL**: `https://sleepingant.pages.dev`
 - **로컬 워크스페이스**: `D:\my-web`
 
@@ -57,6 +57,9 @@ D:\my-web
 ├── functions/                           # Cloudflare Pages Functions
 │   ├── port/_middleware.js              # /port/* 세션 쿠키(auth_token) 검증 게이트웨이 (/port/policy.html, /port/anon-portfolio.html, /port/css/dashboard.css, /port/js/anon-portfolio.js 예외)
 │   ├── _utils/
+│   │   ├── auth.js                      # HMAC-SHA256 서명 세션 발급·검증(SESSION_SECRET 단일 키 Fail-Closed), DB 사용자 상태·권한 검증, CRON 시크릿 검증
+│   │   ├── trade-engine.js              # 거래 입력 검증, 예수금 증감 계산, 확정 기초잔고 기반 시간순 원장 재계산 공용 엔진
+│   │   ├── trusted-devices.js           # 관리자 신뢰 기기 쿠키(90일) 발급·검증 유틸
 │   │   ├── quotes.js                    # 국내/해외 시세 & USD/KRW 환율 4계층 캐시
 │   │   ├── valuation.js                 # 계좌·종합 자산 평가 및 NPC 초기 계좌/스냅샷 보장 공용 로직
 │   │   ├── dividends.js                 # 배당 이력 수집/캐시/예상 분배금 계산
@@ -65,11 +68,12 @@ D:\my-web
 │   │   ├── ip-blocks.js                 # IP 차단 테이블 보장·만료(12시간) 정리 유틸
 │   │   └── board-filter.js              # 건의 게시판 순수 텍스트·보안 필터링
 │   └── api/                             # 서버리스 API 엔드포인트 (아래 4절 참조)
-├── sql/                                 # 스키마 및 마이그레이션 SQL (create_*, migrate_*, schema.sql, seed*.sql)
+├── sql/                                 # 스키마 및 마이그레이션 SQL (create_*, migrate_*, diagnose_holding_baselines.sql 등)
+├── tests/                               # Node 내장 테스트(node --test): core-security-and-trade.test.mjs, api-auth-and-trade.integration.test.mjs
 ├── scripts/
 │   ├── sync-d1.ps1                      # 원격 D1 export → 로컬 D1 초기화·반영 → 14일 초과 백업 정리
 │   └── register-d1-sync-task.ps1        # Windows 작업 스케줄러(MyWeb-D1-Daily-Sync, 매일 23:30) 등록
-└── docs/                                # 프로젝트 문서 및 past_knowledge/ 아카이브
+└── docs/                                # 프로젝트 문서(knowledge/ 최신 4종, Gemini-Docs/plans/, GPT-Docs/, past_knowledge/ 아카이브)
 ```
 
 ---
@@ -85,10 +89,11 @@ D:\my-web
    - 비밀번호 3회 실패 후 4회차 시도 시 `is_locked = 1`, `status = 'LOCKED'` 전환 및 `admin_messages`에 `UNLOCK_REQUEST` 쪽지 자동 생성.
    - 동일 IP에서 5분 내 로그인 5회 이상 실패 시 `blocked_ips`에 12시간 자동 차단 등록(`SYSTEM_AUTO`).
    - NPC 계정(`role = 'NPC'`)은 로그인 원천 차단.
-2. **세션 쿠키 & 미들웨어 (`functions/port/_middleware.js`, `GET /api/auth`)**:
-   - 로그인 성공 시 `{ user_id, nickname, role, must_change_password, timestamp }`를 Base64 인코딩해 `auth_token` 쿠키 발급 (`Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`).
-   - `/port/*` 요청은 `_middleware.js`에서 `auth_token` 검증 후 미인증 시 `/?login=1`로 302 리다이렉트(`/port/policy.html`, `/port/policy`, `/port/anon-portfolio.html`, `/port/anon-portfolio`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`는 공개 허용).
-   - `GET /api/auth`는 D1 `users`의 실시간 `status`, `is_locked`, `email_verified`, `role`을 재확인하며 이상 시 즉시 쿠키 만료.
+2. **세션 쿠키 & 미들웨어 (`functions/_utils/auth.js`, `functions/port/_middleware.js`, `GET /api/auth`)**:
+   - 로그인·비밀번호 변경·본인 정보 수정 시 `createSignedSessionToken()`으로 `{ user_id, nickname, role, must_change_password, iat, exp, timestamp }` 페이로드에 `SESSION_SECRET` 기반 HMAC-SHA256 서명을 붙여 `auth_token` 쿠키 발급 (`Path=/; Max-Age=3600; SameSite=Lax; Secure; HttpOnly`).
+   - `SESSION_SECRET` 누락·공백 시 발급과 검증 모두 `500 AUTH_CONFIG_ERROR`로 중단(Fail-Closed)하며 `GET /api/auth`와 `_middleware.js`도 `500`을 그대로 전파.
+   - `/port/*` 요청은 `_middleware.js`에서 `verifySession()` 검증 후 미인증 시 `/?login=1&next=...`로 302 리다이렉트(`/port/policy.html`, `/port/policy`, `/port/anon-portfolio.html`, `/port/anon-portfolio`, `/port/css/dashboard.css`, `/port/js/anon-portfolio.js`는 공개 허용).
+   - `requireAuthenticatedUser()`가 D1 `users`의 실시간 `status`, `is_locked`, `email_verified`, `role`을 재확인하며 `BLOCKED`/`LOCKED`/`PENDING`/`NPC`는 일괄 `403` 차단.
 3. **회원가입·이메일 인증·비밀번호 변경**:
    - `POST /api/register`: `site_settings.signup_enabled` 확인 후 약관 동의(`terms_agreed`), ID/닉네임/이메일/비밀번호 검증 및 등록.
    - `POST /api/email-verify`: 5자리 난수 인증코드 발송 및 검증(`email_verifications`).
@@ -106,7 +111,7 @@ D:\my-web
 | `/api/change-password` | `POST` | 본인 비밀번호 변경 (`must_change_password` 해제) |
 | `/api/portfolio` | `GET` | 사용자별 격리 계좌·보유잔고·원장·리밸런싱·스냅샷·환율 조회 (ADMIN은 NPC·전체 타 유저 조회, 비관리자는 `site_settings` 2단 권한 내 본인(`SELF`)만 허용·타인 403 차단) |
 | `/api/accounts` | `POST` | 신규 계좌 개설 (투자 계좌는 `rebalance_settings`에 `CASH` 10% 기본값 생성) |
-| `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + `accounts.cash_balance`·`holdings`(동일 종목 순차 계산으로 이중 차감 방지)·`assets` 원자적 배치 갱신 (`fx_rate` 기록 지원) |
+| `/api/trade` | `POST` / `PUT` / `DELETE` | 거래원장 CRUD + 확정 기초잔고(`holding_baselines`) 기반 시간순 원장 재계산(`trade-engine.js`) + `client_request_id` 멱등성(`trade_idempotency_keys`) + 계좌별 낙관적 동시성 제어(`accounts.ledger_version`, `trade_ledger_locks`) (`fx_rate` 기록 지원) |
 | `/api/rebalance` | `PUT` | 계좌별 목표비중 및 리밸런싱 밴드 저장 |
 | `/api/prices` | `GET` / `POST` | 국내/해외 실시간 시세·환율 배치 조회 및 장 상태·폴링 주기 반환 |
 | `/api/fx-rate` | `GET` | 실시간 `USD/KRW` 환율 단독 조회 |

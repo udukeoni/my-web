@@ -1,7 +1,23 @@
 # my-web (`sleepingant`) 최근 변경 이력
 
-- **기준 기간**: 2026-12-06 ~ 2026-12-26 (최신 코드 커밋: `501a5f2` / `2026-12-26-008`)
+- **기준 기간**: 2026-12-06 ~ 2027-01-02 (최신 코드 커밋: `88bf8c4` / `2027-01-02-004`)
 - 과거 통합 지식 문서(2026-12-05 기준 등)는 `docs/past_knowledge/`에 보관되어 있습니다.
+
+---
+
+## 2026-12-29 ~ 2027-01-02 (인증·세션 Fail-Closed · 영구 기초잔고 · 거래 엔진 통합 · 동시성 제어)
+
+| 날짜 | 커밋 / 버전 | 요약 | 주요 변경 파일 | 주의사항 |
+|---|---|---|---|---|
+| 2027-01-02 | `88bf8c4` (`2027-01-02-004`) | 거래 중복 요청 멱등성(`trade_idempotency_keys`, 24시간 TTL) 및 계좌별 낙관적 동시성 제어(`accounts.ledger_version` + `trade_ledger_locks` 1행 유지) 도입, 프론트 `client_request_id` 및 중복 전송 가드 추가 | `sql/migrate_trade_concurrency.sql`, `functions/api/trade.js`, `functions/api/accounts.js`, `functions/api/admin-users.js`, `port/js/app.js`, `port/portfolio.html`, `tests/api-auth-and-trade.integration.test.mjs`, `docs/knowledge/db-schema.md` | `app.js?v=49`, 원격 D1 적용 완료, 24/24 테스트 통과 |
+| 2027-01-02 | `b698849` (`2027-01-02-003`) | 영구 기초잔고(`holding_baselines`) 신설·42건 멱등 백필(`CONFIRMED_SEED` 31건, `CONFIRMED_ZERO` 11건, 오차 0건), `trade.js` `POST`·`PUT`·`DELETE` 시간순 원장 재계산 단일화, `import.js` 공용 `trade-engine.js` 통합 | `sql/migrate_holding_baselines.sql`, `functions/_utils/trade-engine.js`, `functions/api/trade.js`, `functions/api/anon-portfolio/import.js`, `functions/api/accounts.js`, `functions/api/admin-users.js`, `tests/api-auth-and-trade.integration.test.mjs`, `docs/knowledge/db-schema.md` | 원격 D1 백업 및 마이그레이션 적용 완료 |
+| 2027-01-02 | `8b02e93` (`2027-01-02-002`) | `docs/` 폴더 구조 정리(`docs/knowledge/` 4종 이동, `docs/Gemini-Docs/plans/`, `docs/GPT-Docs/`) 및 `RULES.md` 경로 현행화 | `RULES.md`, `docs/knowledge/*`, `docs/Gemini-Docs/plans/improvement_plan.md`, `docs/GPT-Docs/antigravity-reanalysis.md` | - |
+| 2027-01-02 | `b377c44` (`2027-01-02-001`) | `auth.js` `SESSION_SECRET` 단일 키 Fail-Closed(`500 AUTH_CONFIG_ERROR`), `admin-users.js` 본인 수정 서명 쿠키 통일, `accounts.js`·`admin-users.js`·`import.js` 공용 `requireAuthenticatedUser` 일원화, `sync-prices`/`sync-dividends` HTTP 500 수정·독립 Job 분리·JSON 검증, 로컬 SQLite 통합 테스트 및 D1 진단 쿼리 추가 | `functions/_utils/auth.js`, `functions/api/auth.js`, `functions/port/_middleware.js`, `functions/api/admin-users.js`, `functions/api/accounts.js`, `functions/api/anon-portfolio/import.js`, `functions/api/sync-prices.js`, `functions/api/sync-dividends.js`, `.github/workflows/sync-prices.yml`, `tests/*`, `sql/diagnose_holding_baselines.sql` | Cloudflare Pages `SESSION_SECRET`·`CRON_SECRET` 별도 등록 확인 완료 |
+| 2027-01-01 | `870039d` (`2027-01-01-003`) | 로컬 포트폴리오 상단 로그인 버튼 라벨 `'로그인'` 통일 | `port/anon-portfolio.html` | - |
+| 2027-01-01 | `e30efdb` (`2027-01-01-002`) | 로컬 포트폴리오 로그인·이관 진입 시 `?login=1` 로그인 모달 미오픈 오류 수정 및 `_middleware.js` `next` 쿼리 보존 | `index.html`, `port/anon-portfolio.html`, `port/js/anon-portfolio.js`, `functions/port/_middleware.js` | `anon-portfolio.js?v=4` |
+| 2027-01-01 | `929c138` (`2027-01-01-001`) | 공용 HMAC-SHA256 인증 모듈(`functions/_utils/auth.js`) 및 거래 계산 엔진(`functions/_utils/trade-engine.js`) 분리, 계좌 소유권·배치 보안 강화, 초기 단위 테스트(12건) 도입 | `functions/_utils/auth.js`, `functions/_utils/trade-engine.js`, `functions/api/*`, `tests/core-security-and-trade.test.mjs` | - |
+| 2026-12-30 | `c455b3e` (`2026-12-30-001`) | 개미 빌리지 정기 스케줄 Cloudflare Workers Cron 이관 | `functions/api/village-ants.js`, `.github/workflows/*` | - |
+| 2026-12-29 | `407b8b8` (`2026-12-29-001`) | 관리자 신뢰 기기 쿠키(90일) 기반 LTE 포트폴리오 아이콘 노출 지원 | `functions/_utils/trusted-devices.js`, `functions/api/auth.js`, `functions/api/site-settings.js` | - |
 
 ---
 

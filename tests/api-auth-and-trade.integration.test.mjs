@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createSignedSessionToken, verifySession, AUTH_CONFIG_ERROR_CODE } from '../functions/_utils/auth.js';
 import { onRequestGet as authGet } from '../functions/api/auth.js';
 import { onRequest as portMiddleware } from '../functions/port/_middleware.js';
-import { onRequestGet as accountsGet } from '../functions/api/accounts.js';
+import { onRequestGet as accountsGet, onRequestDelete as accountsDelete } from '../functions/api/accounts.js';
 import { onRequestGet as adminUsersGet, onRequestPut as adminUsersPut } from '../functions/api/admin-users.js';
 import { onRequestPost as anonImportPost } from '../functions/api/anon-portfolio/import.js';
 import { onRequestPost as syncPricesPost } from '../functions/api/sync-prices.js';
@@ -63,6 +63,35 @@ function createLocalD1() {
             target_weight REAL DEFAULT 0.0,
             total_buy_amount REAL DEFAULT 0,
             UNIQUE (account_id, ticker)
+        );
+        CREATE TABLE holding_baselines (
+            account_id TEXT NOT NULL,
+            ticker TEXT NOT NULL,
+            baseline_status TEXT NOT NULL CHECK (baseline_status IN ('CONFIRMED_ZERO', 'CONFIRMED_SEED', 'UNVERIFIED')),
+            initial_quantity REAL NOT NULL DEFAULT 0,
+            initial_total_buy_amount REAL NOT NULL DEFAULT 0,
+            baseline_date TEXT NOT NULL,
+            evidence_source TEXT NOT NULL,
+            evidence_note TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, ticker)
+        );
+        CREATE TABLE rebalance_settings (
+            account_id TEXT NOT NULL,
+            ticker TEXT NOT NULL,
+            target_weight REAL DEFAULT 0,
+            band_min REAL DEFAULT 0,
+            band_max REAL DEFAULT 0,
+            PRIMARY KEY (account_id, ticker)
+        );
+        CREATE TABLE daily_snapshots (
+            snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            snapshot_date TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            invested REAL DEFAULT 0,
+            net_worth REAL DEFAULT 0,
+            updated_at TEXT
         );
         CREATE TABLE trade_logs (
             trade_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -388,4 +417,156 @@ test('로컬 DB 기준 /api/trade POST·PUT(계좌·종목 변경)·DELETE 예�
     assert.equal(delRes.status, 200);
     assert.equal(db.sqlite.prepare('SELECT cash_balance FROM accounts WHERE account_id = ?').get('ACC_KRW_2').cash_balance, 50000);
     assert.equal(db.sqlite.prepare('SELECT * FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_KRW_2', '000660'), undefined);
+});
+
+test('3~4단계 통합: 과거 날짜 POST 매수 재계산(사례1) 및 CONFIRMED_SEED 일부·전량 매도 삭제·익일 매수(사례2~4) 검증', async () => {
+    const db = createLocalD1();
+    seedUsers(db);
+    db.sqlite.prepare(`
+        INSERT INTO accounts (account_id, account_name, account_type, cash_balance, user_id)
+        VALUES ('ACC_HIST', '이력계좌', '일반계좌', 100000, 'worker01'),
+               ('ACC_SEED', '시드계좌', '일반계좌', 100000, 'worker01')
+    `).run();
+    db.sqlite.prepare(`
+        INSERT INTO assets (ticker, asset_name, sector, current_price)
+        VALUES ('005930', '삼성전자', 'IT', 100), ('035420', 'NAVER', 'IT', 100)
+    `).run();
+
+    // 시드 계좌 초기 보유분 10주 / 1,000원 (2027-01-01 장 시작 전 확정)
+    db.sqlite.prepare(`
+        INSERT INTO holdings (account_id, ticker, quantity, avg_buy_price, total_buy_amount)
+        VALUES ('ACC_SEED', '035420', 10, 100, 1000)
+    `).run();
+    db.sqlite.prepare(`
+        INSERT INTO holding_baselines (account_id, ticker, baseline_status, initial_quantity, initial_total_buy_amount, baseline_date, evidence_source, created_at, updated_at)
+        VALUES ('ACC_SEED', '035420', 'CONFIRMED_SEED', 10, 1000, '2027-01-01', 'TEST_SEED', '2027-01-01 00:00:00', '2027-01-01 00:00:00')
+    `).run();
+
+    const env = { DB: db, SESSION_SECRET: TEST_SECRET };
+    const cookie = await makeAuthedCookie('worker01', 'USER', env);
+    const postTrade = (payload) => tradePost({
+        request: new Request('https://sleepingant.pages.dev/api/trade', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify(payload)
+        }),
+        env
+    });
+
+    // [사례 1] 1일 10주x100 매수 -> 2일 4주 매도 -> 1일 10주x300 매수 추가 => 16주, 3,200원, 평단 200원
+    assert.equal((await postTrade({ trade_date: '2027-01-01', account_id: 'ACC_HIST', trade_type: '매수', ticker: '005930', quantity: 10, unit_price: 100, settle_amount: 1000, tax: 0 })).status, 200);
+    assert.equal((await postTrade({ trade_date: '2027-01-02', account_id: 'ACC_HIST', trade_type: '매도', ticker: '005930', quantity: 4, unit_price: 120, settle_amount: 480, tax: 0 })).status, 200);
+    assert.equal((await postTrade({ trade_date: '2027-01-01', account_id: 'ACC_HIST', trade_type: '매수', ticker: '005930', quantity: 10, unit_price: 300, settle_amount: 3000, tax: 0 })).status, 200);
+
+    const histHold = db.sqlite.prepare('SELECT quantity, total_buy_amount, avg_buy_price FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_HIST', '005930');
+    assert.equal(histHold.quantity, 16);
+    assert.equal(histHold.total_buy_amount, 3200);
+    assert.equal(histHold.avg_buy_price, 200);
+
+    // [사례 3] 기초 10주·1,000원 -> 2일 4주 매도(6주·600원) -> 3일 1주·100원 매수 => 7주·700원 (3주 회귀 차단!)
+    assert.equal((await postTrade({ trade_date: '2027-01-02', account_id: 'ACC_SEED', trade_type: '매도', ticker: '035420', quantity: 4, unit_price: 120, settle_amount: 480, tax: 0 })).status, 200);
+    assert.equal((await postTrade({ trade_date: '2027-01-03', account_id: 'ACC_SEED', trade_type: '매수', ticker: '035420', quantity: 1, unit_price: 100, settle_amount: 100, tax: 0 })).status, 200);
+
+    const seedAfterNextBuy = db.sqlite.prepare('SELECT quantity, total_buy_amount, avg_buy_price FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_SEED', '035420');
+    assert.equal(seedAfterNextBuy.quantity, 7);
+    assert.equal(seedAfterNextBuy.total_buy_amount, 700);
+    assert.equal(seedAfterNextBuy.avg_buy_price, 100);
+
+    // [사례 2] 3일 매수 삭제 -> 2일 4주 매도 삭제 => 기초 10주·1,000원 완벽 복원
+    const seedLogs = db.sqlite.prepare('SELECT trade_id FROM trade_logs WHERE account_id = ? ORDER BY trade_id DESC').all('ACC_SEED');
+    for (const row of seedLogs) {
+        const dRes = await tradeDelete({
+            request: new Request(`https://sleepingant.pages.dev/api/trade?id=${row.trade_id}`, { method: 'DELETE', headers: { Cookie: cookie } }),
+            env
+        });
+        assert.equal(dRes.status, 200);
+    }
+    const seedRestored = db.sqlite.prepare('SELECT quantity, total_buy_amount, avg_buy_price FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_SEED', '035420');
+    assert.equal(seedRestored.quantity, 10);
+    assert.equal(seedRestored.total_buy_amount, 1000);
+    assert.equal(seedRestored.avg_buy_price, 100);
+
+    // [사례 4] 기초 10주 전량 매도(holdings 행 삭제) 후 해당 매도 삭제 => 기초 10주·1,000원 완벽 복원
+    assert.equal((await postTrade({ trade_date: '2027-01-05', account_id: 'ACC_SEED', trade_type: '매도', ticker: '035420', quantity: 10, unit_price: 150, settle_amount: 1500, tax: 0 })).status, 200);
+    assert.equal(db.sqlite.prepare('SELECT * FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_SEED', '035420'), undefined);
+    const fullSellLog = db.sqlite.prepare('SELECT trade_id FROM trade_logs WHERE account_id = ? ORDER BY trade_id DESC LIMIT 1').get('ACC_SEED');
+    assert.equal((await tradeDelete({
+        request: new Request(`https://sleepingant.pages.dev/api/trade?id=${fullSellLog.trade_id}`, { method: 'DELETE', headers: { Cookie: cookie } }),
+        env
+    })).status, 200);
+    const seedRestoredFull = db.sqlite.prepare('SELECT quantity, total_buy_amount FROM holdings WHERE account_id = ? AND ticker = ?').get('ACC_SEED', '035420');
+    assert.equal(seedRestoredFull.quantity, 10);
+    assert.equal(seedRestoredFull.total_buy_amount, 1000);
+
+    // [경계 검증] CONFIRMED_SEED 기준일(2027-01-01) 이전 날짜 거래 입력 차단(400)
+    const beforeBaselineRes = await postTrade({ trade_date: '2026-12-31', account_id: 'ACC_SEED', trade_type: '매수', ticker: '035420', quantity: 1, unit_price: 100, settle_amount: 100, tax: 0 });
+    assert.equal(beforeBaselineRes.status, 400);
+
+    // [UNVERIFIED 차단] 미확정 기초잔고 종목은 거래 변경 보류(400)
+    db.sqlite.prepare(`
+        INSERT INTO holding_baselines (account_id, ticker, baseline_status, initial_quantity, initial_total_buy_amount, baseline_date, evidence_source, created_at, updated_at)
+        VALUES ('ACC_SEED', '000660', 'UNVERIFIED', 0, 0, '2027-01-01', 'HOLD', '2027-01-01 00:00:00', '2027-01-01 00:00:00')
+    `).run();
+    const unverifiedRes = await postTrade({ trade_date: '2027-01-05', account_id: 'ACC_SEED', trade_type: '매수', ticker: '000660', quantity: 1, unit_price: 100, settle_amount: 100, tax: 0 });
+    assert.equal(unverifiedRes.status, 400);
+
+    // [계좌 삭제 연쇄] DELETE /api/accounts 시 holding_baselines 함께 정리
+    const delAccRes = await accountsDelete({
+        request: new Request('https://sleepingant.pages.dev/api/accounts?account_id=ACC_SEED', { method: 'DELETE', headers: { Cookie: cookie } }),
+        env
+    });
+    assert.equal(delAccRes.status, 200);
+    const remainingBaselines = db.sqlite.prepare('SELECT COUNT(*) AS cnt FROM holding_baselines WHERE account_id = ?').get('ACC_SEED');
+    assert.equal(remainingBaselines.cnt, 0);
+});
+
+test('4단계 통합: anon-portfolio/import.js와 trade-engine.js의 KRW/USD 계산 결과 일치 검증', async () => {
+    const db = createLocalD1();
+    seedUsers(db);
+    const env = { DB: db, SESSION_SECRET: TEST_SECRET };
+    const cookie = await makeAuthedCookie('worker01', 'USER', env);
+
+    const impRes = await anonImportPost({
+        request: new Request('https://sleepingant.pages.dev/api/anon-portfolio/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({
+                anon_import_batch_id: 'batch_sync_compare_01',
+                portfolio: {
+                    accounts: [
+                        { account_id: 'L_KRW', account_type: '일반계좌', currency: 'KRW' },
+                        { account_id: 'L_USD', account_type: '해외주식', currency: 'USD' }
+                    ],
+                    trade_logs: [
+                        { account_id: 'L_KRW', trade_date: '2027-01-01', trade_type: '입금', ticker: 'CASH', settle_amount: 10000, tax: 0 },
+                        { account_id: 'L_KRW', trade_date: '2027-01-01', trade_type: '매수', ticker: '005930', quantity: 10, unit_price: 100, settle_amount: 1000, tax: 10 },
+                        { account_id: 'L_KRW', trade_date: '2027-01-02', trade_type: '매도', ticker: '005930', quantity: 4, unit_price: 120, settle_amount: 480, tax: 5 },
+                        { account_id: 'L_KRW', trade_date: '2027-01-01', trade_type: '매수', ticker: '005930', quantity: 10, unit_price: 300, settle_amount: 3000, tax: 30 },
+                        { account_id: 'L_USD', trade_date: '2027-01-01', trade_type: '입금', ticker: 'CASH', settle_amount: 500, tax: 0 },
+                        { account_id: 'L_USD', trade_date: '2027-01-01', trade_type: '매수', ticker: 'VOO', quantity: 1.5, unit_price: 100, settle_amount: 150, tax: 0.25 },
+                        { account_id: 'L_USD', trade_date: '2027-01-02', trade_type: '매수', ticker: 'VOO', quantity: 0.5, unit_price: 120, settle_amount: 60, tax: 0.15 },
+                        { account_id: 'L_USD', trade_date: '2027-01-03', trade_type: '매도', ticker: 'VOO', quantity: 0.5, unit_price: 130, settle_amount: 65, tax: 0.10 }
+                    ]
+                }
+            })
+        }),
+        env
+    });
+    assert.equal(impRes.status, 200);
+    const impJson = await impRes.json();
+    assert.equal(impJson.success, true);
+
+    const krwAcc = db.sqlite.prepare("SELECT cash_balance FROM anon_accounts WHERE account_type = '일반계좌'").get();
+    const krwHold = db.sqlite.prepare("SELECT quantity, total_buy_amount, avg_buy_price FROM anon_holdings WHERE ticker = '005930'").get();
+    assert.equal(krwAcc.cash_balance, 6435); // 10000 - 1010 + 475 - 3030
+    assert.equal(krwHold.quantity, 16);
+    assert.equal(krwHold.total_buy_amount, 3200);
+    assert.equal(krwHold.avg_buy_price, 200);
+
+    const usdAcc = db.sqlite.prepare("SELECT cash_balance FROM anon_accounts WHERE account_type = '해외주식'").get();
+    const usdHold = db.sqlite.prepare("SELECT quantity, total_buy_amount, avg_buy_price FROM anon_holdings WHERE ticker = 'VOO'").get();
+    assert.equal(usdAcc.cash_balance, 354.5); // 500 - 150.25 - 60.15 + 64.90
+    assert.equal(usdHold.quantity, 1.5);
+    assert.equal(usdHold.total_buy_amount, 157.5);
+    assert.equal(usdHold.avg_buy_price, 105);
 });

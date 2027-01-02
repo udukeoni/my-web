@@ -1,34 +1,49 @@
 // functions/api/trade.js
 import { getUsdKrwRate } from '../_utils/quotes.js';
+import { getKstDateParts } from '../_utils/valuation.js';
 import { requireAuthenticatedUser, jsonResponse } from '../_utils/auth.js';
 import {
     calculateDeltaCash,
-    computeNextHoldingState,
     isHoldingTicker,
-    recomputeHoldingWithBaseline,
+    replayHoldingFromLogs,
     roundQty,
     validateTradeInput
 } from '../_utils/trade-engine.js';
 
 const BASE_FIXED_TRADE_ID = 0; // 초기화
-let tradeLogsFxRateReady = false;
+const initializedDbs = new WeakSet();
 
-async function ensureTradeLogsFxRateColumn(db) {
-    if (tradeLogsFxRateReady || !db) return;
+async function ensureTradeTablesReady(db) {
+    if (!db || initializedDbs.has(db)) return;
     try {
         const info = await db.prepare("PRAGMA table_info(trade_logs)").all();
         const cols = new Set((info.results || []).map(r => String(r.name || '').trim()));
         if (!cols.has('fx_rate')) {
             await db.prepare("ALTER TABLE trade_logs ADD COLUMN fx_rate REAL").run();
         }
-        tradeLogsFxRateReady = true;
     } catch (err) {
-        if (String(err?.message || '').toLowerCase().includes('duplicate column')) {
-            tradeLogsFxRateReady = true;
-            return;
+        if (!String(err?.message || '').toLowerCase().includes('duplicate column')) {
+            throw err;
         }
-        throw err;
     }
+
+    await db.prepare(`
+        CREATE TABLE IF NOT EXISTS holding_baselines (
+            account_id TEXT NOT NULL,
+            ticker TEXT NOT NULL,
+            baseline_status TEXT NOT NULL CHECK (baseline_status IN ('CONFIRMED_ZERO', 'CONFIRMED_SEED', 'UNVERIFIED')),
+            initial_quantity REAL NOT NULL DEFAULT 0,
+            initial_total_buy_amount REAL NOT NULL DEFAULT 0,
+            baseline_date TEXT NOT NULL,
+            evidence_source TEXT NOT NULL,
+            evidence_note TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, ticker)
+        )
+    `).run();
+
+    initializedDbs.add(db);
 }
 
 async function resolveTradeFxRate(db, context, isUsd, rawFxRate, fallbackFxRate = null) {
@@ -98,6 +113,83 @@ async function fetchBuySellLogs(db, accountId, ticker) {
     return res.results || [];
 }
 
+/**
+ * holding_baselines 확정 기초잔고를 기준으로 (account_id, ticker)의 시간순 원장 재계산을 수행한다.
+ * - CONFIRMED_SEED: 영구 기초잔고 + baseline_date(장 시작 전) 이전 거래 차단
+ * - CONFIRMED_ZERO: 기초잔고 0으로 전체 원장 시간순 재생
+ * - UNVERIFIED 또는 미등록 레거시 잔고: 임의 추정 금지, 400 차단
+ * - 보유·원장이 모두 비어있는 완전 신규 종목: CONFIRMED_ZERO 자동 등록문 생성 후 재생
+ */
+async function recomputePairWithBaseline(db, {
+    accountId,
+    ticker,
+    isUsd,
+    currentHolding,
+    logsBefore,
+    logsAfter,
+    candidateTradeDate = null
+}) {
+    const row = await db.prepare(`
+        SELECT baseline_status, initial_quantity, initial_total_buy_amount, baseline_date
+        FROM holding_baselines
+        WHERE account_id = ? AND ticker = ?
+    `).bind(accountId, ticker).first();
+
+    let baseline = null;
+    let baselineDate = null;
+    let initBaselineStmt = null;
+
+    if (row) {
+        if (row.baseline_status === 'UNVERIFIED') {
+            return {
+                ok: false,
+                status: 400,
+                error: '해당 종목의 기초잔고가 아직 확정되지 않아 거래 변경을 보류합니다. 관리자에게 기초잔고 확정을 요청해 주세요.'
+            };
+        }
+        baseline = {
+            quantity: Number(row.initial_quantity || 0),
+            total_buy_amount: Number(row.initial_total_buy_amount || 0)
+        };
+        if (row.baseline_status === 'CONFIRMED_SEED') {
+            baselineDate = row.baseline_date || null;
+        }
+    } else if (!currentHolding && (!logsBefore || logsBefore.length === 0)) {
+        const { dateStr, dateTimeStr } = getKstDateParts();
+        baseline = { quantity: 0, total_buy_amount: 0 };
+        initBaselineStmt = db.prepare(`
+            INSERT INTO holding_baselines (
+                account_id, ticker, baseline_status, initial_quantity, initial_total_buy_amount,
+                baseline_date, evidence_source, evidence_note, created_at, updated_at
+            )
+            VALUES (?, ?, 'CONFIRMED_ZERO', 0, 0, ?, 'LEDGER_COMPLETE', '신규 종목 원장 개시', ?, ?)
+            ON CONFLICT(account_id, ticker) DO NOTHING
+        `).bind(accountId, ticker, candidateTradeDate || dateStr, dateTimeStr, dateTimeStr);
+    } else {
+        return {
+            ok: false,
+            status: 400,
+            error: '해당 종목의 기초잔고 기준이 등록되지 않아 거래를 안전하게 재계산할 수 없습니다.'
+        };
+    }
+
+    const replayed = replayHoldingFromLogs(logsAfter, {
+        isUsd,
+        baseline,
+        baselineDate,
+        strict: true
+    });
+    if (!replayed.ok) {
+        return { ok: false, status: 400, error: replayed.error };
+    }
+
+    const stmts = [];
+    if (initBaselineStmt) stmts.push(initBaselineStmt);
+    const holdingStmt = buildHoldingStatement(db, accountId, ticker, currentHolding, replayed.state);
+    if (holdingStmt) stmts.push(holdingStmt);
+    return { ok: true, state: replayed.state, stmts };
+}
+
 // -------------------------------------------------------------
 // 1. 신규 거래내역 등록 (POST)
 // -------------------------------------------------------------
@@ -146,23 +238,42 @@ export async function onRequestPost(context) {
             return jsonResponse({ success: false, error: accCheck.error }, accCheck.status);
         }
 
-        await ensureTradeLogsFxRateColumn(db);
+        await ensureTradeTablesReady(db);
         const usdAcc = accCheck.isUsd;
         const resolvedFxRate = await resolveTradeFxRate(db, context, usdAcc, fx_rate);
         const deltaCash = calculateDeltaCash(trade_type, settle_amount, tax, usdAcc);
         const statements = [];
 
-        // 0) 종목 잔고(holdings) 사전 검증 및 다음 상태 계산 (초과 매도·미보유 매도 즉시 차단)
-        let holdingStmt = null;
+        // 0) 종목 잔고(holdings) 확정 기초잔고 기반 시간순 원장 재계산 (과거 날짜 추가·초과 매도·기준일 이전 거래 검증)
+        let holdingStmts = [];
         if (isHoldingTicker(ticker) && ['매수', '매도'].includes(trade_type)) {
             const current = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
                 .bind(account_id, ticker)
                 .first();
-            const nextState = computeNextHoldingState(current, ticker, trade_type, quantity, settle_amount, false, usdAcc);
-            if (nextState && nextState.error) {
-                return jsonResponse({ success: false, error: nextState.error }, 400);
+            const logsBefore = await fetchBuySellLogs(db, account_id, ticker);
+            const logsAfter = [
+                ...logsBefore,
+                {
+                    trade_id: Number.MAX_SAFE_INTEGER,
+                    trade_date,
+                    trade_type,
+                    quantity: roundQty(quantity),
+                    settle_amount: Number(settle_amount) || 0
+                }
+            ];
+            const recomputed = await recomputePairWithBaseline(db, {
+                accountId: account_id,
+                ticker,
+                isUsd: usdAcc,
+                currentHolding: current,
+                logsBefore,
+                logsAfter,
+                candidateTradeDate: trade_date
+            });
+            if (!recomputed.ok) {
+                return jsonResponse({ success: false, error: recomputed.error }, recomputed.status || 400);
             }
-            holdingStmt = buildHoldingStatement(db, account_id, ticker, current, nextState);
+            holdingStmts = recomputed.stmts;
         }
 
         // 💡 [신규 종목 마스터 자동 추가] assets 테이블에 없는 종목이면 자동 등록하여 외래키 오류 방지
@@ -191,15 +302,16 @@ export async function onRequestPost(context) {
                 : "UPDATE accounts SET cash_balance = cash_balance + ? WHERE account_id = ?"
         ).bind(deltaCash, account_id));
 
-        // 3) 종목 잔고(holdings) 반영 (순수 매입원금 = settle)
-        if (holdingStmt) statements.push(holdingStmt);
+        // 3) 종목 잔고(holdings) 및 신규 기초잔고 반영
+        holdingStmts.forEach(s => statements.push(s));
 
         await db.batch(statements);
 
         return jsonResponse({ success: true, message: "등록 완료" }, 200);
 
     } catch (err) {
-        return jsonResponse({ success: false, error: err.message }, 500);
+        console.error('[api/trade POST] 오류:', err);
+        return jsonResponse({ success: false, error: '거래 등록 중 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' }, 500);
     }
 }
 
@@ -254,7 +366,7 @@ export async function onRequestPut(context) {
             return jsonResponse({ success: false, error: validation.error }, 400);
         }
 
-        await ensureTradeLogsFxRateColumn(db);
+        await ensureTradeTablesReady(db);
         const oldLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!oldLog) {
             return jsonResponse({ success: false, error: "해당 거래내역을 찾을 수 없습니다." }, 404);
@@ -313,17 +425,19 @@ export async function onRequestPut(context) {
                 if (['매수', '매도'].includes(trade_type)) {
                     logsAfter.push(updatedLogObj);
                 }
-                const recomputed = recomputeHoldingWithBaseline({
+                const recomputed = await recomputePairWithBaseline(db, {
+                    accountId: account_id,
+                    ticker,
+                    isUsd: newUsd,
                     currentHolding,
                     logsBefore,
                     logsAfter,
-                    isUsd: newUsd
+                    candidateTradeDate: trade_date
                 });
                 if (!recomputed.ok) {
-                    return jsonResponse({ success: false, error: recomputed.error }, 400);
+                    return jsonResponse({ success: false, error: recomputed.error }, recomputed.status || 400);
                 }
-                const stmt = buildHoldingStatement(db, account_id, ticker, currentHolding, recomputed.state);
-                if (stmt) holdingStmts.push(stmt);
+                holdingStmts.push(...recomputed.stmts);
             }
         } else {
             // 이전 (account_id, ticker) 에서 거래 제거 후 재계산
@@ -333,17 +447,18 @@ export async function onRequestPut(context) {
                     .first();
                 const oldLogsBefore = await fetchBuySellLogs(db, oldLog.account_id, oldLog.ticker);
                 const oldLogsAfter = oldLogsBefore.filter(l => Number(l.trade_id) !== Number(trade_id));
-                const oldRecomputed = recomputeHoldingWithBaseline({
+                const oldRecomputed = await recomputePairWithBaseline(db, {
+                    accountId: oldLog.account_id,
+                    ticker: oldLog.ticker,
+                    isUsd: oldUsd,
                     currentHolding: oldCurrent,
                     logsBefore: oldLogsBefore,
-                    logsAfter: oldLogsAfter,
-                    isUsd: oldUsd
+                    logsAfter: oldLogsAfter
                 });
                 if (!oldRecomputed.ok) {
-                    return jsonResponse({ success: false, error: oldRecomputed.error }, 400);
+                    return jsonResponse({ success: false, error: oldRecomputed.error }, oldRecomputed.status || 400);
                 }
-                const stmt = buildHoldingStatement(db, oldLog.account_id, oldLog.ticker, oldCurrent, oldRecomputed.state);
-                if (stmt) holdingStmts.push(stmt);
+                holdingStmts.push(...oldRecomputed.stmts);
             }
 
             // 새 (account_id, ticker) 에 거래 추가 후 재계산
@@ -353,17 +468,19 @@ export async function onRequestPut(context) {
                     .first();
                 const newLogsBefore = await fetchBuySellLogs(db, account_id, ticker);
                 const newLogsAfter = [...newLogsBefore, updatedLogObj];
-                const newRecomputed = recomputeHoldingWithBaseline({
+                const newRecomputed = await recomputePairWithBaseline(db, {
+                    accountId: account_id,
+                    ticker,
+                    isUsd: newUsd,
                     currentHolding: newCurrent,
                     logsBefore: newLogsBefore,
                     logsAfter: newLogsAfter,
-                    isUsd: newUsd
+                    candidateTradeDate: trade_date
                 });
                 if (!newRecomputed.ok) {
-                    return jsonResponse({ success: false, error: newRecomputed.error }, 400);
+                    return jsonResponse({ success: false, error: newRecomputed.error }, newRecomputed.status || 400);
                 }
-                const stmt = buildHoldingStatement(db, account_id, ticker, newCurrent, newRecomputed.state);
-                if (stmt) holdingStmts.push(stmt);
+                holdingStmts.push(...newRecomputed.stmts);
             }
         }
 
@@ -398,12 +515,13 @@ export async function onRequestPut(context) {
         return jsonResponse({ success: true, message: "수정 완료" }, 200);
 
     } catch (err) {
-        return jsonResponse({ success: false, error: err.message }, 500);
+        console.error('[api/trade PUT] 오류:', err);
+        return jsonResponse({ success: false, error: '거래 수정 중 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' }, 500);
     }
 }
 
 // -------------------------------------------------------------
-// 3. 거래내역 삭제 (DELETE) - 거래원장 시간순 재계산으로 전량 매도 취소 시 원금 완벽 복원
+// 3. 거래내역 삭제 (DELETE) - 확정 기초잔고 + 거래원장 시간순 재계산으로 전량 매도 취소 시 원금 완벽 복원
 // -------------------------------------------------------------
 export async function onRequestDelete(context) {
     const { request, env } = context;
@@ -422,6 +540,11 @@ export async function onRequestDelete(context) {
             return jsonResponse({ success: false, error: "삭제할 id 파라미터가 없습니다." }, 400);
         }
 
+        if (Number(trade_id) <= BASE_FIXED_TRADE_ID) {
+            return jsonResponse({ success: false, error: "초기 고정 데이터는 삭제할 수 없습니다." }, 403);
+        }
+
+        await ensureTradeTablesReady(db);
         const targetLog = await db.prepare("SELECT * FROM trade_logs WHERE trade_id = ?").bind(trade_id).first();
         if (!targetLog) {
             return jsonResponse({ success: false, error: "삭제할 내역이 존재하지 않습니다." }, 404);
@@ -435,24 +558,26 @@ export async function onRequestDelete(context) {
         const targetUsd = accCheck.isUsd;
         const statements = [];
 
-        // 0) 종목 잔고(holdings) 시간순 재계산 (전량 매도 취소 시 매입원금·평균단가 완벽 복원)
-        let holdingStmt = null;
+        // 0) 종목 잔고(holdings) 확정 기초잔고 기반 시간순 재계산 (일부·전량 매도 취소 시 매입원금·평균단가 완벽 복원)
+        let holdingStmts = [];
         if (isHoldingTicker(targetLog.ticker) && ['매수', '매도'].includes(targetLog.trade_type)) {
             const currentHolding = await db.prepare("SELECT * FROM holdings WHERE account_id = ? AND ticker = ?")
                 .bind(targetLog.account_id, targetLog.ticker)
                 .first();
             const logsBefore = await fetchBuySellLogs(db, targetLog.account_id, targetLog.ticker);
             const logsAfter = logsBefore.filter(l => Number(l.trade_id) !== Number(trade_id));
-            const recomputed = recomputeHoldingWithBaseline({
+            const recomputed = await recomputePairWithBaseline(db, {
+                accountId: targetLog.account_id,
+                ticker: targetLog.ticker,
+                isUsd: targetUsd,
                 currentHolding,
                 logsBefore,
-                logsAfter,
-                isUsd: targetUsd
+                logsAfter
             });
             if (!recomputed.ok) {
-                return jsonResponse({ success: false, error: recomputed.error }, 400);
+                return jsonResponse({ success: false, error: recomputed.error }, recomputed.status || 400);
             }
-            holdingStmt = buildHoldingStatement(db, targetLog.account_id, targetLog.ticker, currentHolding, recomputed.state);
+            holdingStmts = recomputed.stmts;
         }
 
         // 1) 예수금 원상복구
@@ -464,7 +589,7 @@ export async function onRequestDelete(context) {
         ).bind(appliedDelta, targetLog.account_id));
 
         // 2) 종목 잔고 반영
-        if (holdingStmt) statements.push(holdingStmt);
+        holdingStmts.forEach(s => statements.push(s));
 
         // 3) 로그 삭제
         statements.push(db.prepare("DELETE FROM trade_logs WHERE trade_id = ?").bind(trade_id));
@@ -474,6 +599,7 @@ export async function onRequestDelete(context) {
         return jsonResponse({ success: true, message: "삭제 완료" }, 200);
 
     } catch (err) {
-        return jsonResponse({ success: false, error: err.message }, 500);
+        console.error('[api/trade DELETE] 오류:', err);
+        return jsonResponse({ success: false, error: '거래 삭제 중 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' }, 500);
     }
 }

@@ -41,6 +41,22 @@
 | `total_buy_amount` | INT | `DEFAULT 0` | 총 매입원가 |
 - **제약**: `UNIQUE (account_id, ticker)`
 
+### 1.3.1 `holding_baselines` (`sql/migrate_holding_baselines.sql`, 계좌·종목별 영구 기초잔고)
+| 컬럼 | 타입 | 제약/기본값 | 설명 |
+|---|---|---|---|
+| `account_id` | TEXT | `PRIMARY KEY (1)` | 계좌 ID |
+| `ticker` | TEXT | `PRIMARY KEY (2)` | 종목 코드 |
+| `baseline_status` | TEXT | `NOT NULL`, CHECK (`CONFIRMED_ZERO` \| `CONFIRMED_SEED` \| `UNVERIFIED`) | 기초잔고 확정 상태 (`0` 확정 vs 시드 확정 vs 미확정 보류) |
+| `initial_quantity` | REAL | `NOT NULL DEFAULT 0` | 기준일 장 시작 전 기초 보유 수량 |
+| `initial_total_buy_amount` | REAL | `NOT NULL DEFAULT 0` | 기준일 장 시작 전 기초 매입원금 |
+| `baseline_date` | TEXT | `NOT NULL` | 기준일 (`YYYY-MM-DD`, 해당일 장 시작 전 개시잔고) |
+| `evidence_source` | TEXT | `NOT NULL` | 확정 근거 출처 (`LEDGER_COMPLETE`, `USER_APPROVED_SEED_2027-01-02` 등) |
+| `evidence_note` | TEXT | | 상세 비고 |
+| `created_at` | TEXT | `NOT NULL` | 생성 시각 (KST) |
+| `updated_at` | TEXT | `NOT NULL` | 수정 시각 (KST) |
+- **인덱스**: `idx_holding_baselines_account ON holding_baselines (account_id)`
+- **보존 정책**: 전량 매도로 `holdings` 행이 삭제되어도 유지되며, 계좌 삭제(`accounts.js`)·회원 삭제(`admin-users.js`) 시 함께 삭제된다.
+
 ### 1.4 `trade_logs` (거래 원장)
 | 컬럼 | 타입 | 제약/기본값 | 설명 |
 |---|---|---|---|

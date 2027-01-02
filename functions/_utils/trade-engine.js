@@ -173,10 +173,12 @@ export function computeNextHoldingState(current, ticker, tradeType, qty, settleA
  * 거래원장(매수/매도 목록)을 시간순으로 재계산하여 최종 보유잔고를 산출한다.
  * - 전량 매도 후 매도 기록을 삭제/수정하더라도 매입원금과 평균단가가 정확히 복원된다.
  * - 원장 이전에 존재하던 초기 시드 보유분(baseline)이 있으면 시작점으로 포함한다.
+ * - baselineDate가 지정되면(CONFIRMED_SEED) 해당일 장 시작 전 기준이므로 baselineDate 이전 날짜 거래를 차단한다.
  */
-export function replayHoldingFromLogs(logs, { isUsd = false, baseline = null, strict = true } = {}) {
+export function replayHoldingFromLogs(logs, { isUsd = false, baseline = null, baselineDate = null, strict = true } = {}) {
     let qty = baseline ? roundQty(baseline.quantity || 0) : 0;
     let totalBuy = baseline ? Math.max(0, roundAmt(baseline.total_buy_amount || 0, isUsd)) : 0;
+    const minAllowedDate = baselineDate ? String(baselineDate).trim() : '';
 
     const sorted = [...(logs || [])].sort((a, b) => {
         const dA = String(a.trade_date || '');
@@ -188,6 +190,14 @@ export function replayHoldingFromLogs(logs, { isUsd = false, baseline = null, st
     for (const log of sorted) {
         const type = String(log.trade_type || '').trim();
         if (type !== '매수' && type !== '매도') continue;
+
+        const logDate = String(log.trade_date || '').trim();
+        if (strict && minAllowedDate && logDate && logDate < minAllowedDate) {
+            return {
+                ok: false,
+                error: `기초잔고 기준일(${minAllowedDate}) 이전 날짜(${logDate})의 거래는 반영할 수 없습니다.`
+            };
+        }
 
         const q = roundQty(log.quantity || 0);
         const settle = Number(log.settle_amount || 0);

@@ -7,8 +7,12 @@
 import { getKstDateParts, normalizeAccountType } from '../../_utils/valuation.js';
 import { ensureAnonBoardTables, verifyAnonSessionCookie } from '../anon-board.js';
 import { requireAuthenticatedUser } from '../../_utils/auth.js';
-
-const ALLOWED_TRADE_TYPES = new Set(['매수', '매도', '분배금', '배당금', '이자', '입금', '출금']);
+import {
+    ALLOWED_TRADE_TYPES,
+    calculateDeltaCash,
+    isHoldingTicker,
+    replayHoldingFromLogs
+} from '../../_utils/trade-engine.js';
 
 let anonPortfolioTablesReady = false;
 
@@ -134,58 +138,6 @@ function isUsdAccountMeta(acc) {
     if (String(acc.currency || '').trim().toUpperCase() === 'USD') return true;
     const t = normalizeAccountType(acc.account_type);
     return t === '해외주식';
-}
-
-function calculateDeltaCash(tradeType, settleAmount, tax, isUsd = false) {
-    const settle = Number(settleAmount) || 0;
-    const fee = Number(tax) || 0;
-    const roundVal = (v) => isUsd ? Number(v.toFixed(2)) : Math.round(v);
-
-    if (['분배금', '배당금', '이자', '입금', '매도'].includes(tradeType)) {
-        return roundVal(settle - fee);
-    }
-    if (['출금', '매수'].includes(tradeType)) {
-        return roundVal(-(settle + fee));
-    }
-    return 0;
-}
-
-function computeNextHoldingState(current, ticker, tradeType, qty, settleAmount, isUsd = false) {
-    if (['CASH', 'INTEREST'].includes(ticker)) return current || null;
-    if (!['매수', '매도'].includes(tradeType)) return current || null;
-
-    const q = Number(Number(qty || 0).toFixed(6));
-    const settle = Number(settleAmount) || 0;
-    const roundQty = (v) => Number(Number(v || 0).toFixed(6));
-    const roundAmt = (v) => isUsd ? Number(Number(v || 0).toFixed(2)) : Math.round(Number(v || 0));
-    const roundAvg = (v) => isUsd ? Number(Number(v || 0).toFixed(4)) : Math.round(Number(v || 0));
-
-    if (tradeType === '매수') {
-        const finalQty = roundQty((current ? current.quantity : 0) + q);
-        const finalTotalBuy = roundAmt((current ? current.total_buy_amount : 0) + settle);
-        if (finalQty <= 0) return null;
-        return {
-            quantity: finalQty,
-            total_buy_amount: finalTotalBuy,
-            avg_buy_price: roundAvg(finalTotalBuy / finalQty)
-        };
-    }
-
-    if (tradeType === '매도') {
-        if (!current || current.quantity <= 0) return null;
-        const currentAvgPrice = current.quantity > 0 ? (current.total_buy_amount / current.quantity) : 0;
-        const costBasisOfSold = roundAmt(currentAvgPrice * q);
-        const finalQty = roundQty(current.quantity - q);
-        const finalTotalBuy = roundAmt(Math.max(0, current.total_buy_amount - costBasisOfSold));
-        if (finalQty <= 0) return null;
-        return {
-            quantity: finalQty,
-            total_buy_amount: finalTotalBuy,
-            avg_buy_price: roundAvg(finalTotalBuy / finalQty)
-        };
-    }
-
-    return current || null;
 }
 
 function sanitizeDate(rawDate, fallbackDate) {
@@ -362,7 +314,7 @@ export async function onRequestPost(context) {
             });
 
             let cashBalance = 0;
-            const holdingsMap = new Map();
+            const buySellByTicker = new Map();
 
             for (const tr of sortedTrades) {
                 if (tr.trade_type === '이자' && !['CASH', 'INTEREST'].includes(tr.ticker)) {
@@ -373,11 +325,15 @@ export async function onRequestPost(context) {
                     ? Number((cashBalance + calculateDeltaCash(tr.trade_type, tr.settle_amount, tr.tax, true)).toFixed(2))
                     : Math.round(cashBalance + calculateDeltaCash(tr.trade_type, tr.settle_amount, tr.tax, false));
 
-                if (!['CASH', 'INTEREST'].includes(tr.ticker) && ['매수', '매도'].includes(tr.trade_type)) {
-                    const prev = holdingsMap.get(tr.ticker) || null;
-                    const next = computeNextHoldingState(prev, tr.ticker, tr.trade_type, tr.quantity, tr.settle_amount, group.isUsd);
-                    if (next) holdingsMap.set(tr.ticker, next);
-                    else holdingsMap.delete(tr.ticker);
+                if (isHoldingTicker(tr.ticker) && ['매수', '매도'].includes(tr.trade_type)) {
+                    if (!buySellByTicker.has(tr.ticker)) buySellByTicker.set(tr.ticker, []);
+                    buySellByTicker.get(tr.ticker).push({
+                        trade_id: tr._order + 1,
+                        trade_date: tr.trade_date,
+                        trade_type: tr.trade_type,
+                        quantity: tr.quantity,
+                        settle_amount: tr.settle_amount
+                    });
                 }
 
                 if (!['CASH', 'INTEREST'].includes(tr.ticker) && tr.ticker !== targetAccountId) {
@@ -386,6 +342,14 @@ export async function onRequestPost(context) {
                     if (resolvedName && !assetNamesMap.has(tr.ticker)) {
                         assetNamesMap.set(tr.ticker, resolvedName);
                     }
+                }
+            }
+
+            const holdingsMap = new Map();
+            for (const [ticker, tickerLogs] of buySellByTicker.entries()) {
+                const replayed = replayHoldingFromLogs(tickerLogs, { isUsd: group.isUsd, strict: false });
+                if (replayed.ok && replayed.state && replayed.state.exists) {
+                    holdingsMap.set(ticker, replayed.state);
                 }
             }
 
